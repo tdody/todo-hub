@@ -1,14 +1,15 @@
 // Start Claude on an issue, from its ⋯ menu, or on a pull request, from Review in To review. Start in periscope
 // and Start in Claude Code open a popover with the repo, Linear's branch and the code prompt; Start asks
 // periscope, or todo-hub, to start Claude on that branch. For a review ticket, Start in periscope's popover
-// selects one of its PRs, and periscope checks the PR out in place of the branch. Start in Claude Desktop opens a
-// new chat with the chat prompt in its message box. Review's popover picks periscope or Claude Code, a repo of the
-// PR and the review prompt, and Start checks the PR out there. Open in periscope, in Mine, opens the same popover on
-// your PR's branch when no Claude is on it. Periscope's toast has Show, which brings periscope to the front with that
-// Claude selected.
+// selects one of its PRs, and periscope checks the PR out in place of the branch. Start in Cursor opens the same
+// popover as Start in Claude Code: ↵ copies the prompt, then todo-hub opens the worktree in Cursor, where you paste
+// it. Start in Claude Desktop opens a new chat with the chat prompt in its message box. Review's popover picks
+// periscope or Claude Code, a repo of the PR and the review prompt, and Start checks the PR out there. Open in
+// periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it. Periscope's toast has
+// Show, which brings periscope to the front with that Claude selected.
 import { api } from "./api";
-import type { ClaudeCodeStart, Issue, Meta, PeriscopePr, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
-import { h } from "./dom";
+import type { ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
+import { copyText, h } from "./dom";
 import type { Child } from "./dom";
 
 export interface StartCtx {
@@ -42,7 +43,7 @@ interface Review extends Fields {
 /** Your PR's branch, and what to do with the pid of the Claude that a start gives. */
 interface MineStart { branch: string; started: (pid: string) => void }
 
-const TARGET_NAME: Record<StartTarget, string> = { periscope: "periscope", "claude-code": "Claude Code" };
+const TARGET_NAME: Record<StartTarget, string> = { periscope: "periscope", "claude-code": "Claude Code", cursor: "Cursor" };
 
 let ctx: StartCtx;
 let popover: Popover | null = null;         // an issue's
@@ -68,8 +69,11 @@ export function forgetStart() {
 
 export function closeStart() {
   if (!hasPopover()) return;
+  const fromPane = popover !== null;
   forgetStart();
   ctx.render();
+  // The ⋯ that opened it gets the focus back: the menu item that was clicked left the page with the menu.
+  if (fromPane) document.querySelector<HTMLElement>(".pane-menu summary")?.focus();
 }
 
 /** A pointer down outside the popover closes it in place, not by a re-render, so the click still
@@ -94,6 +98,10 @@ export function startItems(i: Issue, meta: Meta | null): HTMLElement[] {
   if (meta?.claude_code) {
     items.push(h("button", { type: "button",
       onclick: (e: Event) => { closeMenu(e); void openFor(i, "claude-code"); } }, "Start in Claude Code"));
+  }
+  if (meta?.cursor && meta.claude_code) {      // Cursor opens a worktree of a Settings repo
+    items.push(h("button", { type: "button",
+      onclick: (e: Event) => { closeMenu(e); void openFor(i, "cursor"); } }, "Start in Cursor"));
   }
   if (meta?.claude_desktop) {
     items.push(h("button", { type: "button",
@@ -150,10 +158,14 @@ function canStart(p: Popover): boolean {
   return !p.starting && !!p.repo && (p.pr !== null || !!p.branch.trim()) && !!p.prompt.trim();
 }
 
-/** Run ``request`` as the start ``key`` of ``p``. The popover can be closed, or opened again, while it runs: ``openNow``
- *  gives the one that is open for this start, if any. ``what`` names the start in the toast. */
-async function runStart(p: Fields, key: string, openNow: () => Fields | null, what: string,
-                        request: () => Promise<PeriscopeStart | ClaudeCodeStart>): Promise<PeriscopeStart | ClaudeCodeStart | null> {
+type StartResult = PeriscopeStart | ClaudeCodeStart | CursorStart;
+
+/** Run ``request`` as ``p``'s start in ``target`` for ``subject`` (an issue's ID or a PR's URL). The popover can be
+ *  closed, or opened again, while it runs: ``openNow`` gives the one that is open for this start, if any. ``what``
+ *  names the start in the toast. */
+async function runStart(p: Fields, target: StartTarget, subject: string, openNow: () => Fields | null, what: string,
+                        request: () => Promise<StartResult>): Promise<StartResult | null> {
+  const key = `${target}:${subject}`, prompt = p.prompt;
   runningStarts.add(key);
   p.starting = true;
   ctx.render();
@@ -163,6 +175,9 @@ async function runStart(p: Fields, key: string, openNow: () => Fields | null, wh
     if ("pid" in r) {
       ctx.toast(r.mode === "existing" ? `${what} is already open in periscope` : `Started ${what} in periscope`,
         { label: "Show", run: () => void api.showInPeriscope(r.pid).catch(ctx.fail) });
+    } else if (target === "cursor") {
+      ctx.toast(`Opened ${what} in Cursor. Prompt copied: paste it in the agent panel.`, { label: "Copy again",
+        run: () => void copyText(prompt).then((ok) => (ok ? ctx.toast("Prompt copied") : ctx.fail("Couldn't copy the prompt"))) });
     } else ctx.toast(`Started ${what} in Claude Code`);
     for (const w of r.warnings) ctx.fail(w);
     return r;
@@ -180,8 +195,14 @@ async function start(i: Issue) {
   const p = popover;
   if (!p || p.issueId !== i.id || !canStart(p)) return;
   const { target, repo, prompt, pr } = p, body = { repo, branch: p.branch, prompt };
-  await runStart(p, `${target}:${i.id}`, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
+  // Cursor gets the prompt from the clipboard. Copy before the request: WebKit can refuse a copy after an await.
+  if (target === "cursor" && !(await copyText(prompt))) {
+    ctx.fail("Couldn't copy the prompt. Cursor did not open.");
+    return;
+  }
+  await runStart(p, target, i.id, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
     i.identifier, () => (target === "claude-code" ? api.startInClaudeCode(i.id, body)
+      : target === "cursor" ? api.startInCursor(i.id, { repo, branch: p.branch })
       : api.startInPeriscope(i.id, pr ? { repo, prompt, pr: pr.number } : body)));
 }
 
@@ -222,9 +243,9 @@ function promptField(p: Fields, typed: () => void): HTMLElement {
   }));
 }
 
-function startButton(p: Fields, run: () => void): HTMLButtonElement {
+function startButton(p: Fields, run: () => void, [idle, busy] = ["Start", "Starting…"]): HTMLButtonElement {
   return h("button", { type: "button", class: "td-btn primary start-go", "data-focus": "start-go", onclick: run },
-    p.starting ? "Starting…" : "Start", h("kbd", {}, "↵"));
+    p.starting ? busy : idle, h("kbd", {}, "↵"));
 }
 
 function actions(p: Fields, go: HTMLElement): HTMLElement {
@@ -260,7 +281,7 @@ export function startPopover(i: Issue): HTMLElement | "" {
     : "Periscope checks out the PR in a new worktree.";
   // A PR's repos are the ones whose origin is the PR's repo: another repo would fetch another PR.
   const repos = pr ? o.repos.filter((r) => pr.repos.includes(r.repo)) : o.repos;
-  const go = startButton(p, run);
+  const go = startButton(p, run, p.target === "cursor" ? ["Open in Cursor", "Opening…"] : undefined);
   const branchHint = h("p", { class: "start-hint" });
   const newWorktreeHint = p.target === "periscope" ? "A new worktree, or the one already on this branch."
     : "A new worktree next to the repo, or the one already on this branch.";
@@ -280,6 +301,8 @@ export function startPopover(i: Issue): HTMLElement | "" {
   });
   const repoHint = !pr && p.repo && p.repo === o.repo ? o.hint : "";
   return frame(label, run,
+    p.target === "cursor"
+      ? h("p", { class: "start-hint lead" }, "Copies the prompt, then opens Cursor. Paste it in Cursor's agent panel.") : "",
     o.pr_hint ? h("p", { class: "start-hint lead" }, o.pr_hint) : "",
     prSelect ? h("label", { class: "start-field" }, h("span", {}, "PR"), prSelect) : "",
     worktreeHint ? h("p", { class: "start-hint" }, worktreeHint) : "",
@@ -356,7 +379,7 @@ async function startReview() {
   const r = review;
   if (!r?.options || !r.target || !canReview(r)) return;
   const { pull, target, mineStart } = r, { issue } = r.options, body = { repo: r.repo, prompt: r.prompt, title: pull.title };
-  const started = await runStart(r, `${target}:${pull.url}`,
+  const started = await runStart(r, target, pull.url,
     () => (review?.pull.url === pull.url && review.target === target ? review : null),
     `#${pull.number}`, () => (target === "claude-code" ? api.reviewInClaudeCode(pull, body)
       : api.reviewInPeriscope(pull, { ...body, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",

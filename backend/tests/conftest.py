@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from todohub import claude_desktop
+from todohub import claude_desktop, cursor
 from todohub.linear import TeamMeta
 
 
@@ -17,9 +17,10 @@ def tmp_home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_claude_desktop(monkeypatch):
-    """Claude Desktop is not installed, unless a test says so: no test runs osascript."""
+def no_claude_desktop_or_cursor(monkeypatch):
+    """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript."""
     monkeypatch.setattr(claude_desktop, "is_installed", lambda: False)
+    monkeypatch.setattr(cursor, "is_installed", lambda: False)
 
 
 @pytest.fixture(autouse=True)

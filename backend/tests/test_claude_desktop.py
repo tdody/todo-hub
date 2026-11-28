@@ -4,11 +4,11 @@ import pytest
 from conftest import FakeLinear
 from fastapi.testclient import TestClient
 
-from todohub import claude_desktop
+from todohub import claude_desktop, start
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
-# Bound at import, before conftest's no_claude_desktop replaces the module's is_installed for each test.
+# Bound at import, before conftest's no_claude_desktop_or_cursor replaces the module's is_installed for each test.
 from todohub.claude_desktop import is_installed
 from todohub.start import StartError
 
@@ -48,12 +48,12 @@ def test_is_installed_asks_launch_services(monkeypatch, code, stdout, stderr, in
     cmd, kw = ran[0]
     assert cmd[:4] == ["osascript", "-l", "JavaScript", "-e"]
     assert claude_desktop.BUNDLE_ID in cmd[4]
-    assert kw["timeout"] == claude_desktop.FIND_SECONDS
+    assert kw["timeout"] == start.FIND_SECONDS
 
 
 def test_is_installed_is_false_on_timeout(monkeypatch):
     def slow(cmd, **kw):
-        raise subprocess.TimeoutExpired(cmd, claude_desktop.FIND_SECONDS)
+        raise subprocess.TimeoutExpired(cmd, start.FIND_SECONDS)
 
     monkeypatch.setattr(subprocess, "run", slow)
     assert is_installed() is False
