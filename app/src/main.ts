@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, ApiError, waitForBackend } from "./api";
-import { h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
+import { copyText, h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
 import { insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
@@ -1129,20 +1129,6 @@ function candidateCard(c: Candidate): HTMLElement {
 
 // ---- reply drafts -------------------------------------------------------------------------------
 const openReplies = new Set<number>();
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = h("textarea", { value: text, style: "position:fixed;opacity:0" });
-    document.body.append(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  }
-}
 
 /** The reply the sweep drafted for an ask: edit it, then copy it or save it as a Gmail draft. */
 function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {

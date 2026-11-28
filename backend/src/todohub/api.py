@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from . import calendar_block, digest, gmail_draft, handled
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, logos, mutes, pulls, schedule, stats, summary, tools
+from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
 from .categories import categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, SCHEDULE_DAYS, SCHEDULE_EVERY,
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, Settings, get_linear_key, load_settings,
@@ -117,9 +117,12 @@ class RepoIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)       # a folder in a git repo; ~ is allowed
 
 
-class StartIn(BaseModel):
+class WorktreeIn(BaseModel):
     repo: str = Field(min_length=1, max_length=500)       # a repo path from the Settings list
     branch: str = Field(min_length=1, max_length=250)
+
+
+class StartIn(WorktreeIn):
     prompt: str = Field(min_length=1, max_length=8000)
 
 
@@ -332,6 +335,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 cache["meta"] = linear_call(lambda l: l.team_meta(settings.team_key, settings.client_label_group))
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
+                cache["cursor"] = cursor.is_installed()
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
                 db.set_meta("projects", [p["name"] for p in cache["meta"].projects])
             return cache["meta"]
@@ -431,6 +435,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "periscope": settings.periscope_on,
             "claude_code": settings.claude_code_on,
             "claude_desktop": cache["claude_desktop"],
+            "cursor": cache["cursor"],
         }
 
     @app.get("/api/daylight", dependencies=auth)
@@ -1185,6 +1190,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if repo not in settings.repos:
             raise HTTPException(400, "Pick a repo from the Settings list.")
 
+    def listed_branch(body: WorktreeIn) -> str:
+        """The body's branch, stripped, once its repo is one you listed."""
+        branch = body.branch.strip()
+        if not branch:
+            raise HTTPException(400, "The branch is empty")
+        require_listed(body.repo)
+        return branch
+
     @app.get("/api/issues/{issue_id}/claude-code", dependencies=claude_code_auth)
     def claude_code_options(issue_id: str) -> dict:
         """What the popover shows first: the Settings repos, the one to select and why, Linear's branch, the
@@ -1204,16 +1217,29 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Find or make the worktree on the branch, then open a script that starts Claude Code there with the
         prompt and a name from Haiku, then remember the repo for the issue's project (or client). The new
         session goes into a comment on the issue; a comment that fails is a warning."""
-        branch = body.branch.strip()
-        if not branch:
-            raise HTTPException(400, "The branch is empty")
-        require_listed(body.repo)
+        branch = listed_branch(body)
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         result = start_in_claude_code(issue["identifier"], issue["title"], issue["identifier"], body.prompt,
                                       claude_code.find_or_add_worktree(body.repo, branch))
         remember_repo(db, issue, body.repo)
         result["warnings"] += add_session_comment(issue, claude_code.account_email(settings), result["session_id"])
         return result
+
+    # ---- Start in Cursor: the popover asks the Claude Code route above for its options ------------
+    def require_cursor() -> None:
+        if not cache.get("cursor"):
+            raise HTTPException(404, "Cursor is not installed.")
+
+    @app.post("/api/issues/{issue_id}/cursor", dependencies=[*claude_code_auth, Depends(require_cursor)])
+    def cursor_start(issue_id: str, body: WorktreeIn) -> dict:
+        """Find or make the worktree on the branch and open it in Cursor, then remember the repo for the issue's
+        project (or client). The app copies the prompt before it asks, so no prompt comes here."""
+        branch = listed_branch(body)
+        issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
+        path, reused, warnings = claude_code.find_or_add_worktree(body.repo, branch)
+        cursor.open_worktree(path)
+        remember_repo(db, issue, body.repo)
+        return {"path": path, "reused": reused, "warnings": warnings}
 
     # ---- Start in Claude Desktop --------------------------------------------------------------
     def require_claude_desktop() -> None:

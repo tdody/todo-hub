@@ -87,3 +87,18 @@ export function loadPref(key: string): string | null {
 export function savePref(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not remembered */ }
 }
+
+/** Copy ``text``: the Clipboard API, else a hidden textarea and execCommand. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = h("textarea", { value: text, style: "position:fixed;opacity:0" });
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
