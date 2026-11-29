@@ -1368,6 +1368,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .pane-menu .menu button { white-space: nowrap; }   /* the menu grows to the left, under the right-aligned ⋯ */
 .pane-menu .menu .menu-link { display: block; padding: 6px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 13px; }
 .pane-menu .menu .menu-link:hover { background: var(--surface-2); }
+.pane-menu .menu .menu-head { padding: 6px 10px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .block-pop { gap: 8px; padding: 10px; min-width: 200px; }
 .block-pop label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .drop-menu .menu.block-pop button.primary { justify-content: center; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
@@ -1856,7 +1857,17 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .start-pop .segmented { justify-self: start; }
 .start-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .set-prompt { display: block; width: 100%; max-width: 640px; box-sizing: border-box; resize: vertical; font: inherit; line-height: 1.5; }
-/* Settings → Start Claude: the repo rows, the + Add field and the two prompts. .set-label gives each part its top
+/* Settings → Agent tools: rows like the sources, with a green check when the tool is on and a grey circle when it is off. */
+.set-tool-list { max-width: 640px; }
+.set-tool { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 6px;
+  border-top: 1px solid var(--border); }
+.set-tool:first-child { border-top: 0; }
+.set-tool.off .set-src-name { color: var(--muted); }
+.set-tool-ico { display: block; }
+.set-tool-ico circle { fill: none; stroke: color-mix(in srgb, var(--muted) 60%, transparent); stroke-width: 1.5; }
+.set-tool-ico.on circle { fill: var(--good); stroke: none; }
+.set-tool-ico path { fill: none; stroke: var(--surface); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Settings → Repos and prompts: the repo rows, the + Add field and the prompts. .set-label gives each part its top
    margin. */
 .set-start-part .set-sub { margin: 0 0 6px; }
 .set-start-part .set-sub.bad { margin-top: 6px; }

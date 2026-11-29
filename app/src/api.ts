@@ -251,6 +251,7 @@ export interface Meta {
   periscope: boolean;             // app.periscope_url is set: Start in periscope is on
   claude_code: boolean;           // Settings lists a repo: Start in Claude Code is on
   claude_desktop: boolean;        // Claude Desktop is installed: Start in Claude Desktop is on
+  cursor: boolean;                // Cursor is installed: Start in Cursor is on when Settings also lists a repo
 }
 
 export interface SourceStatus {
@@ -327,7 +328,7 @@ export interface PeriscopePr {
   prompt: string;                               // the review prompt, filled in for this PR
 }
 
-/** Settings → Start Claude: Start in Claude Code's repos, and the prompts. */
+/** Settings → Repos and prompts. */
 export interface StartSettings {
   repos: { repo: string; label: string }[];   // absolute top folders; the label shows ~
   code_prompt: string;                        // Start in periscope and Start in Claude Code
@@ -350,8 +351,8 @@ export interface StartOptions {
   pr_hint?: string;                             // periscope only: "No periscope repo has acme/web as its origin. …", or ""
 }
 
-/** Where Claude starts, from a popover. */
-export type StartTarget = "periscope" | "claude-code";
+/** Where a start popover sends the work: Claude in periscope or in Claude Code, or the worktree in Cursor. */
+export type StartTarget = "periscope" | "claude-code" | "cursor";
 
 /** Review in To review: what its popover shows first. */
 export interface PullStartOptions {
@@ -386,6 +387,9 @@ export interface ClaudeCodeStart {
   session_id: string;
   warnings: string[];                           // a fetch that failed, no origin/HEAD, a comment Linear refused; usually empty
 }
+
+/** Start in Cursor: the worktree that Cursor opened. */
+export type CursorStart = Omit<ClaudeCodeStart, "session_id">;
 
 export interface RateCell {
   approved: number;
@@ -630,6 +634,8 @@ export const api = {
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/claude-code`),
   startInClaudeCode: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
     call<ClaudeCodeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-code`, body),
+  startInCursor: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
+    call<CursorStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
   startInClaudeDesktop: (issueId: string) =>
     call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-desktop`),
   mutes: () => call<MuteRule[]>("GET", "/api/mutes"),
