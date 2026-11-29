@@ -1,10 +1,12 @@
 """What the Start actions in an issue's ⋯ menu and Review in To review share: the prompt filled in for an issue or a
-PR, the name Haiku gives the new Claude, and the repo remembered for each project or client."""
+PR, the name Haiku gives the new Claude, the repo remembered for each project or client, and the check and the
+``open`` for an app that a start opens."""
 
 from __future__ import annotations
 
 import logging
 import re
+import subprocess
 import unicodedata
 
 from .calendar_block import safe_title
@@ -17,6 +19,8 @@ log = logging.getLogger("todohub.start")
 REPOS_KEY = "start_repos"            # meta: {"project:<name>" or "client:<label>": repo path}
 LAST_REPO_KEY = "start_last_repo"    # meta: the repo last picked for any issue
 NAME_SECONDS = 30
+FIND_SECONDS = 3
+OPEN_SECONDS = 15
 _TOKEN = re.compile(r"\{(identifier|title|url|pr)\}")
 _WORD = re.compile(r"[a-z0-9]+")
 # A sentence of one line: a list number in front belongs to it, and "e.g." and "i.e." do not end it.
@@ -25,6 +29,32 @@ _SENTENCE = re.compile(r"\s*(?:\d+\.\s+)?\S.*?(?:(?<!\be\.g)(?<!\bi\.e)[.!?](?=\
 
 class StartError(Exception):
     """A start that cannot go on. The routes answer 502 with its message."""
+
+
+def app_path(bundle_id: str) -> str:
+    """The app's path from Launch Services, or "" when the app is not installed. It sends no Apple Events, so macOS
+    asks for no permission. It takes about 70 ms."""
+    find = ("ObjC.import('AppKit'); var u = $.NSWorkspace.sharedWorkspace"
+            f".URLForApplicationWithBundleIdentifier('{bundle_id}'); u.isNil() ? '' : u.path.js")
+    try:
+        proc = subprocess.run(["osascript", "-l", "JavaScript", "-e", find], capture_output=True, text=True,
+                              timeout=FIND_SECONDS)
+    except subprocess.TimeoutExpired:
+        log.warning("Launch Services did not answer in %s s.", FIND_SECONDS)
+        return ""
+    if proc.returncode != 0:
+        log.warning("Launch Services check failed: %s", proc.stderr.strip())
+        return ""
+    return proc.stdout.strip()
+
+
+def open_app(cmd: list[str], name: str) -> None:
+    """Run ``cmd``, which opens the app ``name``. A failure is a StartError that names the app."""
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=OPEN_SECONDS)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        log.warning("open failed: %s", (getattr(exc, "stderr", None) or "").strip() or exc)
+        raise StartError(f"Could not open {name}.") from None
 
 
 def claude_name(settings: Settings, ident: str, title: str) -> str:

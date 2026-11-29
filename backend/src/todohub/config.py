@@ -5,7 +5,7 @@ Everything lives in one folder, ``~/Library/Application Support/TodoHub`` on mac
 
     config.toml      settings you can edit
     settings.json    what the app's Settings page changed (sources, schedule, Daylight place,
-                     the Start Claude repos and prompts);
+                     the repos and prompts);
                      it wins over config.toml for those keys
     todohub.db       SQLite: candidate queue, runs, source status
     sweep/           the folder Claude Code runs in (so no repo .mcp.json is picked up)
