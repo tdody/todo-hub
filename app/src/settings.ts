@@ -1,11 +1,12 @@
 // The Settings page: the style TodoHub opens with, the sources the sweep reads (add, pause,
-// remove, check now), when the sweep runs on its own, and how the ⋯ menu's start items start Claude.
+// remove, check now), when the sweep runs on its own, the agent tools that are on, and their repos and prompts.
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError } from "./api";
-import type { AppSettings, Schedule, SettingsSource, Source, SourceState } from "./api";
+import type { AppSettings, Meta, Schedule, SettingsSource, Source, SourceState } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { h, link, pageHead } from "./dom";
+import { h, link, pageHead, svg } from "./dom";
+import { agentTools } from "./start";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
@@ -16,6 +17,7 @@ export interface SettingsCtx {
   runNow: (source?: Source) => void;
   running: () => boolean;
   toast: (message: string) => void;
+  meta: () => Meta | null;
   metaChanged: () => void;           // a repo was added or removed: the ⋯ menus follow
   fail: (e: unknown) => void;
   when: (iso: string | null) => string;   // "10:02", "Fri 9:14"
@@ -74,7 +76,8 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
     ["appearance", "Appearance", () => appearance(ctx)],
     ["sources", "Sources", () => sources(data!, ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
-    ["start", "Start Claude", () => startSection(ctx)],
+    ["tools", "Agent tools", () => toolsSection(ctx)],
+    ["start", "Repos and prompts", () => startSection(ctx)],
     ["updates", "Updates", () => updatesSection(ctx)],
   ];
   const toc = h("nav", { class: "set-toc", "aria-label": "Settings sections" },
@@ -94,7 +97,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "sources" ? "⇄" : id === "start" ? "↗" : id === "updates" ? "↑" : "◷");
+    id === "sources" ? "⇄" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -297,7 +300,24 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     ...notes.map((n) => h("p", { class: "set-sub set-note" }, n)));
 }
 
-// ---- start claude -------------------------------------------------------------------------------
+// ---- agent tools --------------------------------------------------------------------------------
+function toolIcon(on: boolean): SVGElement {
+  return svg("svg", { class: `set-tool-ico${on ? " on" : ""}`, viewBox: "0 0 18 18", width: 18, height: 18, "aria-hidden": "true" },
+    svg("circle", { cx: 9, cy: 9, r: on ? 9 : 8.25 }), ...(on ? [svg("path", { d: "M5.3 9.3l2.5 2.5 5-5.2" })] : []));
+}
+
+function toolsSection(ctx: SettingsCtx): HTMLElement {
+  const meta = ctx.meta();
+  const hint = "The apps that start an AI agent on an issue or a pull request.";
+  if (!meta) return card("tools", "Agent tools", hint, "", h("p", { class: "set-sub" }, "Loading…"));
+  return card("tools", "Agent tools", hint, "",
+    h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0).map((t) =>
+      h("div", { class: `set-tool${t.on ? "" : " off"}` }, toolIcon(t.on),
+        h("div", {}, h("div", { class: "set-src-name" }, t.name), h("div", { class: "set-sub" }, t.on ? `On · ${t.shows}` : t.off)),
+        h("span", { class: "set-sub" }, t.on ? t.prompts : "")))));
+}
+
+// ---- repos and prompts --------------------------------------------------------------------------
 let repoPath = "";                   // the + Add field's text, kept across re-renders
 let repoError = "";                  // why the last + Add failed, shown under the field
 const promptDrafts: Partial<Record<"code" | "review" | "chat", string>> = {};   // typed, not saved yet; kept across re-renders
@@ -340,7 +360,7 @@ function promptField(kind: "code" | "review" | "chat", title: string, hint: stri
     oninput: () => { promptDrafts[kind] = box.value; },
   });
   const saveBtn = h("button", {
-    type: "button", class: "ghost small-btn", disabled: busy === key,
+    type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": `Save the ${title.toLowerCase()}`,
     onclick: () => void save(key, ctx, async () => {
       const saved = await api.setPrompt(kind, box.value);
       delete promptDrafts[kind];
@@ -348,7 +368,7 @@ function promptField(kind: "code" | "review" | "chat", title: string, hint: stri
     }, `${title} saved`),
   }, busy === key ? "Saving…" : "Save");
   const reset = value !== fallback ? h("button", {
-    type: "button", class: "link-btn small",
+    type: "button", class: "link-btn small", "aria-label": `Reset the ${title.toLowerCase()} to default`,
     onclick: () => void save(key, ctx, async () => {
       const saved = await api.setPrompt(kind, "");
       delete promptDrafts[kind];
@@ -379,21 +399,22 @@ function startSection(ctx: SettingsCtx): HTMLElement {
     h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === `repo-${r.repo}`,
       "aria-label": `Remove ${r.label}`, onclick: () => removeRepo(r, ctx) },
       busy === `repo-${r.repo}` ? "Removing…" : "Remove")));
-  return card("start", "Start Claude",
-    "How the ⋯ menu's start items start Claude on an issue, and Review starts it on a pull request. In the prompts, {identifier}, {title} and {url} become the issue's.",
+  return card("start", "Repos and prompts",
+    "Where an agent works, and what it gets. In the prompts, {identifier}, {title} and {url} become the issue's.",
     "",
     h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Repos"),
-      h("p", { class: "set-sub" }, s.repos.length ? "Start in Claude Code picks from these." : "Add a repo to turn on Start in Claude Code."),
+      h("p", { class: "set-sub" }, s.repos.length ? "An agent works in a new worktree next to the repo you pick."
+        : "Add a repo to turn on the agent tools that need one."),
       rows.length ? h("div", { class: "set-repo-list" }, ...rows) : "",
       h("div", { class: "set-row-inline" }, field,
         h("button", { type: "button", class: "ghost small-btn", "data-focus": "repo-add", disabled: busy === "repo-add", onclick: () => void addRepo(ctx) },
           busy === "repo-add" ? "Adding…" : "+ Add")),
       repoError ? h("p", { class: "set-sub bad", role: "alert" }, repoError) : ""),
-    promptField("code", "Code prompt", "Start in periscope and Start in Claude Code send it to the new Claude.", ctx),
+    promptField("code", "Code prompt", "What an agent gets when you start it on an issue.", ctx),
     promptField("review", "Review prompt",
-      "Review in To review sends it, and Start in periscope for a review ticket whose GitHub PR is in a periscope repo. {pr} becomes the PR's link. For a PR with no Linear issue, Review leaves out each sentence that names {identifier}, {title} or {url}.", ctx),
-    promptField("chat", "Chat prompt", "Start in Claude Desktop puts it in a new chat. It cannot start with /.", ctx));
+      "What an agent gets when you start it on a pull request. {pr} becomes the PR's link. For a PR with no Linear issue, each sentence that names {identifier}, {title} or {url} is left out.", ctx),
+    promptField("chat", "Chat prompt", "What a new chat gets, for an agent tool that opens a chat. It cannot start with /.", ctx));
 }
 
 // ---- updates ------------------------------------------------------------------------------------

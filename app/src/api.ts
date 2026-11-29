@@ -328,7 +328,7 @@ export interface PeriscopePr {
   prompt: string;                               // the review prompt, filled in for this PR
 }
 
-/** Settings → Start Claude: Start in Claude Code's repos, and the prompts. */
+/** Settings → Repos and prompts. */
 export interface StartSettings {
   repos: { repo: string; label: string }[];   // absolute top folders; the label shows ~
   code_prompt: string;                        // Start in periscope and Start in Claude Code
@@ -634,7 +634,7 @@ export const api = {
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/claude-code`),
   startInClaudeCode: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
     call<ClaudeCodeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-code`, body),
-  startInCursor: (issueId: string, body: { repo: string; branch: string }) =>
+  startInCursor: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
     call<CursorStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
   startInClaudeDesktop: (issueId: string) =>
     call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-desktop`),

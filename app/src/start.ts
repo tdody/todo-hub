@@ -2,8 +2,8 @@
 // and Start in Claude Code open a popover with the repo, Linear's branch and the code prompt; Start asks
 // periscope, or todo-hub, to start Claude on that branch. For a review ticket, Start in periscope's popover
 // selects one of its PRs, and periscope checks the PR out in place of the branch. Start in Cursor opens the same
-// popover as Start in Claude Code: ↵ copies the prompt, then todo-hub opens the worktree in Cursor, where you paste
-// it. Start in Claude Desktop opens a new chat with the chat prompt in its message box. Review's popover picks
+// popover as Start in Claude Code: ↵ copies the prompt, then todo-hub opens the worktree in Cursor's Agent window
+// with the prompt. Start in Claude Desktop opens a new chat with the chat prompt in its message box. Review's popover picks
 // periscope or Claude Code, a repo of the PR and the review prompt, and Start checks the PR out there. Open in
 // periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it. Periscope's toast has
 // Show, which brings periscope to the front with that Claude selected.
@@ -88,26 +88,40 @@ function closeMenu(e: Event) {
   (e.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
 }
 
-/** The ⋯ menu's start items that are on. p clicks Start in periscope through paneKey (data-pane="periscope"). */
+/** An agent tool, for the ⋯ menu and Settings → Agent tools: ``off`` says why it is off. */
+export interface AgentTool {
+  key: StartTarget | "claude-desktop";
+  name: string;
+  on: boolean;
+  off: string;
+  shows: string;                        // where its start items are
+  prompts: string;                      // the Settings prompts it uses
+}
+
+/** The agent tools, A to Z, for the ⋯ menu and Settings. ``hasRepos``: Settings lists a repo. */
+export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
+  const addRepo = "Add a repo under Repos and prompts.";
+  return [
+    { key: "claude-code", name: "Claude Code", on: hasRepos, off: addRepo, shows: "⋯ menu, Review",
+      prompts: "Code and review prompts" },
+    { key: "claude-desktop", name: "Claude Desktop", on: !!meta?.claude_desktop, off: "Not installed.", shows: "⋯ menu",
+      prompts: "Chat prompt" },
+    // Cursor opens a worktree of a Settings repo.
+    { key: "cursor", name: "Cursor", on: !!meta?.cursor && hasRepos, off: meta?.cursor ? `Installed. ${addRepo}` : "Not installed.",
+      shows: "⋯ menu", prompts: "Code prompt" },
+    { key: "periscope", name: "periscope", on: !!meta?.periscope, off: "Off: set app.periscope_url in config.toml.",
+      shows: "⋯ menu (p), Review, Open in periscope", prompts: "Code and review prompts" },
+  ];
+}
+
+/** The ⋯ menu's start items that are on, under one heading. Each item's name for a screen reader is the whole action.
+ *  p clicks Start in periscope through paneKey (data-pane="periscope"). */
 export function startItems(i: Issue, meta: Meta | null): HTMLElement[] {
-  const items: HTMLElement[] = [];
-  if (meta?.periscope) {
-    items.push(h("button", { type: "button", "data-pane": "periscope",
-      onclick: (e: Event) => { closeMenu(e); void openFor(i, "periscope"); } }, "Start in periscope", h("kbd", {}, "p")));
-  }
-  if (meta?.claude_code) {
-    items.push(h("button", { type: "button",
-      onclick: (e: Event) => { closeMenu(e); void openFor(i, "claude-code"); } }, "Start in Claude Code"));
-  }
-  if (meta?.cursor && meta.claude_code) {      // Cursor opens a worktree of a Settings repo
-    items.push(h("button", { type: "button",
-      onclick: (e: Event) => { closeMenu(e); void openFor(i, "cursor"); } }, "Start in Cursor"));
-  }
-  if (meta?.claude_desktop) {
-    items.push(h("button", { type: "button",
-      onclick: (e: Event) => { closeMenu(e); void openChat(i); } }, "Start in Claude Desktop"));
-  }
-  return items;
+  const items = agentTools(meta, !!meta?.claude_code).filter((t) => t.on).map(({ key, name }) => h("button", {
+    type: "button", "aria-label": `Start in ${name}`, ...(key === "periscope" ? { "data-pane": "periscope" } : {}),
+    onclick: (e: Event) => { closeMenu(e); void (key === "claude-desktop" ? openChat(i) : openFor(i, key)); },
+  }, name, key === "periscope" ? h("kbd", {}, "p") : ""));
+  return items.length ? [h("div", { class: "menu-head", "aria-hidden": "true" }, "Start an agent in"), ...items] : [];
 }
 
 async function openChat(i: Issue) {
@@ -176,7 +190,7 @@ async function runStart(p: Fields, target: StartTarget, subject: string, openNow
       ctx.toast(r.mode === "existing" ? `${what} is already open in periscope` : `Started ${what} in periscope`,
         { label: "Show", run: () => void api.showInPeriscope(r.pid).catch(ctx.fail) });
     } else if (target === "cursor") {
-      ctx.toast(`Opened ${what} in Cursor. Prompt copied: paste it in the agent panel.`, { label: "Copy again",
+      ctx.toast(`Opened ${what} in Cursor's Agent window, with the prompt. It is also copied.`, { label: "Copy again",
         run: () => void copyText(prompt).then((ok) => (ok ? ctx.toast("Prompt copied") : ctx.fail("Couldn't copy the prompt"))) });
     } else ctx.toast(`Started ${what} in Claude Code`);
     for (const w of r.warnings) ctx.fail(w);
@@ -195,14 +209,15 @@ async function start(i: Issue) {
   const p = popover;
   if (!p || p.issueId !== i.id || !canStart(p)) return;
   const { target, repo, prompt, pr } = p, body = { repo, branch: p.branch, prompt };
-  // Cursor gets the prompt from the clipboard. Copy before the request: WebKit can refuse a copy after an await.
+  // Cursor also gets a copy, as the app cannot see its prompt link fail. Copy before the request: WebKit can refuse
+  // a copy after an await.
   if (target === "cursor" && !(await copyText(prompt))) {
     ctx.fail("Couldn't copy the prompt. Cursor did not open.");
     return;
   }
   await runStart(p, target, i.id, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
     i.identifier, () => (target === "claude-code" ? api.startInClaudeCode(i.id, body)
-      : target === "cursor" ? api.startInCursor(i.id, { repo, branch: p.branch })
+      : target === "cursor" ? api.startInCursor(i.id, body)
       : api.startInPeriscope(i.id, pr ? { repo, prompt, pr: pr.number } : body)));
 }
 
@@ -302,7 +317,7 @@ export function startPopover(i: Issue): HTMLElement | "" {
   const repoHint = !pr && p.repo && p.repo === o.repo ? o.hint : "";
   return frame(label, run,
     p.target === "cursor"
-      ? h("p", { class: "start-hint lead" }, "Copies the prompt, then opens Cursor. Paste it in Cursor's agent panel.") : "",
+      ? h("p", { class: "start-hint lead" }, "Opens the worktree in Cursor's Agent window, with the prompt in a new chat. It also copies the prompt.") : "",
     o.pr_hint ? h("p", { class: "start-hint lead" }, o.pr_hint) : "",
     prSelect ? h("label", { class: "start-field" }, h("span", {}, "PR"), prSelect) : "",
     worktreeHint ? h("p", { class: "start-hint" }, worktreeHint) : "",

@@ -117,12 +117,9 @@ class RepoIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)       # a folder in a git repo; ~ is allowed
 
 
-class WorktreeIn(BaseModel):
+class StartIn(BaseModel):
     repo: str = Field(min_length=1, max_length=500)       # a repo path from the Settings list
     branch: str = Field(min_length=1, max_length=250)
-
-
-class StartIn(WorktreeIn):
     prompt: str = Field(min_length=1, max_length=8000)
 
 
@@ -1190,7 +1187,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if repo not in settings.repos:
             raise HTTPException(400, "Pick a repo from the Settings list.")
 
-    def listed_branch(body: WorktreeIn) -> str:
+    def listed_branch(body: StartIn) -> str:
         """The body's branch, stripped, once its repo is one you listed."""
         branch = body.branch.strip()
         if not branch:
@@ -1231,13 +1228,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(404, "Cursor is not installed.")
 
     @app.post("/api/issues/{issue_id}/cursor", dependencies=[*claude_code_auth, Depends(require_cursor)])
-    def cursor_start(issue_id: str, body: WorktreeIn) -> dict:
-        """Find or make the worktree on the branch and open it in Cursor, then remember the repo for the issue's
-        project (or client). The app copies the prompt before it asks, so no prompt comes here."""
+    def cursor_start(issue_id: str, body: StartIn) -> dict:
+        """Find or make the worktree on the branch and open it in Cursor's Agent window with the prompt, then
+        remember the repo for the issue's project (or client)."""
         branch = listed_branch(body)
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         path, reused, warnings = claude_code.find_or_add_worktree(body.repo, branch)
-        cursor.open_worktree(path)
+        cursor.open_worktree(path, body.prompt)
         remember_repo(db, issue, body.repo)
         return {"path": path, "reused": reused, "warnings": warnings}
 
