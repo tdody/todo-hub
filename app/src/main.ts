@@ -3213,12 +3213,13 @@ function pickProject(name: string) {
 }
 
 /** Projects of your open issues, Client and Dev, the ones that need you first: overdue, then the
- *  most open. Issues without a project aren't listed (they're under "No project" in Dev). */
+ *  most open. Issues without a project aren't listed (they're under "No project" in Dev), and
+ *  neither are issues in their client's own project (that client is under Clients). */
 function sidebarProjects(): { name: string; open: number; late: number }[] {
   const today = localToday();
   const by = new Map<string, { open: number; late: number }>();
   for (const i of state.issues) {
-    if (!i.project || !isOpen(i)) continue;
+    if (!i.project || !isOpen(i) || i.project === i.client) continue;
     const p = by.get(i.project) ?? { open: 0, late: 0 };
     p.open += 1;
     if (i.due_date && i.due_date < today) p.late += 1;
