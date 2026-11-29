@@ -31,9 +31,9 @@ class StartError(Exception):
     """A start that cannot go on. The routes answer 502 with its message."""
 
 
-def is_app_installed(bundle_id: str) -> bool:
-    """Launch Services gives the app's path for the bundle ID, or nil. It sends no Apple Events, so macOS asks for
-    no permission. It takes about 70 ms."""
+def app_path(bundle_id: str) -> str:
+    """The app's path from Launch Services, or "" when the app is not installed. It sends no Apple Events, so macOS
+    asks for no permission. It takes about 70 ms."""
     find = ("ObjC.import('AppKit'); var u = $.NSWorkspace.sharedWorkspace"
             f".URLForApplicationWithBundleIdentifier('{bundle_id}'); u.isNil() ? '' : u.path.js")
     try:
@@ -41,18 +41,18 @@ def is_app_installed(bundle_id: str) -> bool:
                               timeout=FIND_SECONDS)
     except subprocess.TimeoutExpired:
         log.warning("Launch Services did not answer in %s s.", FIND_SECONDS)
-        return False
+        return ""
     if proc.returncode != 0:
         log.warning("Launch Services check failed: %s", proc.stderr.strip())
-        return False
-    return bool(proc.stdout.strip())
+        return ""
+    return proc.stdout.strip()
 
 
-def open_app(args: list[str], name: str) -> None:
-    """Run ``open`` with ``args``. A failure is a StartError that names the app."""
+def open_app(cmd: list[str], name: str) -> None:
+    """Run ``cmd``, which opens the app ``name``. A failure is a StartError that names the app."""
     try:
-        subprocess.run(["open", *args], check=True, capture_output=True, text=True, timeout=OPEN_SECONDS)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=OPEN_SECONDS)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         log.warning("open failed: %s", (getattr(exc, "stderr", None) or "").strip() or exc)
         raise StartError(f"Could not open {name}.") from None
 

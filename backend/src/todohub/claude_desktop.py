@@ -5,14 +5,14 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from .start import is_app_installed, open_app
+from .start import app_path, open_app
 
 BUNDLE_ID = "com.anthropic.claudefordesktop"
 
 
 def is_installed() -> bool:
-    return is_app_installed(BUNDLE_ID)
+    return bool(app_path(BUNDLE_ID))
 
 
 def open_chat(prompt: str) -> None:
-    open_app(["claude://claude.ai/new?q=" + quote(prompt, safe="")], "Claude Desktop")
+    open_app(["open", "claude://claude.ai/new?q=" + quote(prompt, safe="")], "Claude Desktop")

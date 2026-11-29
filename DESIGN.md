@@ -335,7 +335,7 @@ A cool, low-contrast paper palette with one navy accent and one amber, plus smal
 
 ### Signal
 
-- **Done Green** (`good`): success, a ticked item, the healthy-source dot, an approved card's ring.
+- **Done Green** (`good`): success, a ticked item, the healthy-source dot, an agent tool that is on (Settings), an approved card's ring.
 - **Alarm Red** (`bad`, `bad-bg`): late dates, errors, failing sources, a dropped card's ring, destructive menu items and buttons.
 - **Status pills** (`s-todo`, `s-prog`, `s-pend`, `s-done`, each a background and ink pair): Todo is grey, In Progress blue, Pending purple, Done green. Each ink reaches 4.5:1 on its own background; the Done ink is a step darker than Done Green for this reason. Backlog is a dashed outline; Canceled and Duplicate are struck through.
 - **Priority pills** (`p-urgent`, `p-high`, `p-med`): Urgent is the one solid, saturated fill in the system; High is an orange wash, Medium a sand wash, Low an outline, none plain text. Urgent rows add `urgent-tint` behind the row and an `edge-urgent` stripe; High rows an `edge-high` stripe.
@@ -569,7 +569,7 @@ Mine shows the client or project of each pull request: in a column when the grou
 
 ### Menus and popovers
 
-Built on disclosure elements: Paper, Hairline border, 8px corners, 4px padding, the Menu shadow. Items are 6px × 10px with Shaded Paper on hover and their key shortcut right-aligned in a `kbd`. Destructive items sit last, in Alarm Red, under a hairline.
+Built on disclosure elements: Paper, Hairline border, 8px corners, 4px padding, the Menu shadow. Items are 6px × 10px with Shaded Paper on hover and their key shortcut right-aligned in a `kbd`. Destructive items sit last, in Alarm Red, under a hairline. A group of items can have a heading: 12px Pencil at 600, not clickable ("Start an agent in" in an issue's ⋯ menu, over the agent tools A to Z).
 
 ### Toasts
 
