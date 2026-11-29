@@ -2,6 +2,10 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.8.1
+
+- **Client projects in the sidebar:** when a client has a Linear project with the same name as its client label, the client shows only under **Clients**. Before, it also showed under **Projects**. A project that also holds Dev issues or other clients' issues still shows under Projects.
+
 ## v0.8.0
 
 - **Start in Cursor:** when Cursor is installed and **Settings → Repos and prompts** lists a repo, an issue's ⋯ menu has **Cursor**. Its popover has the repo, the branch and the code prompt. **Open in Cursor** uses or adds the worktree for the branch, opens it in Cursor's Agent window, and puts the prompt in a new chat. Cursor asks you to confirm the prompt: select **Create Chat**. TodoHub also copies the prompt, as a backup. Start in Cursor adds no comment to the Linear issue.
