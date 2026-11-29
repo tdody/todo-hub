@@ -2,6 +2,17 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.8.0
+
+- **Start in Cursor:** when Cursor is installed and **Settings → Repos and prompts** lists a repo, an issue's ⋯ menu has **Cursor**. Its popover has the repo, the branch and the code prompt. **Open in Cursor** uses or adds the worktree for the branch, opens it in Cursor's Agent window, and puts the prompt in a new chat. Cursor asks you to confirm the prompt: select **Create Chat**. TodoHub also copies the prompt, as a backup. Start in Cursor adds no comment to the Linear issue.
+- **Settings → Agent tools:** this new section lists Claude Code, Claude Desktop, Cursor and periscope. A tool that is on has a green check, where you start it, and the prompts it uses. A tool that is off has a grey circle and the reason, for example "Not installed."
+- **Settings → Repos and prompts:** this section replaces **Start Claude**, with the same repos and prompts. Each hint says when an agent gets the prompt.
+- **The ⋯ menu:** the start items are under one heading, **Start an agent in**, from A to Z: Claude Code, Claude Desktop, Cursor and periscope. **p** still starts periscope. When a start popover closes, the focus goes back to ⋯.
+- **A note gets a project:** a note that you add with **+** gets the open project whose name it contains, for example "Todo-hub: show the sprint" gets **TodoHub**. When two names match, the longer one wins. A captured Slack, Gmail or Grain link now gets a project too.
+- **New project…:** the project picker on Inbox cards and in the reading pane ends with **New project…**. Type a name, then **Create** adds the project to your team in Linear at once and picks it. Everyone on the team sees it, and Undo does not remove it. A name that an open project already has picks that project.
+- **Reply drafts in your style:** before the sweep drafts its first Slack or email reply, it reads your 10 latest Slack messages and your 5 latest sent emails, and matches their tone and length. They are only examples: the reply takes no facts or links from them. A sweep with no ask reads nothing more.
+- **Sidebar lists scroll:** the client and project lists scroll in one area, so the update line and the sources line stay at the bottom of the window. Rows fade out at the top and bottom edges. The lists keep their place when the sidebar redraws.
+
 ## v0.7.0
 
 - **Open in periscope:** in **Pull requests → Mine**, an opened row has **Open in periscope** (**p** for the selected row) when periscope is on. When a Claude in periscope is on the pull request's branch, the button selects that Claude and brings periscope to the front. That row also shows a **Claude** chip after its Linear issue, when the line has room.
