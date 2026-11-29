@@ -3373,6 +3373,7 @@ function themeButton(): HTMLElement {
         e.preventDefault();
         if (o.choice !== choice) setTheme(o.choice);
         renderHeader();                      // closes the menu
+        settingsCtx.rerender();              // Settings shows the chosen style
       },
     }, h("span", { class: `tm-ico tm-${o.choice}` }, themeIcon(o.choice)),
       h("span", { class: "tm-text" }, h("span", { class: "tm-name" }, o.name),
@@ -3836,7 +3837,7 @@ document.addEventListener("keydown", (e) => {
   if (e.repeat && (e.key === "a" || e.key === "m")) return;     // holding the key must not decide the next card too
   switch (e.key) {
     case "?": showShortcuts(); break;
-    case "t": nextTheme(); renderHeader(); break;
+    case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
     case "r": state.sourcesOpen = !state.sourcesOpen; renderHeader(); break;
     case "v":
       if (state.tab === "client" || state.tab === "dev") {
