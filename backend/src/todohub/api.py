@@ -148,6 +148,10 @@ class PeriscopeShowIn(BaseModel):
     pid: str = Field(min_length=1, max_length=100)
 
 
+class PeriscopeResumeIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)   # from the options' session; periscope checks it is a UUID
+
+
 # The Settings page's sources, in the order it lists them: key, name, what it reads, how.
 SOURCE_INFO = [
     ("slack", "Slack", "Direct asks and mentions", "claude.ai connector"),
@@ -1150,6 +1154,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if result.get("session_id"):
             result["warnings"] += add_session_comment(issue, result.get("email"), result["session_id"])
         return result
+
+    @app.post("/api/issues/{issue_id}/periscope/resume", dependencies=periscope_auth)
+    def periscope_resume(issue_id: str, body: PeriscopeResumeIn) -> dict:
+        """Ask periscope to open the issue's Claude session again and link the issue to its pane. It adds no comment:
+        the issue records the session already. Periscope's 409s keep their detail: each one says a different thing."""
+        issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
+        result = periscope_call(lambda p: p.resume(session_id=body.session_id, ticket=issue["identifier"],
+                                                   title=issue["title"]))
+        return {**result, "warnings": []}
 
     @app.post("/api/periscope/show", dependencies=periscope_auth)
     def periscope_show(body: PeriscopeShowIn) -> dict:
