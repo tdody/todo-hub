@@ -38,7 +38,8 @@ from .linear import (Linear, LinearError, TeamMeta, client_labels_of, is_linear_
 from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError
-from .start import StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, remember_repo
+from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
+                    remember_repo, session_comment)
 from .sweep import _env, next_working_day
 from .tools import ToolError
 
@@ -314,9 +315,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def add_session_comment(issue: dict, email: str | None, session_id: str) -> list[str]:
         """Record a new Claude session on the issue. A comment that Linear refuses is a warning, not an error:
         Claude already runs."""
-        comment = (f"- Started: {datetime.now(stats.TZ).replace(microsecond=0).isoformat()}\n"
-                   f"- Claude account: {email or 'unknown'}\n"
-                   f"- Claude session: `{session_id}`")
+        comment = session_comment(email, session_id, datetime.now(stats.TZ))
         client = linear_factory()
         try:
             client.create_comment(issue["id"], comment)

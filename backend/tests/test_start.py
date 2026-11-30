@@ -1,12 +1,13 @@
 import json
 import subprocess
+from datetime import datetime, timezone
 
 import pytest
 
 from todohub.config import DEFAULT_REVIEW_PROMPT, load_settings
 from todohub.db import DB
 from todohub.start import (LAST_REPO_KEY, REPOS_KEY, claude_name, default_repo, fill_prompt, fill_review_prompt,
-                           remember_repo)
+                           latest_session, remember_repo, session_comment)
 
 NAMED = ("ENG-1", "Rebin Globex grades for jane@globex.com")
 
@@ -131,3 +132,40 @@ def test_default_repo_skips_a_repo_no_longer_listed():
     remember_repo(db, {"project": "Pipelines", "client": None}, "/dev/gone")
     assert default_repo(db, {"project": "Pipelines", "client": None}, ["/dev/api"]) == (None, "")
 
+
+SID = "3f2a9c1e-5b7d-4e2a-9f10-2c4d6e8a0b1c"
+OLD_SID = "0b1c2c4d-6e8a-4e2a-9f10-3f2a9c1e5b7d"
+NOW = datetime(2026, 11, 17, 14, 32, 5, 123456, tzinfo=timezone.utc)
+
+
+def test_session_comment_records_the_start_the_account_and_the_session():
+    assert session_comment("you@example.com", SID, NOW) == (
+        "- Started: 2026-11-17T14:32:05+00:00\n"
+        "- Claude account: you@example.com\n"
+        f"- Claude session: `{SID}`")
+    assert "- Claude account: unknown" in session_comment(None, SID, NOW)
+
+
+def test_latest_session_reads_what_session_comment_writes():
+    comments = [{"body": session_comment("you@example.com", SID, NOW), "createdAt": "2026-11-17T19:32:05.000Z"}]
+    assert latest_session(comments) == {"id": SID, "created": "2026-11-17T19:32:05.000Z", "email": "you@example.com"}
+
+
+def test_latest_session_is_the_newest_session_comment():
+    comments = [
+        {"body": session_comment("you@example.com", SID, NOW), "createdAt": "2026-11-20T10:00:00.000Z"},
+        {"body": "Looks good to me.", "createdAt": "2026-11-21T10:00:00.000Z"},
+        {"body": session_comment("you@example.com", OLD_SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"},
+    ]
+    assert latest_session(comments)["id"] == SID
+
+
+def test_latest_session_with_no_session_comment_is_none():
+    assert latest_session([]) is None
+    malformed = {"body": "- Claude session: `not-a-uuid`", "createdAt": "2026-11-17T10:00:00.000Z"}
+    assert latest_session([malformed]) is None
+
+
+def test_a_session_with_an_unknown_account_has_no_email():
+    comments = [{"body": session_comment(None, SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"}]
+    assert latest_session(comments)["email"] is None
