@@ -1110,7 +1110,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def periscope_options(issue_id: str) -> dict:
         """What the popover shows first: periscope's repos, the one to select and why, Linear's branch, the
         repos with a worktree already on it, and the code prompt filled in for the issue. For a review ticket, also
-        its PRs that periscope can check out (``prs``), or why it has none (``pr_hint``)."""
+        its PRs that periscope can check out (``prs``), or why it has none (``pr_hint``). Also the issue's newest
+        Claude session (``session``), or None."""
         raw = linear_call(lambda l: l.get_issue(issue_id))
         [issue] = shape_issues([raw])
         catalog = periscope_call(lambda p: p.catalog())
@@ -1127,6 +1128,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "branch_worktrees": sorted({w["repo"] for w in catalog["worktrees"] if w["branch"] == branch}),
             "prompt": fill_prompt(settings.code_prompt, issue),
             "prs": prs, "pr_hint": pr_hint,
+            # Last: when periscope is not running, the catalog call fails first and Linear is not asked.
+            "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"]))),
         }
 
     @app.post("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
