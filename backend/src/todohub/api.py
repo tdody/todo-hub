@@ -1011,7 +1011,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 
     DECIDED_FIELDS = ("id", "title", "status", "kind", "drop_reason", "decided_at", "source", "source_url", "who",
-                      "client_label", "linear_identifier", "linear_url", "target_issue")
+                      "client_label", "linear_identifier", "linear_url", "target_issue", "why")
 
     @app.get("/api/decided", dependencies=auth)
     def decided(days: int = 30, limit: int = 300) -> dict:
