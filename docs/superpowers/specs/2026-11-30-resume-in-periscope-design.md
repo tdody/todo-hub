@@ -46,10 +46,9 @@ Out:
 
 2. The route:
    1. `sid = str(body.session_id)`. `transcript = jsonl_for_session(sid)`. When it is `None`, answer 404 "Claude has no transcript for session <sid>", the text of `resume_refusal`.
-   2. `cwd = _start_cwd(transcript)`. When `cwd` is a folder, `git = git_state_for(cwd)` (in a thread), else `git = None`.
-      The check matters: `_start_cwd` gives `""` for a transcript with no `cwd`, and git reads `-C ""` as
-      periscope's own folder.
-   3. When `git` has a branch: `key = (git["repo_label"], git["branch"])`. Under `branch_spawn.one_at_a_time(key)`, find `reviews.claude_on_branch` among the `state_hub.current_windows()` whose `repo_key` is `git["repo_key"]`, then call `branch_spawn.refuse_or_clear_recent_spawn(key, claude)`. A Claude on the branch answers `{mode: "existing", pid}`. This is the guard and the check of `/api/linear/start`, so a start and a resume on one branch cannot race.
+   2. `git = git_state_for(_start_cwd(transcript))` (in a thread). `git_state_for` answers `None` for `""` (a transcript
+      with no `cwd`) and for a missing folder before it runs git.
+   3. When `git` is not `None` (its `branch` is never empty): `key = (git["repo_label"], git["branch"])`. Under `branch_spawn.one_at_a_time(key)`, find `reviews.claude_on_branch` among the `state_hub.current_windows()` whose `repo_key` is `git["repo_key"]`, then call `branch_spawn.refuse_or_clear_recent_spawn(key, claude)`. A Claude on the branch answers `{mode: "existing", pid}`. This is the guard and the check of `/api/linear/start`, so a start and a resume on one branch cannot race.
    4. When `git` is `None` (no start folder, the folder is gone, or it is not in a git repo), the route skips step 3. `_resuming` in `_window_new_resume` still refuses a second resume of the session.
    5. `account = usage.choose_launch(None).account`, then `_window_new_resume(RESUME_SESSION, f"{CLAUDE_EXEC} --resume {sid}", sid, "resume", account=account)` in a thread. This is the path of the dashboard's resume button and of the `resume_session` tool, with all its refusals.
    6. `pid = result.get("pid") or stamp_new_window(result["target"])`. The `pid` is in the result when idle close closed the pane: the window gets its old pid, name and links back.
