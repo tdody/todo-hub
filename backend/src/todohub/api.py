@@ -1132,7 +1132,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "branch_worktrees": sorted({w["repo"] for w in catalog["worktrees"] if w["branch"] == branch}),
             "prompt": fill_prompt(settings.code_prompt, issue),
             "prs": prs, "pr_hint": pr_hint,
-            # Last: when periscope is not running, the catalog call fails first and Linear is not asked.
+            # After the catalog call: when periscope is not running, that call fails first and Linear is not asked.
             "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"]))),
         }
 
