@@ -87,6 +87,7 @@ const state = {
   todayOffOpen: false,                // Today: the "not on Today" fold (Claude's picks and late issues left out)
   todayDoneOpen: false,               // Today: the "done today" fold
   coverChecked: null as Set<string> | null, // the morning cover's checks, until Start my day
+  coverApproved: new Set<string>(),   // the approved issues the cover has shown, so each gets its default check once
   copied: new Set<string>(),          // Today: issues whose message was copied (a wrap-up or late-issue step)
   allClients: false,                  // sidebar: list every client, not just the first few
   allProjects: false,                 // sidebar: list every Dev project, not just the first few
@@ -332,6 +333,8 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     }
     const added = new Set([issue.id, ...subtasks.map((s) => s.id)]);
     state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
+    // The cover and "Recently decided" read this list; a batch reloads it at the end.
+    if (!opts.quiet) void api.decided().then((d) => { state.decided = d; if (!editing()) render(); }, () => undefined);
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
       + (created_label ? ` and the client label ${created_label}` : "");
     const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : "Created";
@@ -2177,10 +2180,11 @@ function issueFields(i: Issue): HTMLElement[] {
 
 // ---- Today: one list, read in three moments ----------------------------------------------------
 // The morning, until you start the day: a night sky with yesterday's recap, Claude's suggestion and
-// its picks to check; "Start my day" puts what you checked on Today, and the sun rises. Through the
-// day: a band with the time and the next meeting, Claude's note, and the Today list (Client and Dev)
-// beside the selected issue. The wrap-up, once the 4 PM sweep writes it (or from 5 PM): a dusk sky
-// with the score and tomorrow, and Claude's next step for each open item. Claude only suggests.
+// its picks to check, and the cards you approved today; "Start my day" puts what you checked on
+// Today, and the sun rises. Through the day: a band with the time and the next meeting, Claude's
+// note, and the Today list (Client and Dev) beside the selected issue. The wrap-up, once the 4 PM
+// sweep writes it (or from 5 PM): a dusk sky with the score and tomorrow, and Claude's next step for
+// each open item. Claude only suggests.
 const COVER_FROM = 6, COVER_UNTIL = 12;   // hours: the morning cover waits for Start my day until noon
 const WRAPUP_FROM = 17;                   // without Claude's wrap-up, the dusk view still comes at 5 PM
 const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last pressed
@@ -2389,16 +2393,31 @@ function bandText(b: Brief, sunLeft: boolean): HTMLElement {
 }
 
 // ---- the morning cover -------------------------------------------------------------------------
+type CoverApproved = { issue: Issue; why: string };
+
 /** The cover's checklist: Claude's picks (or, until its plan is in, suggestions counted from due dates
- *  and priority), none on Today until you check them; then what's on Today already, checked. */
-function coverRows(b: Brief): { picks: PlanPick[]; fromClaude: boolean; already: Issue[] } {
+ *  and priority), none on Today until you check them; the issues from cards approved today, checked
+ *  when due today or earlier; then what's on Today already, checked. */
+function coverRows(b: Brief): { picks: PlanPick[]; fromClaude: boolean; approved: CoverApproved[]; already: Issue[] } {
   const { picks, fromClaude } = planPicks(b);
   const open = picks.filter((p) => !p.done);
   const picked = new Set(open.map((p) => p.issue.id));
+  const onToday = new Set(state.today.map((t) => t.issue_id));
+  const approved = (state.decided?.items ?? [])
+    .filter((d) => d.status === "approved" && (d.kind === "task" || d.kind === "waiting") && isoDay(new Date(d.decided_at)) === b.day)
+    .map((d) => ({ issue: state.issues.find((i) => i.identifier === d.linear_identifier && isOpen(i)), why: d.why ?? "" }))
+    .filter((a): a is CoverApproved => !!a.issue && !picked.has(a.issue.id) && !onToday.has(a.issue.id))
+    .filter((a, n, all) => all.findIndex((x) => x.issue.id === a.issue.id) === n)    // two cards merged into one issue
+    .sort((x, y) => (x.issue.due_date ?? "9999").localeCompare(y.issue.due_date ?? "9999"));
   const already = state.today.map((t) => state.issues.find((i) => i.id === t.issue_id && isOpen(i)))
     .filter((i): i is Issue => !!i && !picked.has(i.id));
-  if (!state.coverChecked) state.coverChecked = new Set(state.today.map((t) => t.issue_id));
-  return { picks: open, fromClaude, already };
+  if (!state.coverChecked) state.coverChecked = new Set(onToday);
+  for (const { issue } of approved) {
+    if (state.coverApproved.has(issue.id)) continue;
+    state.coverApproved.add(issue.id);
+    if (issue.due_date && issue.due_date <= b.day) state.coverChecked.add(issue.id);
+  }
+  return { picks: open, fromClaude, approved, already };
 }
 
 function coverDue(i: Issue, b: Brief): HTMLElement | "" {
@@ -2411,7 +2430,7 @@ function coverDue(i: Issue, b: Brief): HTMLElement | "" {
 }
 
 function coverView(b: Brief, rising: boolean): HTMLElement {
-  const { picks, fromClaude, already } = coverRows(b);
+  const { picks, fromClaude, approved, already } = coverRows(b);
   const checked = state.coverChecked!;
   const sun = sunState();
   const row = (i: Issue, why: string, minutes: number | null) => h("button", {
@@ -2445,8 +2464,9 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
     h("div", { class: "cv" },
       h("h2", {}, "Good morning."),
       brief,
-      picks.length || already.length ? h("div", { class: "pks", role: "group", "aria-label": "What you'll take on today" },
+      picks.length || approved.length || already.length ? h("div", { class: "pks", role: "group", "aria-label": "What you'll take on today" },
         group(fromClaude ? "Claude suggests" : "Suggested from due dates", picks.map((p) => row(p.issue, p.why, p.minutes)), by),
+        group("Approved this morning", approved.map((a) => row(a.issue, a.why, null))),
         group("Already on Today", already.map((i) => row(i, planAside(b, i)?.why ?? "", null)))) : "",
       h("div", { class: "cf" }, h("button", { class: "start", onclick: () => void startDay(b) }, ...coverFooter(b).label),
         h("span", { class: "tally n" }, ...coverFooter(b).tally))),
@@ -2456,12 +2476,13 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
 /** "Start my day with 3" and "About 1 h 35 min of your 6 h free", from what's checked. */
 function coverFooter(b: Brief): { label: Child[]; tally: Child[] } {
   const checked = state.coverChecked ?? new Set<string>();
-  const { picks, already } = coverRows(b);
-  const on = [...picks.map((p) => ({ id: p.issue.id, minutes: p.minutes })), ...already.map((i) => ({ id: i.id, minutes: null }))]
+  const { picks, approved, already } = coverRows(b);
+  const on = [...picks.map((p) => ({ id: p.issue.id, minutes: p.minutes })),
+    ...[...approved.map((a) => a.issue), ...already].map((i) => ({ id: i.id, minutes: null }))]
     .filter((x) => checked.has(x.id));
   const mins = on.reduce((n, x) => n + (x.minutes ?? 0), 0);
   const free = freeMinutesToday(b.agenda);
-  const rows = picks.length + already.length;
+  const rows = picks.length + approved.length + already.length;
   return {
     label: [on.length ? `Start my day with ${on.length}` : "Start my day", h("kbd", {}, "↵")],
     tally: rows ? [mins && free !== null ? `About ${fmtMinutes(mins)} of your ${fmtMinutes(free)} free · ` : on.length ? "" : "Nothing checked yet · ",
@@ -2495,9 +2516,10 @@ function moveCoverFocus(delta: number) {
 /** Start my day: what's checked becomes Today (what you unchecked comes off), and the sun rises. */
 async function startDay(b: Brief) {
   const checked = state.coverChecked ?? new Set<string>();
-  const { picks } = coverRows(b);
+  const { picks, approved } = coverRows(b);
   const ids = [...state.today.map((t) => t.issue_id).filter((id) => checked.has(id)),
-    ...picks.map((p) => p.issue.id).filter((id) => checked.has(id) && !state.today.some((t) => t.issue_id === id))];
+    ...[...picks.map((p) => p.issue), ...approved.map((a) => a.issue)].map((i) => i.id)
+      .filter((id) => checked.has(id) && !state.today.some((t) => t.issue_id === id))];
   savePref(PLAN_SEEN, b.day);
   state.coverChecked = null;
   state.todaySel = null;

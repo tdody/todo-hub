@@ -1186,6 +1186,7 @@ def test_recently_decided_lists_and_restores(env):
     assert [i["title"] for i in r["items"]] == ["Thanks for the update", "Send the deck"] and r["more"] is False
     approved = r["items"][1]
     assert approved["status"] == "approved" and approved["linear_identifier"] == "ENG-99"
+    assert approved["why"] == "Sam asked for it."
     assert r["items"][0]["drop_reason"] == "noise" and "excerpt" not in r["items"][0]
     assert client.get("/api/decided?limit=1").json()["more"] is True
     # Restore brings the drop back to the Inbox; approved cards can't be restored this way.
