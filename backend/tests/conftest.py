@@ -75,6 +75,7 @@ class FakeLinear:
         self.updated = []
         self.links = []
         self.comments = []
+        self.comment_nodes = {}    # issue id -> [{body, createdAt}], what issue_comments reads
         self.deleted_issues = []
         self.deleted_comments = []
         self.fail_delete = set()   # delete_issue raises for these ids
@@ -186,6 +187,9 @@ class FakeLinear:
 
     def attachment_urls(self, issue_id):
         return list(self.existing_links.get(issue_id, []))
+
+    def issue_comments(self, issue_id):
+        return list(self.comment_nodes.get(issue_id, []))
 
     def delete_attachment(self, attachment_id):
         self.deleted_attachments = getattr(self, "deleted_attachments", []) + [attachment_id]
