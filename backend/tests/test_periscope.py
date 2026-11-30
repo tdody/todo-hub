@@ -240,7 +240,18 @@ def test_options_fill_the_popover(env):
                   "tools. Sum up the ask, then propose a plan. Do not change code until I agree.",
         "prs": [],
         "pr_hint": "",
+        "session": None,
     }
+
+
+def test_options_offer_the_newest_session(env, linear):
+    client, _, _ = env
+    linear.comment_nodes["id-ENG-1"] = [{
+        "body": f"- Started: 2026-11-17T14:32:05-05:00\n- Claude account: you@example.com\n- Claude session: `{SID}`",
+        "createdAt": "2026-11-17T19:32:05.000Z",
+    }]
+    assert client.get("/api/issues/id-ENG-1/periscope").json()["session"] == {
+        "id": SID, "created": "2026-11-17T19:32:05.000Z", "email": "you@example.com"}
 
 
 REVIEW_PROMPT = (f"Read Linear ticket ENG-3 (https://linear.app/x/issue/ENG-3) and its comments with the Linear tools. "
