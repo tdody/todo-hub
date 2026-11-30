@@ -282,14 +282,14 @@ function sessionRows(p: Popover, s: PeriscopeSession, ident: string): HTMLElemen
   const pick = (resume: boolean) => h("button", {
     type: "button", class: `seg${p.resume === resume ? " on" : ""}`, "aria-pressed": String(p.resume === resume),
     "data-focus": resume ? "start-resume" : "start-new", disabled: p.starting,
-    onclick: () => { p.resume = resume; ctx.render(); },
+    onclick: () => { p.resume = resume; ctx.render(); focusStart(); },
   }, resume ? `Resume ${day}` : "New");
   return [
     h("div", { class: "start-field" }, h("span", {}, "Session"),
       h("span", { class: "segmented", role: "group", "aria-label": "Session" }, pick(false), pick(true))),
     h("p", { class: "start-hint" }, p.resume
       ? `Opens the ${day} conversation again, in the folder where it started. Periscope picks the Claude account.`
-      : `${ident} has a session from ${when(s.created)}${s.email ? ` (${s.email})` : ""}.`),
+      : `${ident} has a session from ${when(s.created).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}${s.email ? ` (${s.email})` : ""}.`),
   ];
 }
 
@@ -322,7 +322,7 @@ export function startPopover(i: Issue): HTMLElement | "" {
   const go = startButton(p, run, p.resume ? ["Resume", "Resuming…"]
     : p.target === "cursor" ? ["Open in Cursor", "Opening…"] : undefined);
   // The session keeps its own folder and conversation: with Resume, the other rows do not apply.
-  const session = p.target === "periscope" ? o.session : null;
+  const session = o.session;
   const sessions = session ? sessionRows(p, session, i.identifier) : [];
   const branchHint = h("p", { class: "start-hint" });
   const newWorktreeHint = p.target === "periscope" ? "A new worktree, or the one already on this branch."
@@ -341,7 +341,7 @@ export function startPopover(i: Issue): HTMLElement | "" {
     type: "text", class: "start-input mono", value: p.branch, "aria-label": "Branch", "data-edit": "start-branch",
     readOnly: p.starting, oninput: (e: Event) => { p.branch = (e.target as HTMLInputElement).value; update(); },
   });
-  if (p.resume && session) return frame(label, run, ...sessions, actions(p, go));
+  if (p.resume) return frame(label, run, ...sessions, actions(p, go));
   const repoHint = !pr && p.repo && p.repo === o.repo ? o.hint : "";
   return frame(label, run,
     ...sessions,
@@ -374,8 +374,8 @@ function selectTarget(r: Review, o: PullStartOptions, target: StartTarget) {
   r.starting = runningStarts.has(`${target}:${r.pull.url}`);
 }
 
-/** Focus Start, else an empty prompt, else Cancel, else the popover, after the tab has put it under its row. */
-function focusReview() {
+/** Focus Start, else an empty prompt, else Cancel, else the popover. Called after a pick in Where or Session re-renders it. */
+function focusStart() {
   queueMicrotask(() => {
     const pop = document.querySelector<HTMLElement>(".start-pop");
     pop?.scrollIntoView({ block: "nearest" });
@@ -391,7 +391,7 @@ export async function openReview(pull: PullRequest, ident: string, mineStart: Mi
   popover = null;
   const mine: Review = review = { pull, options: null, target: null, repo: "", prompt: "", starting: false, mineStart };
   ctx.render();
-  focusReview();
+  focusStart();
   try {
     const o = await api.pullStartOptions(pull, ident, mineStart?.branch ?? "");
     if (review !== mine) return;      // closed, or opened for another PR, meanwhile
@@ -401,7 +401,7 @@ export async function openReview(pull: PullRequest, ident: string, mineStart: Mi
     const target = usable.find((t) => runningStarts.has(`${t}:${pull.url}`)) ?? usable[0];
     if (target) selectTarget(mine, o, target);
     ctx.render();
-    focusReview();
+    focusStart();
   } catch (e) {
     if (review === mine) closeStart();
     ctx.fail(e);
@@ -449,7 +449,7 @@ export function reviewPopover(): HTMLElement | "" {
     h("span", { class: "segmented", role: "group", "aria-label": "Where" }, ...targets.map((t) => h("button", {
       type: "button", class: `seg${r.target === t ? " on" : ""}`, "aria-pressed": String(r.target === t),
       "data-focus": `start-${t}`, disabled: !o.targets[t]!.repos.length,
-      onclick: () => { if (t !== r.target) selectTarget(r, o, t); ctx.render(); focusReview(); },
+      onclick: () => { if (t !== r.target) selectTarget(r, o, t); ctx.render(); focusStart(); },
     }, TARGET_NAME[t]))));
   const hintClass = only ? "start-hint lead" : "start-hint";      // under the title when there is no Where
   const selected = r.target && o.targets[r.target];
