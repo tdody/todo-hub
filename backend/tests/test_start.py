@@ -158,6 +158,7 @@ def test_latest_session_is_the_newest_session_comment():
         {"body": session_comment("you@example.com", OLD_SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"},
     ]
     assert latest_session(comments)["id"] == SID
+    assert latest_session(comments[::-1])["id"] == SID   # newest by createdAt, not first in Linear's order
 
 
 def test_latest_session_with_no_session_comment_is_none():
@@ -169,3 +170,8 @@ def test_latest_session_with_no_session_comment_is_none():
 def test_a_session_with_an_unknown_account_has_no_email():
     comments = [{"body": session_comment(None, SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"}]
     assert latest_session(comments)["email"] is None
+
+
+def test_a_session_comment_with_no_account_line_has_no_email():
+    comments = [{"body": f"- Claude session: `{SID}`", "createdAt": "2026-11-17T10:00:00.000Z"}]
+    assert latest_session(comments) == {"id": SID, "created": "2026-11-17T10:00:00.000Z", "email": None}
