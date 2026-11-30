@@ -382,19 +382,8 @@ button.add-sub:hover { text-decoration: underline; }
 .empty p { margin: 4px 0; }
 
 /* Lists */
-.groups { display: flex; flex-direction: column; gap: 18px; }
-.group h2 {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0 0 6px;
-  color: var(--muted);
-  text-transform: none;
-}
 .ident { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); text-decoration: none; }
 .ident:hover { color: var(--accent); }
-select.status.st-started { color: var(--accent); }
-select.prio.p1 { color: var(--bad); font-weight: 600; }
-select.prio.p2 { color: var(--warn-ink); }
 input.date.overdue { color: var(--bad); border-color: var(--bad); }
 input.date.due-today { color: var(--warn-ink); }
 
@@ -505,7 +494,6 @@ td.run-error { color: var(--bad); }
 .reasons { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .reason { display: grid; grid-template-columns: 100px 1fr 28px; align-items: center; gap: 8px; }
 .reason-bar { height: 8px; border-radius: 4px; background: var(--accent); opacity: 0.8; }
-.group h2 { display: flex; align-items: center; gap: 6px; }
 .group-action { margin-left: auto; font-weight: 500; }
 
 /* Dialog */
