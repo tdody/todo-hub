@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.9.0
+
+- **Approved this morning:** the morning cover on **Today** has a new group, between **Claude suggests** and **Already on Today**. It lists the issues from the cards that you approved today and that Claude did not pick, with each card's reason and the issue's due date. A row starts checked when its due date is today or earlier, so **Start my day** puts it on Today. A later date or no date starts unchecked. You do not need **Re-plan** for issues that you approve after the 8 AM plan, but Claude's plan does not rank them.
+- **Recently decided** in the Inbox counts a new approval at once.
+
 ## v0.8.1
 
 - **Client projects in the sidebar:** when a client has a Linear project with the same name as its client label, the client shows only under **Clients**. Before, it also showed under **Projects**. A project that also holds Dev issues or other clients' issues still shows under Projects.
