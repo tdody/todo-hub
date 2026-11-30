@@ -3186,7 +3186,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   }
   render();
   if (highlight.length) requestAnimationFrame(() =>
-    document.querySelector(".ll-item.hl, .row.hl")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    document.querySelector(".ll-item.hl")?.scrollIntoView({ block: "center", behavior: "smooth" }));
   if (id !== "inbox" && !state.issuesLoaded) void refresh(true);
 }
 

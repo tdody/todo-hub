@@ -390,29 +390,8 @@ button.add-sub:hover { text-decoration: underline; }
   color: var(--muted);
   text-transform: none;
 }
-.row {
-  display: grid;
-  grid-template-columns: 26px 26px 82px 1fr 130px 112px 140px;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-top-width: 0;
-}
-.group h2 + .row { border-top-width: 1px; border-radius: var(--radius) var(--radius) 0 0; }
-.row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
-.group h2 + .row:last-child { border-radius: var(--radius); }
-.row.child { background: var(--surface-2); }
-.row.child .row-title { padding-left: 20px; position: relative; }
-.row.child .row-title::before {
-  content: ""; position: absolute; left: 4px; top: 3px; width: 8px; height: 8px;
-  border-left: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); border-bottom-left-radius: 3px;
-}
 .ident { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); text-decoration: none; }
 .ident:hover { color: var(--accent); }
-.row-title { display: flex; flex-direction: column; min-width: 0; }
-.row-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 select.status.st-started { color: var(--accent); }
 select.prio.p1 { color: var(--bad); font-weight: 600; }
 select.prio.p2 { color: var(--warn-ink); }
@@ -564,7 +543,6 @@ button.theme {
 button.theme:hover { color: var(--ink); }
 
 /* An issue the digest pointed to ("Show ENG-123"): tinted, with a brief pulse when you land. */
-.row.hl { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn-ink); animation: hl-pulse 1.6s ease-out 1; }
 @keyframes hl-pulse { 0% { box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 4px color-mix(in srgb, var(--warn-ink) 35%, transparent); }
                       100% { box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 0 transparent; } }
 
@@ -747,13 +725,6 @@ button.theme:hover { color: var(--ink); }
 .type-swatch .dot-fill { fill: currentColor; }
 
 .type-menu .menu button { justify-content: flex-start; text-align: left; }
-
-/* Due-date slips in the Client and Dev lists */
-.row-sub .slip {
-  font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 999px; margin-left: 6px; display: inline-block;
-  background: var(--surface-2); color: var(--muted); cursor: help;
-}
-.row-sub .slip.repeat { background: var(--warn-bg); color: var(--warn-ink); }
 
 /* ---- Client / Dev: group by client or project, or by status --------------------------------- */
 .st-group h2 { display: flex; align-items: center; gap: 8px; color: var(--ink); }
@@ -949,8 +920,6 @@ summary.pill:hover { filter: brightness(0.97); box-shadow: 0 0 0 1px color-mix(i
 .pill-menu .menu button kbd { margin-left: auto; }
 .pill-menu .menu button.on { background: var(--surface-2); }
 /* The hottest rows carry a colored left edge. */
-.row.prio-1 { box-shadow: inset 3px 0 0 var(--edge-urgent); background: var(--urgent-tint); }
-.row.prio-2 { box-shadow: inset 3px 0 0 var(--edge-high); }
 .tl-item.prio-1:not(.sel) { box-shadow: inset 3px 0 0 var(--edge-urgent); background: var(--urgent-tint); }
 .tl-item.prio-1.sel { box-shadow: inset 3px 0 0 var(--edge-urgent), 0 1px 3px rgba(27,35,48,.06); }
 .tl-item.prio-2 { box-shadow: inset 3px 0 0 var(--edge-high); }
@@ -1332,13 +1301,13 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
 .qdate.overdue .qdate-text { color: var(--bad); font-weight: 600; }
 .qdate.due-today .qdate-text { color: var(--warn-ink); font-weight: 600; }
 .qdate input.date { opacity: 0; transition: opacity .12s; }
-:is(.row, .card, .sub-row):hover .qdate input.date, .card.focused .qdate input.date,
+:is(.card, .sub-row):hover .qdate input.date, .card.focused .qdate input.date,
 .qdate:focus-within input.date, .tl-pane .qdate input.date { opacity: 1; }
-:is(.row, .card, .sub-row):hover .qdate-text, .card.focused .qdate-text,
+:is(.card, .sub-row):hover .qdate-text, .card.focused .qdate-text,
 .qdate:focus-within .qdate-text, .tl-pane .qdate-text { opacity: 0; }
 
 .pill-menu.quiet-empty:not([open]) > summary, select.quiet-empty { opacity: 0; transition: opacity .12s; }
-:is(.row, .card):hover .pill-menu.quiet-empty > summary, .card.focused .pill-menu.quiet-empty > summary,
+.card:hover .pill-menu.quiet-empty > summary, .card.focused .pill-menu.quiet-empty > summary,
 .pill-menu.quiet-empty:focus-within > summary, :is(.tl-pane, .td-st) .pill-menu.quiet-empty > summary,
 :is(.card:hover, .card.focused, .tl-pane, .td-st) select.quiet-empty, select.quiet-empty:focus { opacity: 1; }
 /* On an Inbox card the empty fields take no room at rest (a table row keeps its columns). */
