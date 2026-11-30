@@ -67,6 +67,12 @@ class Periscope:
         return self._call("POST", "/api/linear/start",
                           {"repo": repo, **target, **linked, "prompt": prompt, "name": name}, START_SECONDS)
 
+    def resume(self, *, session_id: str, ticket: str, title: str) -> dict:
+        """Open Claude session ``session_id`` again, in the folder where it started, and show ``ticket`` and its
+        ``title`` on its card. {mode: "resumed", pid, session_id, email}, or {mode: "existing", pid} when a Claude is
+        already on that folder's branch. A periscope without the route answers "Not Found"."""
+        return self._call("POST", "/api/linear/resume", {"session_id": session_id, "ticket": ticket, "title": title})
+
     def select(self, pid: str) -> None:
         self._call("POST", "/api/select", {"pid": pid})
 
