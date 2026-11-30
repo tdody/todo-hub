@@ -450,6 +450,23 @@ class Linear:
                         {"id": issue_id})
         return [a["url"] for a in ((data.get("issue") or {}).get("attachments") or {}).get("nodes", [])]
 
+    def issue_comments(self, issue_id: str) -> list[dict]:
+        """Every comment on the issue: {body, createdAt}."""
+        return self._paginate(
+            """
+            query($id: String!, $after: String) {
+              issue(id: $id) {
+                comments(first: 100, after: $after) {
+                  nodes { body createdAt }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+            """,
+            ["issue", "comments"],
+            {"id": issue_id},
+        )
+
     def delete_attachment(self, attachment_id: str) -> None:
         data = self.gql("mutation($id: String!) { attachmentDelete(id: $id) { success } }", {"id": attachment_id})
         if not data["attachmentDelete"]["success"]:

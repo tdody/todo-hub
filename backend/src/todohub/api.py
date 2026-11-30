@@ -38,7 +38,8 @@ from .linear import (Linear, LinearError, TeamMeta, client_labels_of, is_linear_
 from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError
-from .start import StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, remember_repo
+from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
+                    remember_repo, session_comment)
 from .sweep import _env, next_working_day
 from .tools import ToolError
 
@@ -145,6 +146,10 @@ class PullPeriscopeStartIn(PullStartIn):
 
 class PeriscopeShowIn(BaseModel):
     pid: str = Field(min_length=1, max_length=100)
+
+
+class PeriscopeResumeIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)   # from the options' session; periscope checks it is a UUID
 
 
 # The Settings page's sources, in the order it lists them: key, name, what it reads, how.
@@ -314,9 +319,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def add_session_comment(issue: dict, email: str | None, session_id: str) -> list[str]:
         """Record a new Claude session on the issue. A comment that Linear refuses is a warning, not an error:
         Claude already runs."""
-        comment = (f"- Started: {datetime.now(stats.TZ).replace(microsecond=0).isoformat()}\n"
-                   f"- Claude account: {email or 'unknown'}\n"
-                   f"- Claude session: `{session_id}`")
+        comment = session_comment(email, session_id, datetime.now(stats.TZ))
         client = linear_factory()
         try:
             client.create_comment(issue["id"], comment)
@@ -1111,7 +1114,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def periscope_options(issue_id: str) -> dict:
         """What the popover shows first: periscope's repos, the one to select and why, Linear's branch, the
         repos with a worktree already on it, and the code prompt filled in for the issue. For a review ticket, also
-        its PRs that periscope can check out (``prs``), or why it has none (``pr_hint``)."""
+        its PRs that periscope can check out (``prs``), or why it has none (``pr_hint``). Also the issue's newest
+        Claude session (``session``), or None."""
         raw = linear_call(lambda l: l.get_issue(issue_id))
         [issue] = shape_issues([raw])
         catalog = periscope_call(lambda p: p.catalog())
@@ -1128,6 +1132,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "branch_worktrees": sorted({w["repo"] for w in catalog["worktrees"] if w["branch"] == branch}),
             "prompt": fill_prompt(settings.code_prompt, issue),
             "prs": prs, "pr_hint": pr_hint,
+            # After the catalog call: when periscope is not running, that call fails first and Linear is not asked.
+            "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"]))),
         }
 
     @app.post("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
@@ -1148,6 +1154,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if result.get("session_id"):
             result["warnings"] += add_session_comment(issue, result.get("email"), result["session_id"])
         return result
+
+    @app.post("/api/issues/{issue_id}/periscope/resume", dependencies=periscope_auth)
+    def periscope_resume(issue_id: str, body: PeriscopeResumeIn) -> dict:
+        """Ask periscope to open the issue's Claude session again and link the issue to its pane. It adds no comment:
+        the issue records the session already. Periscope's 409s keep their detail: each one says a different thing."""
+        issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
+        result = periscope_call(lambda p: p.resume(session_id=body.session_id, ticket=issue["identifier"],
+                                                   title=issue["title"]))
+        return {**result, "warnings": []}
 
     @app.post("/api/periscope/show", dependencies=periscope_auth)
     def periscope_show(body: PeriscopeShowIn) -> dict:

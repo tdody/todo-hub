@@ -340,6 +340,13 @@ export interface StartSettings {
   default_chat_prompt: string;
 }
 
+/** An issue's newest Claude session, from its session comment. */
+export interface PeriscopeSession {
+  id: string;
+  created: string;                              // the comment's createdAt, ISO
+  email: string | null;                         // the Claude account; null when the comment says unknown
+}
+
 /** Start in periscope and Start in Claude Code: what the popover shows first. */
 export interface StartOptions {
   repos: { repo: string; label: string }[];   // periscope's repos, or the Settings repos
@@ -350,6 +357,7 @@ export interface StartOptions {
   prompt: string;                               // the code prompt, filled in
   prs?: PeriscopePr[];                          // periscope only: a review ticket's PRs; empty for other tickets
   pr_hint?: string;                             // periscope only: "No periscope repo has acme/web as its origin. …", or ""
+  session?: PeriscopeSession | null;            // periscope only: the issue's newest session, or null
 }
 
 /** Where a start popover sends the work: Claude in periscope or in Claude Code, or the worktree in Cursor. */
@@ -377,7 +385,7 @@ export interface PeriscopeClaude {
 }
 
 export interface PeriscopeStart {
-  mode: "spawned" | "existing";                 // existing: a Claude was already on the branch
+  mode: "spawned" | "existing" | "resumed";     // existing: a Claude was already on the branch; resumed: the issue's session
   pid: string;                                  // periscope always gives the pane's id
   warnings: string[];                           // periscope's warning, and why the session comment was not added; usually empty
 }
@@ -629,6 +637,8 @@ export const api = {
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/periscope`),
   startInPeriscope: (issueId: string, body: { repo: string; prompt: string } & ({ branch: string } | { pr: number })) =>
     call<PeriscopeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/periscope`, body),
+  resumeInPeriscope: (issueId: string, body: { session_id: string }) =>
+    call<PeriscopeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/periscope/resume`, body),
   showInPeriscope: (pid: string) => call<{ ok: boolean }>("POST", "/api/periscope/show", { pid }),
   periscopeClaudes: () => call<PeriscopeClaude[]>("GET", "/api/periscope/claudes"),
   claudeCodeOptions: (issueId: string) =>
