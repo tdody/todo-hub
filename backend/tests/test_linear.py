@@ -301,3 +301,19 @@ def test_my_closed_issues_asks_for_every_closed_status_type():
     assert Linear("lin_key", transport=transport(handler)).my_closed_issues("2026-11-10T00:00:00+00:00") == [{"id": "i1"}]
     assert calls[0]["variables"] == {"since": "2026-11-10T00:00:00+00:00", "after": None}
     assert 'state: { type: { in: ["completed", "canceled", "duplicate"] } }' in calls[0]["query"]
+
+
+def test_issue_comments_reads_every_page():
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        assert body["variables"]["id"] == "id-ENG-1"
+        if body["variables"]["after"] is None:
+            page = {"nodes": [{"body": "a", "createdAt": "2026-11-17T10:00:00.000Z"}],
+                    "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+        else:
+            page = {"nodes": [{"body": "b", "createdAt": "2026-11-18T10:00:00.000Z"}],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}}
+        return httpx.Response(200, json={"data": {"issue": {"comments": page}}})
+
+    comments = Linear("lin_key", transport=transport(handler)).issue_comments("id-ENG-1")
+    assert [c["body"] for c in comments] == ["a", "b"]

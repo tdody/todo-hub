@@ -52,8 +52,10 @@ STATE = {"windows": [
 @pytest.fixture
 def peri():
     """Periscope behind an httpx MockTransport. ``calls`` holds (method, path, body); set ``answer`` to change
-    what POST /api/linear/start answers, and ``catalog`` to change the catalog."""
-    p = SimpleNamespace(calls=[], answer=httpx.Response(200, json=SPAWNED), catalog=CATALOG, state=STATE)
+    what POST /api/linear/start answers, and ``catalog`` to change the catalog.
+    Set ``resume_answer`` to change what POST /api/linear/resume answers."""
+    p = SimpleNamespace(calls=[], answer=httpx.Response(200, json=SPAWNED), catalog=CATALOG, state=STATE,
+                        resume_answer=httpx.Response(200, json=RESUMED))
 
     def handler(request: httpx.Request) -> httpx.Response:
         p.calls.append((request.method, request.url.path, json.loads(request.content) if request.content else None))
@@ -61,6 +63,8 @@ def peri():
             return httpx.Response(200, json=p.catalog)
         if request.url.path == "/api/linear/start":
             return p.answer
+        if request.url.path == "/api/linear/resume":
+            return p.resume_answer
         if request.url.path == "/api/select":
             return httpx.Response(200, json={"ok": True})
         if request.url.path == "/api/state":
@@ -96,6 +100,12 @@ def test_client_start_with_no_ticket_sends_none(peri):
     Periscope(URL, transport=peri.transport).start(repo="/dev/api", pr=812, prompt="Review it.", name="pr-812")
     assert peri.calls == [("POST", "/api/linear/start", {"repo": "/dev/api", "pr": 812, "prompt": "Review it.",
                                                          "name": "pr-812"})]
+
+
+def test_client_resume(peri):
+    client = Periscope(URL, transport=peri.transport)
+    assert client.resume(session_id=SID, ticket="ENG-1", title="Fix") == RESUMED
+    assert peri.calls == [("POST", "/api/linear/resume", {"session_id": SID, "ticket": "ENG-1", "title": "Fix"})]
 
 
 def test_client_errors(peri):
@@ -240,7 +250,18 @@ def test_options_fill_the_popover(env):
                   "tools. Sum up the ask, then propose a plan. Do not change code until I agree.",
         "prs": [],
         "pr_hint": "",
+        "session": None,
     }
+
+
+def test_options_offer_the_newest_session(env, linear):
+    client, _, _ = env
+    linear.comment_nodes["id-ENG-1"] = [{
+        "body": f"- Started: 2026-11-17T14:32:05-05:00\n- Claude account: you@example.com\n- Claude session: `{SID}`",
+        "createdAt": "2026-11-17T19:32:05.000Z",
+    }]
+    assert client.get("/api/issues/id-ENG-1/periscope").json()["session"] == {
+        "id": SID, "created": "2026-11-17T19:32:05.000Z", "email": "you@example.com"}
 
 
 REVIEW_PROMPT = (f"Read Linear ticket ENG-3 (https://linear.app/x/issue/ENG-3) and its comments with the Linear tools. "
@@ -343,6 +364,7 @@ def test_a_claude_already_on_the_branch_is_answered_and_the_repo_remembered(env,
 SID = "3f2a9c1e-5b7d-4e2a-9f10-2c4d6e8a0b1c"
 WITH_SESSION = {**SPAWNED, "session_id": SID, "email": "you@example.com"}
 STARTED = re.compile(r"- Started: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}")
+RESUMED = {"mode": "resumed", "pid": "r1", "session_id": SID, "email": "you@example.com"}
 
 
 def test_a_new_claude_session_goes_into_a_comment(env, peri, linear):
@@ -405,6 +427,31 @@ def test_other_periscope_errors_carry_its_detail(env, peri):
     assert db.get_meta(LAST_REPO_KEY) is None
 
 
+def test_resume_sends_the_session_and_the_issue_and_adds_no_comment(env, peri, linear):
+    client, db, _ = env
+    r = client.post("/api/issues/id-ENG-1/periscope/resume", json={"session_id": SID})
+    assert r.status_code == 200 and r.json() == {**RESUMED, "warnings": []}
+    assert peri.calls == [("POST", "/api/linear/resume",
+                           {"session_id": SID, "ticket": "ENG-1", "title": "Rebin Globex grades"})]
+    assert linear.comments == []
+    assert db.get_meta(LAST_REPO_KEY) is None
+
+
+def test_a_resume_that_finds_a_claude_on_the_branch_answers_existing(env, peri):
+    client, _, _ = env
+    peri.resume_answer = httpx.Response(200, json={"mode": "existing", "pid": "p1"})
+    r = client.post("/api/issues/id-ENG-1/periscope/resume", json={"session_id": SID})
+    assert r.json() == {"mode": "existing", "pid": "p1", "warnings": []}
+
+
+def test_a_resume_periscope_refuses_keeps_its_detail(env, peri):
+    # Each of periscope's 409s on a resume says a different thing: the start's "already starting" would hide it.
+    client, _, _ = env
+    peri.resume_answer = httpx.Response(409, json={"detail": "already running outside tmux"})
+    r = client.post("/api/issues/id-ENG-1/periscope/resume", json={"session_id": SID})
+    assert r.status_code == 409 and r.json() == {"error": "already running outside tmux"}
+
+
 def test_options_when_periscope_is_not_running():
     def refuse(request):
         raise httpx.ConnectError("refused")
@@ -449,6 +496,7 @@ def test_the_routes_answer_404_when_periscope_is_off(peri):
     off = {"error": "Start in periscope is off. Set app.periscope_url in config.toml."}
     for r in (client.get("/api/issues/id-ENG-1/periscope"),
               client.post("/api/issues/id-ENG-1/periscope", json=START),
+              client.post("/api/issues/id-ENG-1/periscope/resume", json={"session_id": SID}),
               client.post("/api/periscope/show", json={"pid": "k"}),
               client.get("/api/periscope/claudes")):
         assert r.status_code == 404 and r.json() == off

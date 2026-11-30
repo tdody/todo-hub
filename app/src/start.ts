@@ -8,9 +8,10 @@
 // periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it. Periscope's toast has
 // Show, which brings periscope to the front with that Claude selected.
 import { api } from "./api";
-import type { ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
+import type { ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
 import { copyText, h } from "./dom";
 import type { Child } from "./dom";
+import { when } from "./issues";
 
 export interface StartCtx {
   render: () => void;
@@ -31,6 +32,7 @@ interface Popover extends Fields {
   pr: PeriscopePr | null;               // the selected PR (periscope only); null starts on the branch
   branch: string;
   promptEdited: boolean;                // you typed in the prompt: a PR change keeps it
+  resume: boolean;                      // Resume is selected: open the issue's session again (periscope only)
 }
 
 interface Review extends Fields {
@@ -150,7 +152,7 @@ async function openFor(i: Issue, target: StartTarget) {
   if (popover?.issueId === i.id && popover.target === target) return;
   review = null;
   const mine: Popover = popover = { issueId: i.id, target, options: null, pr: null, repo: "", branch: "", prompt: "",
-    promptEdited: false, starting: runningStarts.has(`${target}:${i.id}`) };
+    promptEdited: false, resume: false, starting: runningStarts.has(`${target}:${i.id}`) };
   ctx.render();
   try {
     const o = await (target === "periscope" ? api.periscopeOptions(i.id) : api.claudeCodeOptions(i.id));
@@ -167,9 +169,10 @@ async function openFor(i: Issue, target: StartTarget) {
   }
 }
 
-/** Start can run: a repo, a PR or a branch, and a prompt, and no start already running. */
+/** Start can run: no start already running, and for a new session a repo, a PR or a branch, and a prompt. */
 function canStart(p: Popover): boolean {
-  return !p.starting && !!p.repo && (p.pr !== null || !!p.branch.trim()) && !!p.prompt.trim();
+  if (p.starting) return false;
+  return p.resume || (!!p.repo && (p.pr !== null || !!p.branch.trim()) && !!p.prompt.trim());
 }
 
 type StartResult = PeriscopeStart | ClaudeCodeStart | CursorStart;
@@ -187,7 +190,8 @@ async function runStart(p: Fields, target: StartTarget, subject: string, openNow
     const r = await request();
     if (openNow()) closeStart();
     if ("pid" in r) {
-      ctx.toast(r.mode === "existing" ? `${what} is already open in periscope` : `Started ${what} in periscope`,
+      ctx.toast(r.mode === "existing" ? `${what} is already open in periscope`
+        : r.mode === "resumed" ? `Resumed ${what} in periscope` : `Started ${what} in periscope`,
         { label: "Show", run: () => void api.showInPeriscope(r.pid).catch(ctx.fail) });
     } else if (target === "cursor") {
       ctx.toast(`Opened ${what} in Cursor's Agent window, with the prompt. It is also copied.`, { label: "Copy again",
@@ -209,6 +213,7 @@ async function start(i: Issue) {
   const p = popover;
   if (!p || p.issueId !== i.id || !canStart(p)) return;
   const { target, repo, prompt, pr } = p, body = { repo, branch: p.branch, prompt };
+  const session = p.resume ? p.options?.session : null;
   // Cursor also gets a copy, as the app cannot see its prompt link fail. Copy before the request: WebKit can refuse
   // a copy after an await.
   if (target === "cursor" && !(await copyText(prompt))) {
@@ -216,7 +221,8 @@ async function start(i: Issue) {
     return;
   }
   await runStart(p, target, i.id, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
-    i.identifier, () => (target === "claude-code" ? api.startInClaudeCode(i.id, body)
+    i.identifier, () => (session ? api.resumeInPeriscope(i.id, { session_id: session.id })
+      : target === "claude-code" ? api.startInClaudeCode(i.id, body)
       : target === "cursor" ? api.startInCursor(i.id, body)
       : api.startInPeriscope(i.id, pr ? { repo, prompt, pr: pr.number } : body)));
 }
@@ -270,6 +276,23 @@ function actions(p: Fields, go: HTMLElement): HTMLElement {
     go);
 }
 
+/** The Session row and its hint: New, or Resume the issue's newest session. */
+function sessionRows(p: Popover, s: PeriscopeSession, ident: string): HTMLElement[] {
+  const day = new Date(s.created).toLocaleDateString([], { month: "short", day: "numeric" });
+  const pick = (resume: boolean) => h("button", {
+    type: "button", class: `seg${p.resume === resume ? " on" : ""}`, "aria-pressed": String(p.resume === resume),
+    "data-focus": resume ? "start-resume" : "start-new", disabled: p.starting,
+    onclick: () => { p.resume = resume; ctx.render(); focusStart(); },
+  }, resume ? `Resume ${day}` : "New");
+  return [
+    h("div", { class: "start-field" }, h("span", {}, "Session"),
+      h("span", { class: "segmented", role: "group", "aria-label": "Session" }, pick(false), pick(true))),
+    h("p", { class: "start-hint" }, p.resume
+      ? `Opens the ${day} conversation again, in the folder where it started. Periscope picks the Claude account.`
+      : `${ident} has a session from ${when(s.created).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}${s.email ? ` (${s.email})` : ""}.`),
+  ];
+}
+
 /** The popover under the pane's ⋯, when it is open for ``i``. main.ts's keydown closes it on Esc and
  *  keeps the page's keys off the issue behind it. */
 export function startPopover(i: Issue): HTMLElement | "" {
@@ -296,7 +319,11 @@ export function startPopover(i: Issue): HTMLElement | "" {
     : "Periscope checks out the PR in a new worktree.";
   // A PR's repos are the ones whose origin is the PR's repo: another repo would fetch another PR.
   const repos = pr ? o.repos.filter((r) => pr.repos.includes(r.repo)) : o.repos;
-  const go = startButton(p, run, p.target === "cursor" ? ["Open in Cursor", "Opening…"] : undefined);
+  const go = startButton(p, run, p.resume ? ["Resume", "Resuming…"]
+    : p.target === "cursor" ? ["Open in Cursor", "Opening…"] : undefined);
+  // The session keeps its own folder and conversation: with Resume, the other rows do not apply.
+  const session = o.session;
+  const sessions = session ? sessionRows(p, session, i.identifier) : [];
   const branchHint = h("p", { class: "start-hint" });
   const newWorktreeHint = p.target === "periscope" ? "A new worktree, or the one already on this branch."
     : "A new worktree next to the repo, or the one already on this branch.";
@@ -314,8 +341,10 @@ export function startPopover(i: Issue): HTMLElement | "" {
     type: "text", class: "start-input mono", value: p.branch, "aria-label": "Branch", "data-edit": "start-branch",
     readOnly: p.starting, oninput: (e: Event) => { p.branch = (e.target as HTMLInputElement).value; update(); },
   });
+  if (p.resume) return frame(label, run, ...sessions, actions(p, go));
   const repoHint = !pr && p.repo && p.repo === o.repo ? o.hint : "";
   return frame(label, run,
+    ...sessions,
     p.target === "cursor"
       ? h("p", { class: "start-hint lead" }, "Opens the worktree in Cursor's Agent window, with the prompt in a new chat. It also copies the prompt.") : "",
     o.pr_hint ? h("p", { class: "start-hint lead" }, o.pr_hint) : "",
@@ -345,8 +374,8 @@ function selectTarget(r: Review, o: PullStartOptions, target: StartTarget) {
   r.starting = runningStarts.has(`${target}:${r.pull.url}`);
 }
 
-/** Focus Start, else an empty prompt, else Cancel, else the popover, after the tab has put it under its row. */
-function focusReview() {
+/** Focus Start, else an empty prompt, else Cancel, else the popover. Called after a pick in Where or Session re-renders it. */
+function focusStart() {
   queueMicrotask(() => {
     const pop = document.querySelector<HTMLElement>(".start-pop");
     pop?.scrollIntoView({ block: "nearest" });
@@ -362,7 +391,7 @@ export async function openReview(pull: PullRequest, ident: string, mineStart: Mi
   popover = null;
   const mine: Review = review = { pull, options: null, target: null, repo: "", prompt: "", starting: false, mineStart };
   ctx.render();
-  focusReview();
+  focusStart();
   try {
     const o = await api.pullStartOptions(pull, ident, mineStart?.branch ?? "");
     if (review !== mine) return;      // closed, or opened for another PR, meanwhile
@@ -372,7 +401,7 @@ export async function openReview(pull: PullRequest, ident: string, mineStart: Mi
     const target = usable.find((t) => runningStarts.has(`${t}:${pull.url}`)) ?? usable[0];
     if (target) selectTarget(mine, o, target);
     ctx.render();
-    focusReview();
+    focusStart();
   } catch (e) {
     if (review === mine) closeStart();
     ctx.fail(e);
@@ -420,7 +449,7 @@ export function reviewPopover(): HTMLElement | "" {
     h("span", { class: "segmented", role: "group", "aria-label": "Where" }, ...targets.map((t) => h("button", {
       type: "button", class: `seg${r.target === t ? " on" : ""}`, "aria-pressed": String(r.target === t),
       "data-focus": `start-${t}`, disabled: !o.targets[t]!.repos.length,
-      onclick: () => { if (t !== r.target) selectTarget(r, o, t); ctx.render(); focusReview(); },
+      onclick: () => { if (t !== r.target) selectTarget(r, o, t); ctx.render(); focusStart(); },
     }, TARGET_NAME[t]))));
   const hintClass = only ? "start-hint lead" : "start-hint";      // under the title when there is no Where
   const selected = r.target && o.targets[r.target];
