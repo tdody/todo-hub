@@ -48,6 +48,7 @@ export interface DecidedItem {
   linear_identifier: string | null;
   linear_url: string | null;
   target_issue: string | null;
+  why: string | null;
 }
 
 export interface Candidate {
