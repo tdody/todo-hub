@@ -86,7 +86,9 @@ Out:
 
 ## todo-hub (one PR to the todo-hub repo)
 
-1. `linear.py`: `Linear.comments(issue_id) -> list[dict]` reads every comment's `body` and `createdAt` with `_paginate` (`comments(first: 100, after: $after)`).
+1. `linear.py`: `Linear.issue_comments(issue_id) -> list[dict]` reads every comment's `body` and `createdAt` with `_paginate`
+   (`comments(first: 100, after: $after)`). It is not `comments`: the tests' `FakeLinear.comments` is the list of the
+   comments a test created.
 2. `start.py`: one module holds both directions of the session comment, so one test pins the format.
    - `session_comment(email, session_id, now) -> str` builds the text that `add_session_comment` writes today. `add_session_comment` uses it.
    - `latest_session(comments) -> dict | None` gives `{id, created, email}` from the newest comment (by `createdAt`) that has a line `- Claude session: \`<uuid>\``. `email` is `None` when the account line is missing or says `unknown`.
