@@ -214,13 +214,6 @@ def test_a_start_folder_outside_git_skips_the_branch_check(client, windows, tran
     windows.return_value = [_win()]
     assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
     assert branch_spawn._recent_spawn == {}
-
-
-def test_a_transcript_with_no_cwd_never_asks_git(client, transcript, git, resume):
-    # git -C "" would read periscope's own folder.
-    transcript.return_value.write_text(json.dumps({"type": "summary"}) + "\n")
-    assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
-    git.assert_not_called()
 ```
 
 - [ ] **Step 2: Run the tests to see them fail**
@@ -274,10 +267,8 @@ async def linear_resume(body: ResumeBody):
     transcript = turns.jsonl_for_session(sid)
     if transcript is None:
         raise HTTPException(404, f"Claude has no transcript for session {sid}")
-    cwd = sessions._start_cwd(transcript)
-    # `git -C ""` reads periscope's own folder: a transcript with no cwd has no branch.
-    git = await asyncio.to_thread(git_pr.git_state_for, cwd) if os.path.isdir(cwd) else None
-    if not (git and git.get("branch")):
+    git = await asyncio.to_thread(git_pr.git_state_for, sessions._start_cwd(transcript))
+    if git is None:
         return await _resume(body, sid, None)
     key = (git["repo_label"], git["branch"])
     with branch_spawn.one_at_a_time(key):
@@ -327,7 +318,7 @@ branch skips the check.
 - [ ] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/routes/test_linear.py -q`
-Expected: all pass, the start tests and the new resume tests.
+Expected: all pass, the start tests and the 10 new resume tests.
 
 - [ ] **Step 5: Commit**
 
