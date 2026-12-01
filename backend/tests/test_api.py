@@ -399,6 +399,17 @@ def test_today_and_time_blocks(tmp_path):
     assert r["items"][1]["event_link"] and r["items"][0]["event_link"] is None
 
 
+def test_time_blocks_use_the_macs_time_zone(monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    settings = load_settings()
+    blocks = []
+    client = TestClient(create_app(settings, DB(settings.db_path), linear_factory=FakeLinear,
+                                   block_fn=lambda **kw: blocks.append(kw) or "https://calendar.google.com/x"))
+    client.put("/api/today", json={"issue_ids": ["id-ENG-1"]})
+    client.post("/api/today/id-ENG-1/block", json={"start": "10:30", "minutes": 30})
+    assert blocks[0]["start"].tzinfo.key == "America/Los_Angeles" and blocks[0]["start"].hour == 10
+
+
 def test_issue_stats(env):
     from datetime import datetime, timezone
     client, _, fake, _ = env
@@ -1071,7 +1082,7 @@ def test_brief_has_the_plan_and_replan_starts_a_run(env):
     from datetime import datetime
     from todohub import stats
     client, db, fake, launched = env
-    day = datetime.now(stats.TZ).date().isoformat()
+    day = datetime.now(stats.local_tz()).date().isoformat()
     b = client.get("/api/brief").json()
     assert b["plan"] is None and b["plan_run"] is None
     db.set_meta("plans", {day: {"day": day, "headline": "H", "summary": "S", "picks": [], "set_aside": []}})
@@ -1088,7 +1099,7 @@ def test_brief_has_the_wrapup_and_checkin_and_redo_starts_a_run(env):
     from datetime import datetime
     from todohub import stats
     client, db, fake, launched = env
-    today = datetime.now(stats.TZ).date()
+    today = datetime.now(stats.local_tz()).date()
     b = client.get("/api/brief").json()
     assert b["wrapup"] is None and b["wrapup_run"] is None and b["checkin"] is None
     week = stats.week_start(today).isoformat()
@@ -1109,7 +1120,7 @@ def test_brief_has_the_note_and_redo_starts_a_run(env):
     from datetime import datetime
     from todohub import stats
     client, db, fake, launched = env
-    day = datetime.now(stats.TZ).date().isoformat()
+    day = datetime.now(stats.local_tz()).date().isoformat()
     b = client.get("/api/brief").json()
     assert b["note"] is None and b["note_run"] is None
     db.set_meta("notes", {day: {"day": day, "headline": "Finish the Globex grades.", "summary": "S"}})

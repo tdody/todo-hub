@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import os
 import json
 import stat
@@ -7,7 +7,7 @@ import textwrap
 
 import pytest
 
-from todohub import sweep, tools
+from todohub import stats, sweep, tools
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
 from todohub.db import DB
 from conftest import FakeLinear
@@ -82,8 +82,8 @@ def test_sweep_end_to_end(settings):
     assert {"mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__reply",
             "mcp__claude_ai_Gmail__forward", "mcp__claude_ai_Gmail__trash_thread"} <= set(denied)
     assert "### Linear: mentions of Thibault" in prompt and "(no new mentions)" in prompt
-    assert by_source["linear"]["ok"] and not by_source["github"]["ok"]
-    assert "Can't find gh" in by_source["github"]["detail"]
+    assert by_source["linear"]["ok"] and by_source["github"]["ok"]
+    assert by_source["github"]["detail"] == "Off: gh is not installed"
     assert "### Google Calendar: meeting prep for" in prompt
     assert "Globex" in prompt.split("active Linear projects")[1][:400]
     assert "ENG-1: Rebin Globex grades  [client: Globex]" in prompt
@@ -234,6 +234,29 @@ def test_github_review_requests(settings, tmp_path):
     assert status["ok"] and "1 to close" in status["detail"]
 
 
+def test_github_is_off_without_gh(settings):
+    from todohub import sources
+    settings.gh_path = "/nonexistent/gh"
+    db = DB(settings.db_path)
+    rid = db.start_run("manual", "2026-11-01T00:00:00+00:00")
+    sources.sync_github(settings, db, rid)
+    status = {s["source"]: s for s in db.get_run(rid, with_sources=True)["sources"]}["github"]
+    assert status["ok"] and status["detail"] == "Off: gh is not installed"
+
+
+def test_github_fails_when_gh_is_not_signed_in(settings, tmp_path):
+    from todohub import sources
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\nexit 4\n")
+    gh.chmod(0o755)
+    settings.gh_path = str(gh)
+    db = DB(settings.db_path)
+    rid = db.start_run("manual", "2026-11-01T00:00:00+00:00")
+    sources.sync_github(settings, db, rid)
+    status = {s["source"]: s for s in db.get_run(rid, with_sources=True)["sources"]}["github"]
+    assert not status["ok"] and "not signed in" in status["detail"]
+
+
 def test_linear_mentions_filtering():
     from datetime import datetime, timezone
     from todohub import sources
@@ -273,7 +296,7 @@ def test_failed_source_gets_its_window_back(settings):
 def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     from todohub.db import DB
     db = DB(tmp_path / "t.db")
-    now = datetime.now(sweep.TZ)                                 # start_run stamps the real time
+    now = datetime.now(stats.local_tz())                         # start_run stamps the real time
     assert sweep.meeting_prep_due(db, now)                       # never done
     run = db.start_run("schedule", "2026-11-04T13:00:00+00:00")
     db.report_source_status(run, "calendar", True, "ok", 3)
@@ -283,7 +306,7 @@ def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     with_prep = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [])
     without = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [], meeting_prep=False)
     assert "meeting prep" in with_prep and "### Google Calendar" not in without
-    nxt = sweep.next_working_day(datetime.now(sweep.TZ).date()).isoformat()
+    nxt = sweep.next_working_day(datetime.now(stats.local_tz()).date()).isoformat()
     assert f"`report_agenda` a second time with day {nxt}" in with_prep               # tomorrow, for the wrap-up
 
 
@@ -374,13 +397,16 @@ def _flag_values(cmd, flag):
 def test_hubspot_section_when_configured(settings):
     settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
     since = datetime(2026, 11, 4, 20, 0, tzinfo=timezone.utc)          # the other sources' window
-    hubspot = {"hubspot": datetime(2026, 11, 4, 10, 0, tzinfo=sweep.TZ)}  # 15:00 UTC
+    hubspot = {"hubspot": datetime(2026, 11, 4, 10, 0, tzinfo=stats.local_tz())}  # 15:00 UTC
     text = sweep.build_prompt(settings, since, [], [], [], sinces=hubspot)
     section = text.split("### HubSpot")[1].split("###")[0]
     assert "2026-11-04T13:00:00Z" in section                  # the window start, minus the 2-hour overlap
     assert "hubspot_owner_assigneddate" in section and "ticket:<id>" in section and "note:<id>" in section
     assert "`hubspot_owner_id` HAS_PROPERTY" in section and "never `hs_note_body`" in section
     assert "as the source_id in every todo-db call" in section
+    assert "Thibault" not in section
+    assert "owner id and first name with `get_user_details`" in section
+    assert "CONTAINS_TOKEN the first name from `get_user_details`" in section
     assert "one `search_owners` call" in section
     assert "`TASK`" not in section                            # HubSpot tasks are Grain's action items
     assert "HubSpot tickets and notes" in text.split("## Safety")[1][:600]
@@ -482,7 +508,7 @@ def test_connector_outage_rewrites_the_failed_connector_sources(settings, monkey
     # because on a fresh database meeting prep is due and the sweep doesn't pre-report it as done.
     assert {s for s, v in by_source.items() if v["detail"] == down} == {"gmail", "grain", "calendar", "hubspot"}
     assert by_source["slack"]["detail"] == "3 searches"           # it worked: untouched
-    assert "Can't find gh" in by_source["github"]["detail"]       # not a connector: untouched
+    assert by_source["github"]["detail"] == "Off: gh is not installed"   # not a connector: untouched
     assert by_source["linear"]["ok"]
     log = open(run["log_path"]).read()
     assert "--- claude.ai connectors ---\n" in log and "Transient fetch error (503)" in log
@@ -510,3 +536,13 @@ def test_client_rule_looks_up_hubspot_only_when_it_can(settings):
     for text in (sweep.build_prompt(settings, now, ["Globex"], [], []),
                  sweep.build_capture_prompt(settings, "a note", ["Globex"], [])):
         assert "lifecyclestage" not in text and "full name from the message, never its initials" in text
+
+
+def test_the_sweep_uses_the_macs_time_zone(monkeypatch, settings):
+    from todohub import calendar_block
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    assert sweep._fmt(datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)) == "Mon 2026-11-30 09:00 JST"
+    assert "(2026-11-30, Asia/Tokyo)" in sweep.agenda_step(date(2026, 11, 30))
+    start = datetime(2026, 11, 30, 9, 0, tzinfo=stats.local_tz())
+    assert "- Time zone: Asia/Tokyo\n" in calendar_block.block_prompt("Focus", "", start, 30)
+    assert "(Asia/Tokyo)" in sweep.source_sections(settings, datetime.now(timezone.utc), meeting_prep=True)

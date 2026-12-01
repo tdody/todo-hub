@@ -3,7 +3,7 @@
 Approval rate, per source and week:
     approved / (approved + dropped)
 counting candidates decided (approved or dropped) during that week, Monday to Sunday,
-America/New_York. Captured notes are left out: you typed them, so they'd always count
+in the Mac's time zone. Captured notes are left out: you typed them, so they'd always count
 as approved. Still-pending candidates aren't counted. A week with no decisions has no
 rate (None), not 0.
 
@@ -20,11 +20,18 @@ counting the issues assigned to you now.
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-TZ = ZoneInfo("America/New_York")
+LOCALTIME = "/etc/localtime"
+
+
+def local_tz() -> ZoneInfo:
+    """The Mac's time zone: $TZ when set, else the zone that the /etc/localtime link names
+    (…/zoneinfo/America/Chicago). System Settings keeps that link."""
+    return ZoneInfo(os.environ.get("TZ") or os.readlink(LOCALTIME).split("zoneinfo/", 1)[1])
 
 
 def week_start(d: date) -> date:
@@ -32,18 +39,18 @@ def week_start(d: date) -> date:
 
 
 def local_date(iso: str) -> date:
-    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(TZ).date()
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(local_tz()).date()
 
 
 def week_starts(weeks: int, today: date | None = None) -> list[date]:
-    this = week_start(today or datetime.now(TZ).date())
+    this = week_start(today or datetime.now(local_tz()).date())
     return [this - timedelta(weeks=i) for i in reversed(range(weeks))]
 
 
 def first_day(weeks: int, today: date | None = None) -> datetime:
     """Start of the oldest week shown, as an aware datetime (for queries)."""
     d = week_starts(weeks, today)[0]
-    return datetime(d.year, d.month, d.day, tzinfo=TZ)
+    return datetime(d.year, d.month, d.day, tzinfo=local_tz())
 
 
 def _rate(approved: int, dropped: int) -> float | None:

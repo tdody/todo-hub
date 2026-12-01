@@ -1,6 +1,6 @@
 """The morning plan: Claude picks what to do today and says why.
 
-The first sweep of a working morning (6:00 to 11:00, America/New_York) also plans the day, using
+The first sweep of a working morning (6:00 to 11:00, the Mac's time zone) also plans the day, using
 what it just read; "Re-plan" in the app runs a plan on its own (``todohub sweep --plan``). Either
 way Claude only suggests: it saves the plan with the ``report_plan`` tool, and nothing is starred,
 re-dated or sent until Thibault clicks.
@@ -34,12 +34,14 @@ LUNCH_MINUTES = 60
 
 
 def today_local(now: datetime | None = None) -> date:
-    return (now or datetime.now(stats.TZ)).astimezone(stats.TZ).date()
+    tz = stats.local_tz()
+    return (now or datetime.now(tz)).astimezone(tz).date()
 
 
 def plan_due(db: DB, now: datetime | None = None) -> bool:
     """A working morning with no plan saved for today yet."""
-    local = (now or datetime.now(stats.TZ)).astimezone(stats.TZ)
+    tz = stats.local_tz()
+    local = (now or datetime.now(tz)).astimezone(tz)
     if local.weekday() >= 5 or not (PLAN_START_HOUR <= local.hour < PLAN_END_HOUR):
         return False
     return local.date().isoformat() not in (db.get_meta("plans", {}) or {})
@@ -140,7 +142,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     while prev.weekday() >= 5:
         prev -= timedelta(days=1)
     first = min(week, prev)                 # on a Monday, the last working day is in last week
-    since = datetime(first.year, first.month, first.day, tzinfo=stats.TZ).astimezone(timezone.utc)
+    since = datetime(first.year, first.month, first.day, tzinfo=stats.local_tz()).astimezone(timezone.utc)
     try:
         client = Linear(get_linear_key())
         try:

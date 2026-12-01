@@ -1,7 +1,7 @@
 """The weekly digest on the Insights tab: one week, written out.
 
 Everything here is counted, not written by a model, so it costs nothing and can't make
-things up. Weeks run Monday to Sunday, America/New_York, as in stats.py.
+things up. Weeks run Monday to Sunday in the Mac's time zone, as in stats.py.
 
 - Closed: your Linear issues whose completedAt falls in the week (canceled ones aren't).
 - Client share: closed client-labeled issues / all closed issues that week.
@@ -38,7 +38,7 @@ def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], s
           today: date | None = None) -> dict:
     """``week_offset`` 0 = this week, 1 = last week. ``completed`` and ``open_issues`` are shaped
     issues; ``completed`` must reach back to the start of the previous week of the one shown."""
-    today = today or datetime.now(stats.TZ).date()
+    today = today or datetime.now(stats.local_tz()).date()
     start = stats.week_start(today) - timedelta(weeks=week_offset)
     prev = start - timedelta(weeks=1)
 

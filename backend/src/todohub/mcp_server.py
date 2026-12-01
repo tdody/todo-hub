@@ -198,8 +198,8 @@ def propose_update(
 
 
 class AgendaEvent(BaseModel):
-    start: str = Field(description="HH:MM, 24-hour, America/New_York")
-    end: str | None = Field(default=None, description="HH:MM, 24-hour, America/New_York")
+    start: str = Field(description="HH:MM, 24-hour, local time")
+    end: str | None = Field(default=None, description="HH:MM, 24-hour, local time")
     title: str
     link: str | None = Field(default=None, description="the event's htmlLink")
     external: bool = Field(default=False, description="true when someone outside his email domain attends")
@@ -211,7 +211,7 @@ def report_agenda(day: str, events: list[AgendaEvent]) -> dict:
     his wrap-up. Call once per day, with every timed event he hasn't declined on that day (skip
     all-day events), in start order.
 
-    day: YYYY-MM-DD (America/New_York).
+    day: YYYY-MM-DD, local date.
     """
     return _call(tools.report_agenda, _get_db(), _run_id(), day=day, events=[e.model_dump() for e in events])
 
@@ -237,7 +237,7 @@ def report_plan(day: str, headline: str, recap: str, summary: str, picks: list[P
     how long; and a next step for each late issue you left out. Call once. These are suggestions
     he reviews; nothing is changed in Linear.
 
-    day: YYYY-MM-DD (America/New_York).
+    day: YYYY-MM-DD, local date.
     headline: one line, e.g. "About 5 h free around 3 meetings. Here's a plan for 3½ h."
     recap: one or two short sentences (about 30 words) on the last working day: what he closed,
         what carried over, what slipped, who still hasn't answered.
@@ -288,7 +288,7 @@ def report_wrapup(day: str, summary: str, items: list[WrapupItem], start_with: S
     week, and the week's mission check-in draft. Call once. These are suggestions he reviews;
     nothing is changed in Linear and nothing is sent.
 
-    day: YYYY-MM-DD (America/New_York).
+    day: YYYY-MM-DD, local date.
     summary: two or three short sentences (one idea each, under 15 words): what moved, what's stuck,
         how the next day starts, shown as one short paragraph. Mark each issue you name as
         [short label](ENG-123).
@@ -303,7 +303,7 @@ def report_note(day: str, headline: str, summary: str) -> dict:
     """Save Thibault's midday note: a fresh look at the rest of his day. Call once. It's a
     suggestion he reads; nothing is changed in Linear and nothing is sent.
 
-    day: YYYY-MM-DD (America/New_York).
+    day: YYYY-MM-DD, local date.
     headline: one plain line on what to do next.
     summary: at most two short sentences (about 35 words): what's still open on today's list, the
         next meeting and what to do before it, who to nudge. Mark each issue you name as

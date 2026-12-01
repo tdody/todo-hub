@@ -104,6 +104,13 @@ def test_gmail_link_is_built(db):
         "https://mail.google.com/mail/u/me@example.com/#all/18f2a"
 
 
+def test_gmail_link_without_an_account_opens_the_first_signed_in_one(db):
+    r = tools.add_candidate(db, None, source="gmail", source_id="18f2b", title="Reply to Sam", signal="ask",
+                            why="w", excerpt="e", source_url="", gmail_account="")
+    assert db.get_candidate(r["id"])["source_url"] == "https://mail.google.com/mail/u/0/#all/18f2b"
+    assert tools._source_link("gmail", "18f2c", None, "") == "https://mail.google.com/mail/u/0/#all/18f2c"
+
+
 def test_links_cleaned(db):
     r = add(db, links=[
         {"url": "https://docs.google.com/d/1", "title": "Q1 review deck"},
@@ -189,3 +196,16 @@ def test_hubspot_source(db):
     r = tools.propose_close(db, None, source="hubspot", source_id="ticket:479#closed", source_url=url,
                             target_issue="ENG-123", why="Ticket closed in HubSpot on 2026-08-31.", excerpt="Closed")
     assert db.get_candidate(r["id"])["kind"] == "close"
+
+
+def test_today_is_in_the_macs_time_zone(monkeypatch):
+    from datetime import date, datetime, timezone
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(tools, "datetime", Frozen)
+    monkeypatch.setenv("TZ", "Pacific/Kiritimati")     # UTC+14
+    assert tools.today_local() == date(2026, 12, 1)    # still Nov 30 in New York (07:00)

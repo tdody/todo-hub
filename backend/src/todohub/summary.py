@@ -1,6 +1,6 @@
 """Weekly client summary: a plain-text draft you can edit and send yourself.
 
-For one client label it lists what was completed this week (Monday to now, America/New_York),
+For one client label it lists what was completed this week (Monday to now, the Mac's time zone),
 what's open, and what you're waiting on from them (issues in the waiting status). Linear
 identifiers are left out because the reader is the client.
 """

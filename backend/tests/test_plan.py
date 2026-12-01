@@ -2,7 +2,7 @@ import json
 import stat
 import sys
 import textwrap
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -79,7 +79,7 @@ def test_plan_recap_reads_the_last_working_day(monkeypatch):
     db.set_meta("wrapups", {"2026-11-06": {"summary": "[The Globex scores](ENG-5) went out. Sam hasn't answered."}})
     db.set_today("2026-11-09", ["id-ENG-2", "id-ENG-404"])                         # carried; the second one is closed
 
-    ctx = plan.gather(load_settings(), db, datetime(2026, 11, 9, 8, 0, tzinfo=stats.TZ))   # Monday
+    ctx = plan.gather(load_settings(), db, datetime(2026, 11, 9, 8, 0, tzinfo=stats.local_tz()))   # Monday
     assert fake.completed_since == "2026-11-06T05:00:00+00:00"                     # from Friday, not Monday
     assert ctx["prev_day"] == date(2026, 11, 6) and [i["identifier"] for i in ctx["done_prev"]] == ["ENG-5"]
     assert ctx["done"] == 1                                                        # the week's balance starts Monday
@@ -90,7 +90,7 @@ def test_plan_recap_reads_the_last_working_day(monkeypatch):
     assert "carried over from Friday):\n  - ENG-2 [dev] Fix outcome report copy" in text
     assert "on Friday: how many issues he closed" in text
 
-    ctx = plan.gather(load_settings(), db, datetime(2026, 11, 11, 8, 0, tzinfo=stats.TZ))  # Wednesday
+    ctx = plan.gather(load_settings(), db, datetime(2026, 11, 11, 8, 0, tzinfo=stats.local_tz()))  # Wednesday
     assert fake.completed_since == "2026-11-09T05:00:00+00:00"                     # the week's start
     assert ctx["prev_day"] == date(2026, 11, 10) and ctx["done_prev"] == []
     assert "No wrap-up was saved for Tuesday." in plan.section(ctx, agenda_from_this_run=False)
@@ -105,12 +105,18 @@ def test_free_minutes():
 
 
 def test_plan_due(db):
-    ny = stats.TZ
+    ny = stats.local_tz()
     assert plan.plan_due(db, datetime(2026, 11, 5, 8, 0, tzinfo=ny))
     assert not plan.plan_due(db, datetime(2026, 11, 5, 11, 0, tzinfo=ny))      # too late
     assert not plan.plan_due(db, datetime(2026, 11, 7, 8, 0, tzinfo=ny))       # Saturday
     db.set_meta("plans", {"2026-11-05": {}})
     assert not plan.plan_due(db, datetime(2026, 11, 5, 8, 0, tzinfo=ny))       # already planned
+
+
+def test_plan_due_follows_the_macs_time_zone(db, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    assert plan.plan_due(db, datetime(2026, 11, 5, 16, 0, tzinfo=timezone.utc))      # 8 AM in LA, 11 AM in New York
+    assert not plan.plan_due(db, datetime(2026, 11, 5, 13, 0, tzinfo=timezone.utc))  # 5 AM in LA, 8 AM in New York
 
 
 def test_candidates_and_section():
@@ -172,7 +178,7 @@ def _planner(tmp_path, monkeypatch, save=True):
     fake = tmp_path / "claude"
     src = str(__import__("pathlib").Path(sweep.__file__).parent.parent)
     fake.write_text(FAKE_PLANNER.format(python=sys.executable, src=src, save=save,
-                                        day=datetime.now(stats.TZ).date().isoformat()))
+                                        day=datetime.now(stats.local_tz()).date().isoformat()))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(sweep, "Linear", lambda key: FakeLinear())
     monkeypatch.setattr(plan, "Linear", lambda key: FakeLinear())
@@ -186,7 +192,7 @@ def test_run_plan(tmp_path, monkeypatch):
     run = sweep.run_plan(s)
     assert run["status"] == "ok" and run["trigger"] == "plan", run
     db = DB(s.db_path)
-    today = datetime.now(stats.TZ).date().isoformat()
+    today = datetime.now(stats.local_tz()).date().isoformat()
     assert db.get_meta("plans")[today]["picks"][0]["identifier"] == "ENG-1"
     assert db.latest_run("plan")["id"] == run["id"] and db.latest_run() is None   # not a sweep
     argv = json.loads((s.home / "argv.json").read_text())

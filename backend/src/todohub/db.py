@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS seen (              -- items scanned that produced no
 );
 
 CREATE TABLE IF NOT EXISTS today (               -- issues picked for a day, in order
-    day            TEXT NOT NULL,               -- YYYY-MM-DD, America/New_York
+    day            TEXT NOT NULL,               -- YYYY-MM-DD, the Mac's time zone
     issue_id       TEXT NOT NULL,
     position       INTEGER NOT NULL,
     event_start    TEXT,                        -- calendar block, if one was made

@@ -17,6 +17,12 @@ def tmp_home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def new_york_time(monkeypatch):
+    """Every test runs in New York time on any machine, subprocesses included (stats.local_tz reads $TZ)."""
+    monkeypatch.setenv("TZ", "America/New_York")
+
+
+@pytest.fixture(autouse=True)
 def no_claude_desktop_or_cursor(monkeypatch):
     """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript."""
     monkeypatch.setattr(claude_desktop, "is_installed", lambda: False)

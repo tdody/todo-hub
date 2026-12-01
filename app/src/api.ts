@@ -138,7 +138,7 @@ export interface IssuePreview extends Issue {
 }
 
 export interface AgendaEvent {
-  start: string;          // HH:MM, America/New_York
+  start: string;          // HH:MM, the Mac's time zone
   end: string | null;
   title: string;
   link: string | null;
@@ -231,7 +231,7 @@ export interface Slips {
   error: string | null;
 }
 
-/** Per week, Monday to Sunday (ET): your pull requests merged, and others' you reviewed. Lines added
+/** Per week, Monday to Sunday: your pull requests merged, and others' you reviewed. Lines added
  *  and removed by the ones merged this week and last week. */
 export interface PullWeeks {
   weeks: { week: string; merged: number; reviewed: number }[];
@@ -278,6 +278,10 @@ export interface Run {
   /** Each enabled source's latest report across sweeps, and when it last worked. */
   source_overview?: SourceOverview[];
 }
+
+/** A source the sweep skipped on purpose reports ok, with a note that starts "Off:" (GitHub without gh). */
+export const isOff = (s: { ok: boolean | null; detail: string | null }): boolean =>
+  s.ok === true && !!s.detail?.startsWith("Off:");
 
 export interface SourceOverview {
   source: Source;

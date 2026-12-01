@@ -26,12 +26,16 @@ class SourceError(RuntimeError):
     pass
 
 
+class GhMissing(SourceError):
+    pass
+
+
 def gh_json(settings: Settings, args: list[str], env: dict | None = None):
     """Run gh with ``args`` and parse what it prints as JSON (None when it prints nothing)."""
     try:
         proc = subprocess.run([settings.gh_path, *args], capture_output=True, text=True, timeout=60, env=env)
     except FileNotFoundError:
-        raise SourceError(f"Can't find gh at {settings.gh_path!r}. Install it or set sweep.gh_path.")
+        raise GhMissing(f"Can't find gh at {settings.gh_path!r}. Install it or set sweep.gh_path.")
     except subprocess.TimeoutExpired:
         raise SourceError("gh timed out.")
     if proc.returncode == 4:            # gh's exit code for "authentication required"
@@ -53,6 +57,10 @@ def sync_github(settings: Settings, db: DB, run_id: int, env: dict | None = None
     """Add review requests as candidates, and propose closing reviews that are no longer requested."""
     try:
         prs = github_review_requests(settings, env)
+    except GhMissing:
+        # The app shows a detail that starts with "Off:" as a source that is off (isOff in app/src/api.ts).
+        db.report_source_status(run_id, "github", True, "Off: gh is not installed", 0)
+        return
     except SourceError as exc:
         db.report_source_status(run_id, "github", False, str(exc), None)
         return

@@ -1,6 +1,6 @@
 """One sweep: ask headless Claude Code to scan Slack, Gmail and Grain and fill the review queue.
 
-Run by launchd on weekdays at 8, 10, 12, 14 and 16 (America/New_York), and by the app's
+Run by launchd on weekdays at 8, 10, 12, 14 and 16 (the Mac's time zone), and by the app's
 "Run now" button. Only one sweep runs at a time.
 """
 
@@ -18,7 +18,6 @@ from datetime import date, datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
 from string import Template
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -26,11 +25,10 @@ from .config import Settings, get_linear_key, load_settings
 from .db import DB, now_iso
 from .linear import Linear, LinearError, client_label_of
 from .selfcmd import self_command
-from . import connectors, handled, mutes, note, outage, plan, sources, wrapup
+from . import connectors, handled, mutes, note, outage, plan, sources, stats, wrapup
 
 log = logging.getLogger("todohub.sweep")
 
-TZ = ZoneInfo("America/New_York")
 TODO_DB_TOOLS = [
     "mcp__todo-db__is_seen",
     "mcp__todo-db__mark_seen",
@@ -88,7 +86,7 @@ class AlreadyRunning(RuntimeError):
 
 
 def _fmt(dt: datetime) -> str:
-    return dt.astimezone(TZ).strftime("%a %Y-%m-%d %H:%M %Z")
+    return dt.astimezone(stats.local_tz()).strftime("%a %Y-%m-%d %H:%M %Z")
 
 
 def next_working_day(d: date) -> date:
@@ -140,7 +138,8 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
         hubspot_since = msg_since("hubspot")
         parts.append(
             f"### HubSpot: tickets and notes since {_fmt(hubspot_since)}\n"
-            "Get Thibault's owner id with `get_user_details`. Then run these two `search_crm_objects` searches "
+            "Get the user's owner id and first name with `get_user_details`. "
+            "Then run these two `search_crm_objects` searches "
             f"with `limit` 50 and the start time `{hubspot_since.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}`. "
             "Request only the properties named, build each source_url from the result's `urlTemplate`, use "
             '`source` "hubspot" throughout, and use `ticket:<id>` or `note:<id>` as the source_id in every '
@@ -151,7 +150,8 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
             "(`GET_PIPELINES` for `TICKET`): a stage whose state is CLOSED is closed. Skip tickets in a closed "
             'stage. Add each other one with `signal` "ask", source_id `ticket:<id>`, and the start of `content` '
             "as the excerpt.\n"
-            "- **Notes that mention him:** `NOTE` where `hs_note_body` CONTAINS_TOKEN `Thibault`, "
+            "- **Notes that mention him:** `NOTE` where `hs_note_body` CONTAINS_TOKEN the first name from "
+            "`get_user_details`, "
             "`hubspot_owner_id` HAS_PROPERTY (Grain copies its meeting notes in without an owner, and the Grain "
             "section covers those), and `hs_createdate` is on or after the start; properties `hs_body_preview` "
             "and `hubspot_owner_id`, never `hs_note_body`, which is very long. Look up all the authors in one "
@@ -172,11 +172,12 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
             "instead. If it's an FYI, do nothing.\n\n" + (mentions or "(no new mentions)")
         )
     if settings.calendar_tools and meeting_prep:
-        today = datetime.now(TZ).date()
+        tz = stats.local_tz()
+        today = datetime.now(tz).date()
         prep_day = next_working_day(today)
         parts.append(
             f"### Google Calendar: meeting prep for {prep_day.strftime('%A %Y-%m-%d')}\n"
-            f"List the events on Thibault's primary calendar on {prep_day.isoformat()} (America/New_York). "
+            f"List the events on Thibault's primary calendar on {prep_day.isoformat()} ({tz.key}). "
             "For each one with attendees outside Thibault's own email domain (a client or partner call), "
             "propose a prep task: "
             '`signal` "meeting_prep", `source` "calendar", the event id as `source_id`, its htmlLink as '
@@ -253,8 +254,9 @@ def meeting_prep_due(db: DB, now: datetime | None = None) -> bool:
     last = db.last_ok_start("calendar")
     if not last:
         return True
-    today = (now or datetime.now(TZ)).astimezone(TZ).date()
-    return datetime.fromisoformat(last).astimezone(TZ).date() < today
+    tz = stats.local_tz()
+    today = (now or datetime.now(tz)).astimezone(tz).date()
+    return datetime.fromisoformat(last).astimezone(tz).date() < today
 
 
 def client_rule(settings: Settings) -> str:
@@ -512,7 +514,7 @@ def _invoke_claude(settings: Settings, run_id: int, prompt: str, log_path: Path,
 
 
 def _log_path(settings: Settings, kind: str) -> Path:
-    return settings.log_dir / f"{kind}-{datetime.now(TZ).strftime('%Y%m%d-%H%M%S-%f')}.log"
+    return settings.log_dir / f"{kind}-{datetime.now(stats.local_tz()).strftime('%Y%m%d-%H%M%S-%f')}.log"
 
 
 def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = None) -> dict:
@@ -611,7 +613,7 @@ def recheck_pending(settings: Settings, db: DB, open_issues: list[dict]) -> int:
 def agenda_step(today: date) -> str:
     """For a plan or note run without today's calendar saved: read it first."""
     return ("## First: today's calendar\n"
-            f"List the events on Thibault's primary calendar today ({today.isoformat()}, America/New_York) and call "
+            f"List the events on Thibault's primary calendar today ({today.isoformat()}, {stats.local_tz().key}) and call "
             "`report_agenda` once with every timed event he hasn't declined (start and end as HH:MM, title, "
             "htmlLink, and whether people outside his domain attend).")
 
