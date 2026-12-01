@@ -44,8 +44,8 @@ TODO_DB_TOOLS = [
     "mcp__todo-db__report_note",
 ]
 # Belt and braces. Headless mode already refuses tools that aren't allowed, but an "allow" rule
-# in ~/.claude/settings.json would still apply. A deny always wins, so the risky built-ins and
-# every known write tool of each connector is denied by name.
+# in ~/.claude/settings.json would still apply. A deny always wins, so the risky built-ins, every
+# known write tool of each connector and one costly read tool are denied by name.
 DISALLOWED_TOOLS = [
     "Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent",
     *(f"mcp__claude_ai_Slack__{t}" for t in (
@@ -53,6 +53,7 @@ DISALLOWED_TOOLS = [
         "slack_create_canvas", "slack_update_canvas", "slack_create_conversation", "slack_create_list",
         "slack_add_list_record", "slack_update_list", "slack_update_list_record",
         "slack_get_file_upload_url", "slack_complete_file_upload",
+        "slack_read_file",   # returns whole files, up to 10 MB as base64; canvases use slack_read_canvas
     )),
     *(f"mcp__claude_ai_Grain__{t}" for t in (
         "create_clip", "create_collection", "create_smart_topic", "create_story", "add_clips_to_story",
