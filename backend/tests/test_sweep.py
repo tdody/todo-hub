@@ -82,8 +82,8 @@ def test_sweep_end_to_end(settings):
     assert {"mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__reply",
             "mcp__claude_ai_Gmail__forward", "mcp__claude_ai_Gmail__trash_thread"} <= set(denied)
     assert "### Linear: mentions of Thibault" in prompt and "(no new mentions)" in prompt
-    assert by_source["linear"]["ok"] and not by_source["github"]["ok"]
-    assert "Can't find gh" in by_source["github"]["detail"]
+    assert by_source["linear"]["ok"] and by_source["github"]["ok"]
+    assert by_source["github"]["detail"] == "Off: gh is not installed"
     assert "### Google Calendar: meeting prep for" in prompt
     assert "Globex" in prompt.split("active Linear projects")[1][:400]
     assert "ENG-1: Rebin Globex grades  [client: Globex]" in prompt
@@ -232,6 +232,29 @@ def test_github_review_requests(settings, tmp_path):
     assert len(close) == 1 and close[0]["target_issue"] == "ENG-99"
     status = {s["source"]: s for s in db.get_run(rid, with_sources=True)["sources"]}["github"]
     assert status["ok"] and "1 to close" in status["detail"]
+
+
+def test_github_is_off_without_gh(settings):
+    from todohub import sources
+    settings.gh_path = "/nonexistent/gh"
+    db = DB(settings.db_path)
+    rid = db.start_run("manual", "2026-11-01T00:00:00+00:00")
+    sources.sync_github(settings, db, rid)
+    status = {s["source"]: s for s in db.get_run(rid, with_sources=True)["sources"]}["github"]
+    assert status["ok"] and status["detail"] == "Off: gh is not installed"
+
+
+def test_github_fails_when_gh_is_not_signed_in(settings, tmp_path):
+    from todohub import sources
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\nexit 4\n")
+    gh.chmod(0o755)
+    settings.gh_path = str(gh)
+    db = DB(settings.db_path)
+    rid = db.start_run("manual", "2026-11-01T00:00:00+00:00")
+    sources.sync_github(settings, db, rid)
+    status = {s["source"]: s for s in db.get_run(rid, with_sources=True)["sources"]}["github"]
+    assert not status["ok"] and "not signed in" in status["detail"]
 
 
 def test_linear_mentions_filtering():
@@ -485,7 +508,7 @@ def test_connector_outage_rewrites_the_failed_connector_sources(settings, monkey
     # because on a fresh database meeting prep is due and the sweep doesn't pre-report it as done.
     assert {s for s, v in by_source.items() if v["detail"] == down} == {"gmail", "grain", "calendar", "hubspot"}
     assert by_source["slack"]["detail"] == "3 searches"           # it worked: untouched
-    assert "Can't find gh" in by_source["github"]["detail"]       # not a connector: untouched
+    assert by_source["github"]["detail"] == "Off: gh is not installed"   # not a connector: untouched
     assert by_source["linear"]["ok"]
     log = open(run["log_path"]).read()
     assert "--- claude.ai connectors ---\n" in log and "Transient fetch error (503)" in log
