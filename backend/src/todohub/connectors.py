@@ -117,26 +117,17 @@ class DiscoveryError(RuntimeError):
     pass
 
 
-def discovery_command(settings: Settings, mcp_path) -> list[str]:
+def discovery_command(settings: Settings) -> list[str]:
     """A sweep's command with a placeholder prompt, streaming (for the init message) and without
     the deny list. The run is stopped at the init message; the prompt is never answered."""
-    from .sweep import claude_command
-    cmd = claude_command(settings, "Reply with OK.", mcp_path)
+    from .sweep import claude_command, mcp_config
+    cmd = claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0)))
     i = cmd.index("--output-format")
     cmd[i:i + 2] = ["--output-format", "stream-json", "--verbose"]
     cmd[cmd.index("--model") + 1] = "haiku"
     i = cmd.index("--disallowedTools")
     del cmd[i:i + 2]
     return cmd
-
-
-def probe_mcp_file(settings: Settings):
-    """The todo-db MCP config a sweep passes (restricted mode loads connectors only with one)."""
-    from .sweep import mcp_config
-    settings.sweep_dir.mkdir(parents=True, exist_ok=True)
-    path = settings.sweep_dir / "mcp-probe.json"
-    path.write_text(json.dumps(mcp_config(settings, 0), indent=2))
-    return path
 
 
 def init_event(settings: Settings, timeout: float = 90,
@@ -172,11 +163,7 @@ def discover(settings: Settings, report: dict | None = None, **kw) -> list[dict]
     """The connectors a sweep can see and their tools. ``report`` gets the raw start-up summary,
     for `todohub connectors --debug`."""
     from .sweep import denied_servers
-    mcp_path = probe_mcp_file(settings)
-    try:
-        event = init_event(settings, cmd=discovery_command(settings, mcp_path), **kw)
-    finally:
-        mcp_path.unlink(missing_ok=True)
+    event = init_event(settings, cmd=discovery_command(settings), **kw)
     if report is not None:
         report.update(summarize(event))
     return from_init(event, denied_servers(settings))
@@ -191,11 +178,11 @@ def summarize(event: dict) -> dict:
     return {"servers": [(s.get("name"), s.get("status")) for s in event.get("mcp_servers") or []], "tools": prefixes}
 
 
-def probe_commands(settings: Settings, mcp_path) -> list[tuple[str, list[str]]]:
+def probe_commands(settings: Settings) -> list[tuple[str, list[str]]]:
     """Ways to start Claude Code, to see which one loads the claude.ai connectors. Each run is
     stopped at its init message, before the model answers."""
-    from .sweep import claude_command, hardening_flags
-    sweep = claude_command(settings, "Reply with OK.", mcp_path)
+    from .sweep import claude_command, hardening_flags, mcp_config
+    sweep = claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0)))
     i = sweep.index("--output-format")
     sweep[i:i + 2] = ["--output-format", "stream-json", "--verbose"]
     sweep[sweep.index("--model") + 1] = "haiku"
@@ -203,19 +190,15 @@ def probe_commands(settings: Settings, mcp_path) -> list[tuple[str, list[str]]]:
             "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1"]
     return [("restricted, no MCP config", bare),
             ("exactly like a sweep", sweep),
-            ("discovery (a sweep without the deny list)", discovery_command(settings, mcp_path)),
+            ("discovery (a sweep without the deny list)", discovery_command(settings)),
             ("not restricted", [a for a in bare if a != "--restricted"])]
 
 
 def probe(settings: Settings, **kw) -> list[tuple[str, dict | str]]:
-    mcp_path = probe_mcp_file(settings)
     out: list[tuple[str, dict | str]] = []
-    try:
-        for label, cmd in probe_commands(settings, mcp_path):
-            try:
-                out.append((label, summarize(init_event(settings, cmd=cmd, **kw))))
-            except DiscoveryError as exc:
-                out.append((label, str(exc)))
-    finally:
-        mcp_path.unlink(missing_ok=True)
+    for label, cmd in probe_commands(settings):
+        try:
+            out.append((label, summarize(init_event(settings, cmd=cmd, **kw))))
+        except DiscoveryError as exc:
+            out.append((label, str(exc)))
     return out

@@ -80,7 +80,7 @@ def test_discover_starts_like_a_sweep_and_stops_at_init():
 
     def popen(cmd, **kw):
         seen["cmd"], seen["cwd"] = cmd, kw["cwd"]
-        seen["mcp"] = json.loads(open(cmd[cmd.index("--mcp-config") + 1]).read())
+        seen["mcp"] = json.loads(cmd[cmd.index("--mcp-config") + 1])
         return proc
 
     report = {}
@@ -90,7 +90,6 @@ def test_discover_starts_like_a_sweep_and_stops_at_init():
     assert "--restricted" in cmd and "stream-json" in cmd and "--allowedTools" in cmd
     assert "--disallowedTools" not in cmd                      # write tools must show, to be labelled
     assert "todo-db" in seen["mcp"]["mcpServers"] and seen["cwd"].name == "sweep"
-    assert not (settings.sweep_dir / "mcp-probe.json").exists()
     assert report["tools"]["mcp__claude_ai_Zoom"] == 3
 
 
@@ -115,4 +114,3 @@ def test_probe_compares_starts():
     assert "--mcp-config" not in cmds[0]
     assert "--mcp-config" in cmds[1] and "--disallowedTools" in cmds[1] and "--disallowedTools" not in cmds[2]
     assert "--restricted" not in cmds[3]
-    assert not (settings.sweep_dir / "mcp-probe.json").exists()

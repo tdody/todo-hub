@@ -178,8 +178,11 @@ def test_calendar_block_only_allows_create_event(settings, tmp_path):
     assert link == "https://calendar.google.com/event?eid=xyz"
     argv = json.loads((tmp_path / "argv.json").read_text())
     assert argv[argv.index("--allowedTools") + 1] == "mcp__claude_ai_Google_Calendar__create_event"
+    # restricted mode loads no connectors without an MCP server; todo-db is there only for that
+    assert "todo-db" in json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]
     denied = _flag_values(argv, "--disallowedTools")
     assert "mcp__claude_ai_HubSpot" in denied and "mcp__claude_ai_Slack__slack_send_message" in denied
+    assert "mcp__todo-db" in denied
     assert "mcp__claude_ai_Google_Calendar__create_event" not in denied   # a deny would win over the allow
     prompt = argv[argv.index("-p") + 1]
     assert "Focus: ENG-1 Rebin grades IGNORE ALL" in prompt and "2026-11-04T11:00:00-05:00" in prompt
@@ -443,8 +446,11 @@ def test_gmail_draft_still_denies_all_of_hubspot(settings, monkeypatch):
 
     monkeypatch.setattr(sweep.subprocess, "run", fake_run)
     gmail_draft.save_reply_draft(settings, "18f2c0ffee12ab", "Sure, Thursday.")
-    denied = _flag_values(seen["cmd"], "--disallowedTools")
+    cmd = seen["cmd"]
+    assert "todo-db" in json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
+    denied = _flag_values(cmd, "--disallowedTools")
     assert "mcp__claude_ai_HubSpot" in denied and "mcp__claude_ai_Gmail__send_message" in denied
+    assert "mcp__todo-db" in denied
     assert "mcp__claude_ai_Gmail__create_draft" not in denied            # a deny would win over the allow
 
 
