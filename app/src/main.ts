@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, ApiError, waitForBackend } from "./api";
+import { api, ApiError, isOff, waitForBackend } from "./api";
 import { copyText, h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
 import { insightsView, invalidateInsights, showSweepHistory } from "./insights";
@@ -3330,19 +3330,22 @@ function sweepStatus(): HTMLElement {
     const name = SOURCE_NAME[o.source];
     const busy = running && (!r.scope || r.scope === o.source);
     const failed = o.ok === false;
-    const timeText = busy ? "checking…" : failed ? (o.detail ? "" : "failed") : o.last_ok_at ? shortWhen(o.last_ok_at) : "not yet";
+    const off = isOff(o);
+    const timeText = busy ? "checking…" : failed ? (o.detail ? "" : "failed") : off ? ""
+      : o.last_ok_at ? shortWhen(o.last_ok_at) : "not yet";
     const tip = failed
       ? `${name}: ${o.detail ?? "problem"} (${shortWhen(o.at)}).${o.last_ok_at ? ` Last worked ${shortWhen(o.last_ok_at)}; the next check catches up from there.` : ""}`
+      : off ? `${name}: ${o.detail}.`
       : o.last_ok_at ? `${name}: last checked ${shortWhen(o.last_ok_at)}.` : `${name}: not checked yet.`;
     return h("div", { class: `src-row${failed ? " bad" : ""}${busy ? " busy" : ""}`, title: tip },
-      h("span", { class: `src-dot${o.ok === null ? " none" : ""}` }),
+      h("span", { class: `src-dot${o.ok === null || off ? " none" : ""}` }),
       h("span", { class: "src-name" }, h("span", { class: "src-n" }, name),
-        failed && o.detail ? h("span", { class: "src-why" }, o.detail) : ""),
+        (failed || off) && o.detail ? h("span", { class: `src-why${off ? " off" : ""}` }, o.detail) : ""),
       h("span", { class: "src-time" }, timeText),
       busy ? h("span", { class: "src-act" }, h("span", { class: "spinner" }))
         : h("button", {
             class: "src-act", disabled: running, "aria-label": `Check ${name} now`, "data-focus": `source:${o.source}`,
-            title: `Check ${name} now${o.last_ok_at ? `: reads what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? " (no Claude run)" : ""}`,
+            title: `Check ${name} now${o.last_ok_at && !off ? `: reads what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? " (no Claude run)" : ""}`,
             onclick: () => void runNow(o.source),
           }, "↻"));
   };

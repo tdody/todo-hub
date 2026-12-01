@@ -1245,6 +1245,7 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
 .src-pop .src-list { margin: 0 -4px; }
 .src-pop .src-name { display: flex; flex-direction: column; }
 .src-why { font-size: 11px; font-weight: 400; color: var(--bad); white-space: normal; line-height: 1.35; }
+.src-why.off { color: var(--muted); }
 .src-pop-foot { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 2px 0; }
 .src-pop-foot .link-btn { font-size: 12px; }
 .src-menu .src-pop button.link-btn { padding: 0; }

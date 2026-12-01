@@ -2,7 +2,7 @@
 // remove, check now), when the sweep runs on its own, the agent tools that are on, and their repos and prompts.
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
-import { api, ApiError } from "./api";
+import { api, ApiError, isOff } from "./api";
 import type { AppSettings, Meta, Schedule, SettingsSource, Source, SourceState } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, pageHead, svg } from "./dom";
@@ -193,6 +193,7 @@ function statusLine(s: SettingsSource, ctx: SettingsCtx): HTMLElement {
       h("span", { class: "muted" }, streak >= 2 ? ` · failed ${streak} sweeps in a row` : "",
         st.last_ok_at ? ` · last worked ${ctx.when(st.last_ok_at)}` : " · hasn't worked yet"));
   }
+  if (isOff(st)) return h("div", { class: "set-sub" }, st.detail ?? "");
   return h("div", { class: "set-sub" }, `OK · read ${ctx.when(st.last_ok_at ?? st.at)}`);
 }
 

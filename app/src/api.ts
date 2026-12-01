@@ -279,6 +279,10 @@ export interface Run {
   source_overview?: SourceOverview[];
 }
 
+/** A source the sweep skipped on purpose reports ok, with a note that starts "Off:" (GitHub without gh). */
+export const isOff = (s: { ok: boolean | null; detail: string | null }): boolean =>
+  s.ok === true && !!s.detail?.startsWith("Off:");
+
 export interface SourceOverview {
   source: Source;
   ok: boolean | null;          // null: never reported

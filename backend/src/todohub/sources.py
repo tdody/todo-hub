@@ -58,6 +58,7 @@ def sync_github(settings: Settings, db: DB, run_id: int, env: dict | None = None
     try:
         prs = github_review_requests(settings, env)
     except GhMissing:
+        # The app shows a detail that starts with "Off:" as a source that is off (isOff in app/src/api.ts).
         db.report_source_status(run_id, "github", True, "Off: gh is not installed", 0)
         return
     except SourceError as exc:
