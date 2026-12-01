@@ -307,7 +307,7 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 | `sweep.linear_mentions` / `github_reviews` | `true` | The two sources read without Claude's connectors |
 | `settings.json` (same folder) | none | Written by the Settings page: sources added, paused or removed; the schedule; the Daylight place; the repos and prompts. Wins over config.toml for those. Delete it to go back to config.toml |
 | `sweep.gmail_account` | empty | Your Gmail address, used in "Open in Gmail" links. Empty: the links open the first Google account signed in to the browser |
-| `sweep.extra_denied_servers` | `[]` | Your own MCP servers the sweep, Block time and Save as Gmail draft must never use |
+| `sweep.extra_denied_servers` | `[]` | Your own MCP servers that no Claude run of TodoHub may use: sweeps, captures, the plan, the midday note, the wrap-up, Block time and Save as Gmail draft |
 | `sweep.gh_path` | `gh` | GitHub CLI |
 | `sweep.snitch_url` | empty | Dead Man's Snitch URL |
 | `app.periscope_url` | empty (off) | Where periscope listens, for example `http://127.0.0.1:17374`. Setting it turns on Start in periscope |
