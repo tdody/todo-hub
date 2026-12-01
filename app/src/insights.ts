@@ -248,7 +248,7 @@ function linesTile(p: PullWeeks | null): HTMLElement {
   const last = ok?.last_lines ? ` · last week ${lines(ok.last_lines).join("\u00a0")}` : "";
   return tile("Lines merged this week", ok ? h("span", { class: "lines" }, add, h("span", { class: "del" }, del)) : "–",
     ok ? `in ${prCount(ok.weeks.at(-1)?.merged ?? 0)}${last}` : "GitHub unavailable",
-    "Lines added and removed by your pull requests that GitHub merged this week, Monday to Sunday (ET), in any repo and into any branch.",
+    "Lines added and removed by your pull requests that GitHub merged this week, Monday to Sunday, in any repo and into any branch.",
     "panel-pulls");
 }
 
@@ -264,7 +264,7 @@ function pullsPanel(p: PullWeeks | null): Node | "" {
     p.error ? "" : pairChart("Pull requests reviewed for others and merged, per week", ["Reviewed", "Merged"],
       p.weeks.map((w) => ({ week: w.week, pale: w.reviewed, main: w.merged }))),
     h("p", { class: "muted small" },
-      "Merged = your pull requests that GitHub merged that week, Monday to Sunday (ET), into any branch. "
+      "Merged = your pull requests that GitHub merged that week, Monday to Sunday, into any branch. "
       + "Reviewed = other people's pull requests you reviewed that week (approved, asked for changes or commented); each counts once a week."),
   );
 }
@@ -282,11 +282,11 @@ function issuesPanel(p: IssueWeeks | null, b: BalanceStats): HTMLElement {
     { id: "opened", name: "Opened",
       lead: `${opened} of your issues ${opened === 1 ? "was" : "were"} opened in the last 8 weeks, and you closed ${closed}. `
         + `This week so far: ${now.opened} opened, ${now.closed} closed.`,
-      definition: "Opened = issues assigned to you that were created that week, Monday to Sunday (ET), except the ones that are now canceled or duplicates." },
+      definition: "Opened = issues assigned to you that were created that week, Monday to Sunday, except the ones that are now canceled or duplicates." },
     { id: "still_open", name: "Still open",
       lead: `You have ${now.still_open} open issue${now.still_open === 1 ? "" : "s"}, against ${last.still_open} at the end of last week. `
         + `You closed ${closed} in the last 8 weeks, ${now.closed} of them this week.`,
-      definition: "Still open = issues assigned to you that were open when the week ended, Sunday night (ET); for this week, now." },
+      definition: "Still open = issues assigned to you that were open when the week ended, Sunday night; for this week, now." },
   ] as const;
   const body = h("div", {});
   const buttons = views.map((v) => h("button", { class: "seg", onclick: () => {
@@ -357,7 +357,7 @@ function overview(rerender: () => void): HTMLElement {
     h("div", { class: "tiles" },
       tile("Closed this week", String(doneNow),
         lastWeekDone ? `${lastWeekDone.client + lastWeekDone.dev} last week` : "",
-        "Your Linear issues moved to a completed status this week, Monday to Sunday (ET). Canceled issues don't count.",
+        "Your Linear issues moved to a completed status this week, Monday to Sunday. Canceled issues don't count.",
         "panel-issues"),
       linesTile(cache.pulls ?? null),
       tile("Pushed 2+ times", repeat === null ? "–" : String(repeat),
@@ -523,7 +523,7 @@ function digestView(rerender: () => void, go: GoTab): HTMLElement {
         setTimeout(() => { btn.textContent = "Copy as Slack update"; }, 1500);
       } }, "Copy as Slack update")),
     h("p", { class: "muted small digest-def" },
-      "Closed: your Linear issues completed that week, Monday to Sunday (ET); canceled ones don't count. " +
+      "Closed: your Linear issues completed that week, Monday to Sunday; canceled ones don't count. " +
       "Client share: closed client-labeled issues ÷ all closed. Inbox: suggestions approved or dropped that week, not captured notes. " +
       "Slipping: open issues whose due date was moved later two or more times (all-time history), and open issues past due."),
   );
