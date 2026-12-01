@@ -2,6 +2,10 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.9.2
+
+- **Block time and Save as Gmail draft:** when `restricted` is on, which is the default, these two features now get your calendar and Gmail. Before, Claude did not get the connectors in these runs, so it could not create the event or the draft. Each run can still call only its own tool.
+
 ## v0.9.1
 
 - **Slack canvas links:** when you capture a Slack canvas link, for example huddle notes, you get real tasks. Claude reads the canvas and adds tasks from its action items. Before, Claude could not read a canvas, so the capture added a task with no details. Claude also does not try to read whole Slack files any more, so the run history does not show "Tools denied" for them.
