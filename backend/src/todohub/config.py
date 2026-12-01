@@ -31,6 +31,7 @@ DEFAULT_SLACK_TOOLS = [
     "mcp__claude_ai_Slack__slack_read_thread",
     "mcp__claude_ai_Slack__slack_read_channel",
     "mcp__claude_ai_Slack__slack_read_user_profile",
+    "mcp__claude_ai_Slack__slack_read_canvas",
 ]
 DEFAULT_GRAIN_TOOLS = [
     "mcp__claude_ai_Grain__list_attended_meetings",
