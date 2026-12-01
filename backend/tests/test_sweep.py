@@ -383,7 +383,7 @@ def test_hubspot_section_when_configured(settings):
     assert "as the source_id in every todo-db call" in section
     assert "Thibault" not in section
     assert "owner id and first name with `get_user_details`" in section
-    assert "CONTAINS_TOKEN the user's first name" in section
+    assert "CONTAINS_TOKEN the first name from `get_user_details`" in section
     assert "one `search_owners` call" in section
     assert "`TASK`" not in section                            # HubSpot tasks are Grain's action items
     assert "HubSpot tickets and notes" in text.split("## Safety")[1][:600]
