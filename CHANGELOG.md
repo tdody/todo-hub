@@ -2,6 +2,13 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.9.1
+
+- **Slack canvas links:** when you capture a Slack canvas link, for example huddle notes, you get real tasks. Claude reads the canvas and adds tasks from its action items. Before, Claude could not read a canvas, so the capture added a task with no details. Claude also does not try to read whole Slack files any more, so the run history does not show "Tools denied" for them.
+- **GitHub without gh:** when the `gh` command is not installed, the GitHub source shows "Off: gh is not installed", and the sweep does not fail. The sources popover and Settings show an "Off" source with a grey hollow dot and a grey note, and it does not count as an error. A `gh` that is not signed in still shows an error.
+- **Email cards with no Gmail account set:** when `gmail_account` in `config.toml` is empty, the sweep now adds email cards. Before, each one failed with "source_url is required for email." The card's link opens the first Google account that is signed in to your browser. With 2 accounts signed in, set `gmail_account`, so that the link opens the correct one.
+- **Your time zone:** TodoHub now uses the Mac's time zone. Before, it always used New York time. The morning plan, the midday note, the wrap-up, **Today**, **Block time** and the **Insights** weeks follow your time zone, and the Insights help texts no longer say "ET". When the Mac changes time zone, TodoHub follows it with no restart.
+
 ## v0.9.0
 
 - **Approved this morning:** the morning cover on **Today** has a new group, between **Claude suggests** and **Already on Today**. It lists the issues from the cards that you approved today and that Claude did not pick, with each card's reason and the issue's due date. A row starts checked when its due date is today or earlier, so **Start my day** puts it on Today. A later date or no date starts unchecked. You do not need **Re-plan** for issues that you approve after the 8 AM plan, but Claude's plan does not rank them.
