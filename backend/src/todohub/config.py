@@ -93,7 +93,7 @@ restricted = true          # run Claude Code with --restricted (ignores ~/.claud
 # Read-only tool allowlists (slack_tools, gmail_tools, grain_tools, calendar_tools, hubspot_tools) default
 # to the built-in lists. Set one to [] to switch that source off, e.g.:
 # gmail_tools = []
-gmail_account = ""         # your Gmail address, used to build "open in Gmail" links
+gmail_account = ""         # your Gmail address for "open in Gmail" links; empty = the browser's first Google account
 linear_mentions = true     # read Linear notifications where someone @-mentions you
 github_reviews = true      # read open PRs requesting your review, with the gh command
 gh_path = "gh"

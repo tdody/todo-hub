@@ -306,7 +306,7 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 | `sweep.slack_tools` / `gmail_tools` / `grain_tools` / `calendar_tools` / `hubspot_tools` | read-only lists | `[]` turns that source off |
 | `sweep.linear_mentions` / `github_reviews` | `true` | The two sources read without Claude's connectors |
 | `settings.json` (same folder) | none | Written by the Settings page: sources added, paused or removed; the schedule; the Daylight place; the repos and prompts. Wins over config.toml for those. Delete it to go back to config.toml |
-| `sweep.gmail_account` | empty | Your Gmail address, used in "Open in Gmail" links |
+| `sweep.gmail_account` | empty | Your Gmail address, used in "Open in Gmail" links. Empty: the links open the first Google account signed in to the browser |
 | `sweep.extra_denied_servers` | `[]` | Your own MCP servers the sweep and Block time must never use |
 | `sweep.gh_path` | `gh` | GitHub CLI |
 | `sweep.snitch_url` | empty | Dead Man's Snitch URL |

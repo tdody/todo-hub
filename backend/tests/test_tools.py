@@ -207,5 +207,5 @@ def test_today_is_in_the_macs_time_zone(monkeypatch):
             return datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr(tools, "datetime", Frozen)
-    monkeypatch.setenv("TZ", "Pacific/Kiritimati")      # UTC+14
+    monkeypatch.setenv("TZ", "Pacific/Kiritimati")     # UTC+14
     assert tools.today_local() == date(2026, 12, 1)    # still Nov 30 in New York (07:00)
