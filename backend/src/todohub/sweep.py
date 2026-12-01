@@ -348,13 +348,6 @@ def denied_servers(settings: Settings) -> list[str]:
     return [*DENIED_SERVERS, *settings.extra_denied_servers]
 
 
-def disallowed_tools(settings: Settings, allowed: list[str]) -> list[str]:
-    """The deny list for a run that allows only ``allowed``: every denied tool and server except
-    the run's own tools, because a deny wins over an allow. The run loads todo-db only so that
-    restricted mode loads the connectors, so todo-db is denied too."""
-    return [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings), "mcp__todo-db"] if t not in allowed]
-
-
 def hardening_flags(settings: Settings) -> list[str]:
     """Make the run independent of ~/.claude/settings.json: --restricted ignores user, project and
     local settings (so no "allow" rule or bypassPermissions default applies) and removes the
@@ -378,6 +371,23 @@ def claude_command(settings: Settings, prompt: str, mcp: Path | str) -> list[str
         "--mcp-config", str(mcp),
         "--allowedTools", ",".join(allowed_tools(settings)),
         "--disallowedTools", ",".join([*DISALLOWED_TOOLS, *denied]),
+    ]
+
+
+def one_off_command(settings: Settings, prompt: str, allowed: list[str], max_turns: int) -> list[str]:
+    """A one-off run, such as Block time or Save as Gmail draft, that may call only ``allowed``."""
+    # The run loads todo-db only so that restricted mode loads the connectors, so todo-db is denied too.
+    # A deny wins over an allow, so the run's own tools stay off the deny list.
+    denied = [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings), "mcp__todo-db"] if t not in allowed]
+    return [
+        settings.claude_path, "-p", prompt,
+        *hardening_flags(settings),
+        "--output-format", "json",
+        "--model", settings.model,
+        "--max-turns", str(max_turns),
+        "--mcp-config", json.dumps(mcp_config(settings, 0)),
+        "--allowedTools", ",".join(allowed),
+        "--disallowedTools", ",".join(denied),
     ]
 
 
