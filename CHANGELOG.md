@@ -2,6 +2,10 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.9.3
+
+- **Safety with `restricted = false`:** each Claude run first makes a start-up check, which takes a few seconds and asks the model nothing. The run then also denies every MCP tool that it sees and does not allow. So the tools of a connector that TodoHub does not know are denied too. With `restricted` on, which is the default, nothing changes.
+
 ## v0.9.2
 
 - **Block time and Save as Gmail draft:** when `restricted` is on, which is the default, these two features now get your calendar and Gmail. Before, Claude did not get the connectors in these runs, so it could not create the event or the draft. Each run can still call only its own tool.
