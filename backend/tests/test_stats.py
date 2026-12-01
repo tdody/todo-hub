@@ -125,8 +125,9 @@ def test_digest_names_hubspot():
 
 
 def test_local_tz_reads_the_localtime_link(tmp_path, monkeypatch):
+    (tmp_path / "zoneinfo").symlink_to(tmp_path / "zoneinfo.default")    # as /var/db/timezone/zoneinfo
     link = tmp_path / "localtime"
-    link.symlink_to("/nonexistent/zoneinfo/America/Chicago")
+    link.symlink_to(tmp_path / "zoneinfo" / "America" / "Chicago")
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.setattr(stats, "LOCALTIME", str(link))
     assert stats.local_tz().key == "America/Chicago"
@@ -134,4 +135,5 @@ def test_local_tz_reads_the_localtime_link(tmp_path, monkeypatch):
 
 def test_local_tz_prefers_the_tz_variable(monkeypatch):
     monkeypatch.setenv("TZ", "Europe/Paris")
+    monkeypatch.setattr(stats, "LOCALTIME", "/nonexistent")
     assert stats.local_tz().key == "Europe/Paris"
