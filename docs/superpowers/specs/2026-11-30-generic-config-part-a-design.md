@@ -31,12 +31,13 @@ Today `stats.py`, `sweep.py` and `tools.py` each set `TZ = ZoneInfo("America/New
 Change:
 
 - `stats.local_tz()` returns the Mac's zone as a `ZoneInfo`. It reads the name from the `/etc/localtime` link: the part after `zoneinfo/`, for example `America/Chicago`. macOS keeps this link set from System Settings → Date & Time.
+- When the `TZ` environment variable is set, its value wins, as in other Unix programs. The tests set it, so the backend code that they run in a subprocess uses the same zone.
 - `stats.py` imports nothing from the package. So `sweep.py`, `tools.py`, `calendar_block.py` and the other modules can call it with no import cycle.
 - The three `TZ` constants go away. Each use calls `local_tz()` when it runs. If the Mac changes its zone (for example on a trip), the app follows it with no restart.
 - Text that names the zone uses `local_tz().key`:
   - the sweep prompt's calendar lines (`sweep.py`, meeting prep and today's agenda);
-  - the Block time prompt (`calendar_block.py`);
-  - the todo-db tool descriptions (`mcp_server.py`). The todo-db server starts with each sweep, so it reads the zone at its start.
+  - the Block time prompt (`calendar_block.py`).
+- The todo-db tool texts (`mcp_server.py`) say "local time" in place of "America/New_York". The "Current time" line of each prompt gives the local time with its zone, so Claude knows which zone that is.
 - Block time: `BlockIn.start` is HH:MM today in the Mac's zone. The app already sends the time on the Mac's clock, so the two now agree.
 - Insights: the help texts drop "(ET)". Weeks run Monday to Sunday in the Mac's zone.
 - Comments and docstrings that say "America/New_York" or "ET" say "the Mac's time zone".
@@ -75,7 +76,8 @@ Change:
 ## Tests
 
 - `local_tz()` reads the zone name from a link that ends in `zoneinfo/<Area>/<City>`.
-- The tests pin the zone to America/New_York, so their days and hours do not depend on the machine that runs them.
+- The tests set `TZ=America/New_York`, so their days and hours do not depend on the machine that runs them.
+- `local_tz()` uses `TZ` when it is set.
 - An email card with no `source_url` and an empty `gmail_account` gets a `/mail/u/0/` link.
 - The HubSpot part of the sweep prompt does not contain "Thibault", and asks `get_user_details` for the first name.
 - A missing `gh` gives a working GitHub status with "Off: gh is not installed". A `gh` that is not signed in still gives a failed status.
