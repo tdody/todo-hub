@@ -57,7 +57,8 @@ DISALLOWED_TOOLS = [
     *(f"mcp__claude_ai_Grain__{t}" for t in (
         "create_clip", "create_collection", "create_smart_topic", "create_story", "add_clips_to_story",
         "add_recordings_to_collection", "add_tag_to_meetings", "remove_tag_from_meetings",
-        "update_collection_share_state", "update_my_settings",
+        "update_collection_share_state", "update_my_settings", "delete_clip", "share_meetings",
+        "unshare_meetings",
     )),
     *(f"mcp__claude_ai_Google_Calendar__{t}" for t in (
         "create_event", "update_event", "delete_event", "respond_to_event",
@@ -74,6 +75,7 @@ DISALLOWED_TOOLS = [
         "manage_crm_objects", "manage_blog_post", "manage_campaign_objects", "manage_landing_page",
         "manage_website_page", "manage_segment", "manage_saved_reports", "manage_aeo_prompts",
         "manage_aeo_recommendations", "manage_onboarding", "import-claude-design-from-url", "show_feedback_form",
+        "manage_social_posts",
     )),
 ]
 # Overlap with the previous window so a message posted mid-run isn't missed; is_seen dedups.
@@ -334,7 +336,8 @@ HUBSPOT_SERVER = "mcp__claude_ai_HubSpot"
 # Your own servers go in the extra_denied_servers setting.
 DENIED_SERVERS = [
     "mcp__claude_ai_Linear", HUBSPOT_SERVER, "mcp__claude_ai_Google_Drive",
-    "mcp__claude_ai_Google_Docs", "mcp__claude_ai_Google_Slides", "mcp__claude_ai_Claude_Docs",
+    "mcp__claude_ai_Google_Docs", "mcp__claude_ai_Google_Slides", "mcp__claude_ai_Google_Sheets",
+    "mcp__claude_ai_Claude_Docs",
     "mcp__linear", "mcp__linear-personal", "mcp__sentry", "mcp__slack",
     "mcp__outline", "mcp__figma", "mcp__playwright",
     "mcp__deadmansnitch", "mcp__claude-in-chrome", "mcp__computer-use",
@@ -343,6 +346,12 @@ DENIED_SERVERS = [
 
 def denied_servers(settings: Settings) -> list[str]:
     return [*DENIED_SERVERS, *settings.extra_denied_servers]
+
+
+def disallowed_tools(settings: Settings, allowed: list[str]) -> list[str]:
+    """The deny list for a run that allows only ``allowed``: every denied tool and server except
+    the run's own tools, because a deny wins over an allow."""
+    return [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings)] if t not in allowed]
 
 
 def hardening_flags(settings: Settings) -> list[str]:

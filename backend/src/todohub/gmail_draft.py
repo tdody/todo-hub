@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .config import Settings
-from .sweep import ClaudeCodeError, denied_servers, hardening_flags, run_claude_code
+from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, run_claude_code
 
 MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 GMAIL_URL_RE = re.compile(r"https://mail\.google\.com/[^\s\"'<>]+")
@@ -47,14 +47,13 @@ def save_reply_draft(settings: Settings, message_id: str, body: str) -> str:
         raise DraftError("The reply is empty.")
     if len(text) > MAX_BODY:
         raise DraftError(f"The reply is over {MAX_BODY} characters.")
-    read_tool = settings.gmail_draft_tool.rsplit("__", 1)[0] + "__get_message"
+    allowed = [settings.gmail_draft_tool.rsplit("__", 1)[0] + "__get_message", settings.gmail_draft_tool]
     cmd = [
         settings.claude_path, "-p", draft_prompt(message_id, text),
         *hardening_flags(settings),
         "--output-format", "json", "--model", settings.model, "--max-turns", "4",
-        "--allowedTools", ",".join([read_tool, settings.gmail_draft_tool]),
-        "--disallowedTools", ",".join(["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch",
-                                       "WebSearch", "Task", "Agent", *denied_servers(settings)]),
+        "--allowedTools", ",".join(allowed),
+        "--disallowedTools", ",".join(disallowed_tools(settings, allowed)),
     ]
     try:
         result = run_claude_code(settings, cmd, 180)
