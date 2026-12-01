@@ -138,7 +138,7 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
         hubspot_since = msg_since("hubspot")
         parts.append(
             f"### HubSpot: tickets and notes since {_fmt(hubspot_since)}\n"
-            "Get Thibault's owner id with `get_user_details`. Then run these two `search_crm_objects` searches "
+            "Get the user's owner id and first name with `get_user_details`. Then run these two `search_crm_objects` searches "
             f"with `limit` 50 and the start time `{hubspot_since.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}`. "
             "Request only the properties named, build each source_url from the result's `urlTemplate`, use "
             '`source` "hubspot" throughout, and use `ticket:<id>` or `note:<id>` as the source_id in every '
@@ -149,7 +149,7 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
             "(`GET_PIPELINES` for `TICKET`): a stage whose state is CLOSED is closed. Skip tickets in a closed "
             'stage. Add each other one with `signal` "ask", source_id `ticket:<id>`, and the start of `content` '
             "as the excerpt.\n"
-            "- **Notes that mention him:** `NOTE` where `hs_note_body` CONTAINS_TOKEN `Thibault`, "
+            "- **Notes that mention him:** `NOTE` where `hs_note_body` CONTAINS_TOKEN the user's first name, "
             "`hubspot_owner_id` HAS_PROPERTY (Grain copies its meeting notes in without an owner, and the Grain "
             "section covers those), and `hs_createdate` is on or after the start; properties `hs_body_preview` "
             "and `hubspot_owner_id`, never `hs_note_body`, which is very long. Look up all the authors in one "
