@@ -556,3 +556,41 @@ def test_the_sweep_uses_the_macs_time_zone(monkeypatch, settings):
     start = datetime(2026, 11, 30, 9, 0, tzinfo=stats.local_tz())
     assert "- Time zone: Asia/Tokyo\n" in calendar_block.block_prompt("Focus", "", start, 30)
     assert "(Asia/Tokyo)" in sweep.source_sections(settings, datetime.now(timezone.utc), meeting_prep=True)
+
+
+INIT_TOOLS = ["Read", "ToolSearch", "mcp__claude_ai_Slack__slack_read_thread",
+              "mcp__claude_ai_Notion__notion_create_page", "mcp__acme__deploy"]
+
+
+def test_one_off_runs_deny_mcp_tools_not_allowed_only_when_restricted_is_off(settings, monkeypatch):
+    checks = []
+    monkeypatch.setattr(sweep.connectors, "init_event",
+                        lambda s, cmd=(), **kw: checks.append(cmd) or {"tools": INIT_TOOLS})
+    allowed = ["mcp__claude_ai_Slack__slack_read_thread"]
+    sweep.one_off_command(settings, "Create the event.", allowed, 3)
+    assert not checks                                   # restricted on: dontAsk already denies them
+    settings.restricted = False
+    denied = _flag_values(sweep.one_off_command(settings, "Create the event.", allowed, 3), "--disallowedTools")
+    assert {"mcp__claude_ai_Notion__notion_create_page", "mcp__acme__deploy"} <= set(denied)
+    assert not {"Read", "ToolSearch", *allowed} & set(denied)   # built-ins stay; a deny would win over the allow
+    check = checks[0]
+    assert "stream-json" in check and check[check.index("-p") + 1] != "Create the event."   # no real prompt
+
+
+def test_sweeps_deny_mcp_tools_not_allowed_when_restricted_is_off(settings, monkeypatch):
+    monkeypatch.setattr(sweep.connectors, "init_event", lambda s, cmd=(), **kw: {"tools": INIT_TOOLS})
+    settings.restricted = False
+    sweep.run_capture(settings, "https://example.slack.com/archives/C9/p20")
+    denied = _flag_values(json.loads((settings.home / "argv.json").read_text()), "--disallowedTools")
+    assert "mcp__claude_ai_Notion__notion_create_page" in denied
+    assert "mcp__claude_ai_Slack__slack_read_thread" not in denied
+
+
+def test_a_failed_start_up_check_keeps_the_built_in_deny_list(settings, monkeypatch, caplog):
+    def fail(s, cmd=(), **kw):
+        raise sweep.connectors.DiscoveryError("not logged in")
+    monkeypatch.setattr(sweep.connectors, "init_event", fail)
+    settings.restricted = False
+    denied = _flag_values(sweep.one_off_command(settings, "Create the event.", ["x"], 3), "--disallowedTools")
+    assert denied == [*sweep.DISALLOWED_TOOLS, *sweep.denied_servers(settings), "mcp__todo-db"]
+    assert "not logged in" in caplog.text

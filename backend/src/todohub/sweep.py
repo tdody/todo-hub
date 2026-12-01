@@ -379,7 +379,7 @@ def one_off_command(settings: Settings, prompt: str, allowed: list[str], max_tur
     # The run loads todo-db only so that restricted mode loads the connectors, so todo-db is denied too.
     # A deny wins over an allow, so the run's own tools stay off the deny list.
     denied = [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings), "mcp__todo-db"] if t not in allowed]
-    return [
+    return deny_tools_not_allowed(settings, [
         settings.claude_path, "-p", prompt,
         *hardening_flags(settings),
         "--output-format", "json",
@@ -388,7 +388,24 @@ def one_off_command(settings: Settings, prompt: str, allowed: list[str], max_tur
         "--mcp-config", json.dumps(mcp_config(settings, 0)),
         "--allowedTools", ",".join(allowed),
         "--disallowedTools", ",".join(denied),
-    ]
+    ])
+
+
+def deny_tools_not_allowed(settings: Settings, cmd: list[str]) -> list[str]:
+    """With restricted off, an allow rule in ~/.claude/settings.json can let any tool through. So a
+    start-up check (a few seconds, no model call) lists the run's MCP tools, and ``cmd`` also denies each
+    one it does not allow. With restricted on, dontAsk already denies them, so nothing is checked."""
+    if settings.restricted:
+        return cmd
+    try:
+        tools = connectors.init_event(settings, cmd=connectors.init_only(cmd)).get("tools") or []
+    except connectors.DiscoveryError as exc:
+        log.warning("The start-up check failed, so only the built-in deny list applies: %s", exc)
+        return cmd
+    allowed = set(cmd[cmd.index("--allowedTools") + 1].split(","))
+    not_allowed = [t for t in tools if t.startswith("mcp__") and t not in allowed]
+    i = cmd.index("--disallowedTools") + 1
+    return [*cmd[:i], ",".join([cmd[i], *not_allowed]), *cmd[i + 1:]]
 
 
 def _env() -> dict:
@@ -500,7 +517,8 @@ def _invoke_claude(settings: Settings, run_id: int, prompt: str, log_path: Path,
                  "connector_failure": None}
     try:
         proc = subprocess.run(
-            [*claude_command(settings, prompt, mcp_path), "--debug=claudeai-mcp", "--debug-file", str(debug_path)],
+            [*deny_tools_not_allowed(settings, claude_command(settings, prompt, mcp_path)),
+             "--debug=claudeai-mcp", "--debug-file", str(debug_path)],
             cwd=settings.sweep_dir, env=_env(), capture_output=True, text=True, timeout=settings.timeout_minutes * 60,
         )
         fetch_lines = debug_path.read_text(errors="replace").splitlines() if debug_path.exists() else []
