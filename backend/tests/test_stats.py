@@ -137,3 +137,9 @@ def test_local_tz_prefers_the_tz_variable(monkeypatch):
     monkeypatch.setenv("TZ", "Europe/Paris")
     monkeypatch.setattr(stats, "LOCALTIME", "/nonexistent")
     assert stats.local_tz().key == "Europe/Paris"
+
+
+def test_weeks_follow_the_macs_time_zone(monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    assert stats.local_date("2026-11-30T07:00:00Z") == date(2026, 11, 29)    # Sunday 11 PM in LA, Monday in New York
+    assert stats.week_start(stats.local_date("2026-11-30T07:00:00Z")) == date(2026, 11, 23)

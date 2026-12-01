@@ -3,7 +3,7 @@ import json
 import stat
 import sys
 import textwrap
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import httpx
 import pytest
@@ -68,6 +68,12 @@ def test_wrapup_due(db):
     assert not wrapup.wrapup_due(db, datetime(2026, 11, 6, 16, 0, tzinfo=ny))      # already written
     assert wrapup.previous_working_day(date(2026, 11, 9)) == date(2026, 11, 6)
     assert wrapup.next_working_day(date(2026, 11, 6)) == date(2026, 11, 9)
+
+
+def test_wrapup_due_follows_the_macs_time_zone(db, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    assert not wrapup.wrapup_due(db, datetime(2026, 11, 6, 20, 0, tzinfo=timezone.utc))  # noon in LA, 3 PM in New York
+    assert wrapup.wrapup_due(db, datetime(2026, 11, 6, 23, 30, tzinfo=timezone.utc))     # 3:30 PM in LA
 
 
 def _shaped(ident, title, due=None, client=None, project=None, stype="unstarted", state="Todo", completed=None):

@@ -3,7 +3,7 @@ import json
 import stat
 import sys
 import textwrap
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -29,6 +29,12 @@ def test_note_due(db):
     assert not note.note_due(db, datetime(2026, 11, 14, 12, 0, tzinfo=ny))      # Saturday
     db.set_meta("notes", {"2026-11-10": {}})
     assert not note.note_due(db, datetime(2026, 11, 10, 12, 0, tzinfo=ny))     # already written
+
+
+def test_note_due_follows_the_macs_time_zone(db, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    assert note.note_due(db, datetime(2026, 11, 10, 20, 30, tzinfo=timezone.utc))      # 12:30 PM in LA, 3:30 PM in New York
+    assert not note.note_due(db, datetime(2026, 11, 10, 18, 0, tzinfo=timezone.utc))   # 10 AM in LA, 1 PM in New York
 
 
 def test_report_note_saves_with_refs(db):

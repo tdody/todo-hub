@@ -2,7 +2,7 @@ import json
 import stat
 import sys
 import textwrap
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -111,6 +111,12 @@ def test_plan_due(db):
     assert not plan.plan_due(db, datetime(2026, 11, 7, 8, 0, tzinfo=ny))       # Saturday
     db.set_meta("plans", {"2026-11-05": {}})
     assert not plan.plan_due(db, datetime(2026, 11, 5, 8, 0, tzinfo=ny))       # already planned
+
+
+def test_plan_due_follows_the_macs_time_zone(db, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    assert plan.plan_due(db, datetime(2026, 11, 5, 16, 0, tzinfo=timezone.utc))      # 8 AM in LA, 11 AM in New York
+    assert not plan.plan_due(db, datetime(2026, 11, 5, 13, 0, tzinfo=timezone.utc))  # 5 AM in LA, 8 AM in New York
 
 
 def test_candidates_and_section():
