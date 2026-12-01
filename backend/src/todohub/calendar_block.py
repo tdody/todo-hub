@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from .config import Settings
 from . import stats
-from .sweep import ClaudeCodeError, denied_servers, hardening_flags, run_claude_code
+from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, run_claude_code
 
 URL_RE = re.compile(r"https://[^\s<>\"')\]]+")
 EMAIL_RE = re.compile(r"\S+@\S+")
@@ -58,8 +58,7 @@ def block_time(settings: Settings, title: str, url: str, start: datetime, minute
         *hardening_flags(settings),
         "--output-format", "json", "--model", settings.model, "--max-turns", "3",
         "--allowedTools", settings.calendar_create_tool,
-        "--disallowedTools", ",".join(["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch",
-                                       "WebSearch", "Task", "Agent", *denied_servers(settings)]),
+        "--disallowedTools", ",".join(disallowed_tools(settings, [settings.calendar_create_tool])),
     ]
     try:
         result = run_claude_code(settings, cmd, 180)
