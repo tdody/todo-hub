@@ -98,7 +98,7 @@ gmail_account = ""         # your Gmail address for "open in Gmail" links; empty
 linear_mentions = true     # read Linear notifications where someone @-mentions you
 github_reviews = true      # read open PRs requesting your review, with the gh command
 gh_path = "gh"
-# extra_denied_servers = []  # your own MCP servers the sweep must never use, on top of the built-in list
+# extra_denied_servers = []  # your own MCP servers that no Claude run of TodoHub may use, on top of the built-in list
 
 [app]
 port = 8765
