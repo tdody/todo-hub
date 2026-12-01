@@ -170,11 +170,12 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
             "instead. If it's an FYI, do nothing.\n\n" + (mentions or "(no new mentions)")
         )
     if settings.calendar_tools and meeting_prep:
-        today = datetime.now(stats.local_tz()).date()
+        tz = stats.local_tz()
+        today = datetime.now(tz).date()
         prep_day = next_working_day(today)
         parts.append(
             f"### Google Calendar: meeting prep for {prep_day.strftime('%A %Y-%m-%d')}\n"
-            f"List the events on Thibault's primary calendar on {prep_day.isoformat()} ({stats.local_tz().key}). "
+            f"List the events on Thibault's primary calendar on {prep_day.isoformat()} ({tz.key}). "
             "For each one with attendees outside Thibault's own email domain (a client or partner call), "
             "propose a prep task: "
             '`signal` "meeting_prep", `source` "calendar", the event id as `source_id`, its htmlLink as '

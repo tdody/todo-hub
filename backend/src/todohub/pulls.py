@@ -138,9 +138,9 @@ def updated(d: dict, repo: str, number: int, pr: dict | None) -> dict:
 
 
 def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: date | None = None) -> dict:
-    """Per week, Monday to Sunday (the Mac's time zone): your pull requests that GitHub merged (into any branch), and the
-    pull requests of others you reviewed (each counts once a week). Also the lines added and removed by
-    the ones merged this week and last week. Raises sources.SourceError."""
+    """Per week, Monday to Sunday (the Mac's time zone): your pull requests that GitHub merged (into any
+    branch), and the pull requests of others you reviewed (each counts once a week). Also the lines added
+    and removed by the ones merged this week and last week. Raises sources.SourceError."""
     starts = stats.week_starts(weeks, today)
 
     def midnight(d: date) -> datetime:

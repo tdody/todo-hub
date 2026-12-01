@@ -273,7 +273,7 @@ def test_failed_source_gets_its_window_back(settings):
 def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     from todohub.db import DB
     db = DB(tmp_path / "t.db")
-    now = datetime.now(stats.local_tz())                                 # start_run stamps the real time
+    now = datetime.now(stats.local_tz())                         # start_run stamps the real time
     assert sweep.meeting_prep_due(db, now)                       # never done
     run = db.start_run("schedule", "2026-11-04T13:00:00+00:00")
     db.report_source_status(run, "calendar", True, "ok", 3)
@@ -512,10 +512,11 @@ def test_client_rule_looks_up_hubspot_only_when_it_can(settings):
         assert "lifecyclestage" not in text and "full name from the message, never its initials" in text
 
 
-def test_the_sweep_uses_the_macs_time_zone(monkeypatch):
+def test_the_sweep_uses_the_macs_time_zone(monkeypatch, settings):
     from todohub import calendar_block
     monkeypatch.setenv("TZ", "Asia/Tokyo")
     assert sweep._fmt(datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)) == "Mon 2026-11-30 09:00 JST"
     assert "(2026-11-30, Asia/Tokyo)" in sweep.agenda_step(date(2026, 11, 30))
     start = datetime(2026, 11, 30, 9, 0, tzinfo=stats.local_tz())
     assert "- Time zone: Asia/Tokyo\n" in calendar_block.block_prompt("Focus", "", start, 30)
+    assert "(Asia/Tokyo)" in sweep.source_sections(settings, datetime.now(timezone.utc), meeting_prep=True)

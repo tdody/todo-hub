@@ -86,6 +86,7 @@ Change:
 ## Assumptions
 
 - macOS always keeps `/etc/localtime` as a link into a `zoneinfo` folder.
+- `$TZ`, when set, holds an IANA zone name (for example `America/Chicago`). Neither launchd nor the app sets it.
 - A teammate's Gmail is the first Google account in the browser, or the teammate sets `gmail_account`.
 - HubSpot notes name people by their first name, as the current search expects.
 - A teammate who writes code installs `gh`. For the others, the GitHub source is off. A later item adds a switch for the whole Dev side.
