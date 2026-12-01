@@ -178,6 +178,7 @@ def test_calendar_block_only_allows_create_event(settings, tmp_path):
     assert link == "https://calendar.google.com/event?eid=xyz"
     argv = json.loads((tmp_path / "argv.json").read_text())
     assert argv[argv.index("--allowedTools") + 1] == "mcp__claude_ai_Google_Calendar__create_event"
+    assert "--mcp-config" in argv                     # restricted mode loads no connectors without it
     denied = _flag_values(argv, "--disallowedTools")
     assert "mcp__claude_ai_HubSpot" in denied and "mcp__claude_ai_Slack__slack_send_message" in denied
     assert "mcp__claude_ai_Google_Calendar__create_event" not in denied   # a deny would win over the allow
@@ -438,11 +439,15 @@ def test_gmail_draft_still_denies_all_of_hubspot(settings, monkeypatch):
 
     def fake_run(cmd, **kw):
         seen["cmd"] = cmd
+        with open(cmd[cmd.index("--mcp-config") + 1]) as f:
+            seen["mcp"] = json.load(f)
         return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
             {"is_error": False, "result": "Saved: https://mail.google.com/mail/u/0/#drafts/r1"}))
 
     monkeypatch.setattr(sweep.subprocess, "run", fake_run)
     gmail_draft.save_reply_draft(settings, "18f2c0ffee12ab", "Sure, Thursday.")
+    assert "todo-db" in seen["mcp"]["mcpServers"]      # restricted mode loads no connectors without it
+    assert not os.path.exists(seen["cmd"][seen["cmd"].index("--mcp-config") + 1])
     denied = _flag_values(seen["cmd"], "--disallowedTools")
     assert "mcp__claude_ai_HubSpot" in denied and "mcp__claude_ai_Gmail__send_message" in denied
     assert "mcp__claude_ai_Gmail__create_draft" not in denied            # a deny would win over the allow

@@ -14,6 +14,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
@@ -322,6 +323,16 @@ def mcp_config(settings: Settings, run_id: int) -> dict:
             }
         }
     }
+
+
+@contextmanager
+def mcp_config_file(settings: Settings):
+    """A temporary --mcp-config file with the todo-db server, for a one-off run. Restricted mode loads
+    no claude.ai connectors without a server there (an empty config is not enough)."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="todohub-mcp-") as f:
+        json.dump(mcp_config(settings, 0), f)
+        f.flush()
+        yield f.name
 
 
 def allowed_tools(settings: Settings) -> list[str]:

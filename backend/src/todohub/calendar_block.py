@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from .config import Settings
 from . import stats
-from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, run_claude_code
+from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, mcp_config_file, run_claude_code
 
 URL_RE = re.compile(r"https://[^\s<>\"')\]]+")
 EMAIL_RE = re.compile(r"\S+@\S+")
@@ -53,17 +53,19 @@ def block_time(settings: Settings, title: str, url: str, start: datetime, minute
         raise BlockError("Blocks are 15 to 240 minutes.")
     if start.tzinfo is None:
         start = start.replace(tzinfo=stats.local_tz())
-    cmd = [
-        settings.claude_path, "-p", block_prompt(title, url, start, minutes),
-        *hardening_flags(settings),
-        "--output-format", "json", "--model", settings.model, "--max-turns", "3",
-        "--allowedTools", settings.calendar_create_tool,
-        "--disallowedTools", ",".join(disallowed_tools(settings, [settings.calendar_create_tool])),
-    ]
-    try:
-        result = run_claude_code(settings, cmd, 180)
-    except ClaudeCodeError as exc:
-        raise BlockError(str(exc)) from None
+    with mcp_config_file(settings) as mcp_path:
+        cmd = [
+            settings.claude_path, "-p", block_prompt(title, url, start, minutes),
+            *hardening_flags(settings),
+            "--output-format", "json", "--model", settings.model, "--max-turns", "3",
+            "--mcp-config", mcp_path,
+            "--allowedTools", settings.calendar_create_tool,
+            "--disallowedTools", ",".join(disallowed_tools(settings, [settings.calendar_create_tool])),
+        ]
+        try:
+            result = run_claude_code(settings, cmd, 180)
+        except ClaudeCodeError as exc:
+            raise BlockError(str(exc)) from None
     if result.get("permission_denials"):
         names = sorted({d.get("tool_name", "?") for d in result["permission_denials"]})
         raise BlockError("Calendar tool was denied: " + ", ".join(names) + ". Check calendar_create_tool in config.toml.")
