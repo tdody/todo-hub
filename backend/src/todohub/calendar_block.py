@@ -7,13 +7,12 @@ calendar's create_event. Nothing else is allowed.
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timedelta
 
 from .config import Settings
 from . import stats
-from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, mcp_config, run_claude_code
+from .sweep import ClaudeCodeError, one_off_command, run_claude_code
 
 URL_RE = re.compile(r"https://[^\s<>\"')\]]+")
 EMAIL_RE = re.compile(r"\S+@\S+")
@@ -54,14 +53,7 @@ def block_time(settings: Settings, title: str, url: str, start: datetime, minute
         raise BlockError("Blocks are 15 to 240 minutes.")
     if start.tzinfo is None:
         start = start.replace(tzinfo=stats.local_tz())
-    cmd = [
-        settings.claude_path, "-p", block_prompt(title, url, start, minutes),
-        *hardening_flags(settings),
-        "--output-format", "json", "--model", settings.model, "--max-turns", "3",
-        "--mcp-config", json.dumps(mcp_config(settings, 0)),   # restricted mode loads no connectors without it
-        "--allowedTools", settings.calendar_create_tool,
-        "--disallowedTools", ",".join(disallowed_tools(settings, [settings.calendar_create_tool])),
-    ]
+    cmd = one_off_command(settings, block_prompt(title, url, start, minutes), [settings.calendar_create_tool], 3)
     try:
         result = run_claude_code(settings, cmd, 180)
     except ClaudeCodeError as exc:
