@@ -7,10 +7,11 @@ subject) and create one draft. Nothing is sent: the draft waits in Gmail for Thi
 
 from __future__ import annotations
 
+import json
 import re
 
 from .config import Settings
-from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, mcp_config_file, run_claude_code
+from .sweep import ClaudeCodeError, disallowed_tools, hardening_flags, mcp_config, run_claude_code
 
 MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 GMAIL_URL_RE = re.compile(r"https://mail\.google\.com/[^\s\"'<>]+")
@@ -48,19 +49,18 @@ def save_reply_draft(settings: Settings, message_id: str, body: str) -> str:
     if len(text) > MAX_BODY:
         raise DraftError(f"The reply is over {MAX_BODY} characters.")
     allowed = [settings.gmail_draft_tool.rsplit("__", 1)[0] + "__get_message", settings.gmail_draft_tool]
-    with mcp_config_file(settings) as mcp_path:
-        cmd = [
-            settings.claude_path, "-p", draft_prompt(message_id, text),
-            *hardening_flags(settings),
-            "--output-format", "json", "--model", settings.model, "--max-turns", "4",
-            "--mcp-config", mcp_path,
-            "--allowedTools", ",".join(allowed),
-            "--disallowedTools", ",".join(disallowed_tools(settings, allowed)),
-        ]
-        try:
-            result = run_claude_code(settings, cmd, 180)
-        except ClaudeCodeError as exc:
-            raise DraftError(str(exc)) from None
+    cmd = [
+        settings.claude_path, "-p", draft_prompt(message_id, text),
+        *hardening_flags(settings),
+        "--output-format", "json", "--model", settings.model, "--max-turns", "4",
+        "--mcp-config", json.dumps(mcp_config(settings, 0)),   # restricted mode loads no connectors without it
+        "--allowedTools", ",".join(allowed),
+        "--disallowedTools", ",".join(disallowed_tools(settings, allowed)),
+    ]
+    try:
+        result = run_claude_code(settings, cmd, 180)
+    except ClaudeCodeError as exc:
+        raise DraftError(str(exc)) from None
     if result.get("permission_denials"):
         names = sorted({d.get("tool_name", "?") for d in result["permission_denials"]})
         raise DraftError("Gmail tool was denied: " + ", ".join(names) + ". Check gmail_draft_tool in config.toml.")

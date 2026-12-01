@@ -14,7 +14,6 @@ import logging
 import os
 import subprocess
 import sys
-import tempfile
 from datetime import date, datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
@@ -325,16 +324,6 @@ def mcp_config(settings: Settings, run_id: int) -> dict:
     }
 
 
-@contextmanager
-def mcp_config_file(settings: Settings):
-    """A temporary --mcp-config file with the todo-db server, for a one-off run. Restricted mode loads
-    no claude.ai connectors without a server there (an empty config is not enough)."""
-    with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="todohub-mcp-") as f:
-        json.dump(mcp_config(settings, 0), f)
-        f.flush()
-        yield f.name
-
-
 def allowed_tools(settings: Settings) -> list[str]:
     return [*settings.slack_tools, *settings.gmail_tools, *settings.grain_tools, *settings.calendar_tools,
             *settings.hubspot_tools, *TODO_DB_TOOLS]
@@ -361,8 +350,9 @@ def denied_servers(settings: Settings) -> list[str]:
 
 def disallowed_tools(settings: Settings, allowed: list[str]) -> list[str]:
     """The deny list for a run that allows only ``allowed``: every denied tool and server except
-    the run's own tools, because a deny wins over an allow."""
-    return [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings)] if t not in allowed]
+    the run's own tools, because a deny wins over an allow. The run loads todo-db only so that
+    restricted mode loads the connectors, so todo-db is denied too."""
+    return [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings), "mcp__todo-db"] if t not in allowed]
 
 
 def hardening_flags(settings: Settings) -> list[str]:
@@ -375,7 +365,8 @@ def hardening_flags(settings: Settings) -> list[str]:
     return flags
 
 
-def claude_command(settings: Settings, prompt: str, mcp_path: Path) -> list[str]:
+def claude_command(settings: Settings, prompt: str, mcp: Path | str) -> list[str]:
+    """``mcp`` is --mcp-config's value: a config file, or the config's JSON itself."""
     # A deny on a whole server wins over its allowed tools, so HubSpot's is lifted when the sweep reads it.
     denied = [s for s in denied_servers(settings) if not (s == HUBSPOT_SERVER and settings.hubspot_tools)]
     return [
@@ -384,7 +375,7 @@ def claude_command(settings: Settings, prompt: str, mcp_path: Path) -> list[str]
         "--output-format", "json",
         "--model", settings.model,
         "--max-turns", str(settings.max_turns),
-        "--mcp-config", str(mcp_path),
+        "--mcp-config", str(mcp),
         "--allowedTools", ",".join(allowed_tools(settings)),
         "--disallowedTools", ",".join([*DISALLOWED_TOOLS, *denied]),
     ]
