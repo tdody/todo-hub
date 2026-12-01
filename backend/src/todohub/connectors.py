@@ -117,14 +117,21 @@ class DiscoveryError(RuntimeError):
     pass
 
 
-def discovery_command(settings: Settings) -> list[str]:
-    """A sweep's command with a placeholder prompt, streaming (for the init message) and without
-    the deny list. The run is stopped at the init message; the prompt is never answered."""
-    from .sweep import claude_command, mcp_config
-    cmd = claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0)))
+def init_only(cmd: list[str]) -> list[str]:
+    """``cmd`` as a start-up check: streaming (for the init message), with a cheap model and a
+    placeholder prompt. ``init_event`` stops it at the init message, so the prompt is never answered."""
+    cmd = list(cmd)
     i = cmd.index("--output-format")
     cmd[i:i + 2] = ["--output-format", "stream-json", "--verbose"]
     cmd[cmd.index("--model") + 1] = "haiku"
+    cmd[cmd.index("-p") + 1] = "Reply with OK."
+    return cmd
+
+
+def discovery_command(settings: Settings) -> list[str]:
+    """A sweep's start-up check without the deny list, so that write tools show too."""
+    from .sweep import claude_command, mcp_config
+    cmd = init_only(claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0))))
     i = cmd.index("--disallowedTools")
     del cmd[i:i + 2]
     return cmd
@@ -182,10 +189,7 @@ def probe_commands(settings: Settings) -> list[tuple[str, list[str]]]:
     """Ways to start Claude Code, to see which one loads the claude.ai connectors. Each run is
     stopped at its init message, before the model answers."""
     from .sweep import claude_command, hardening_flags, mcp_config
-    sweep = claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0)))
-    i = sweep.index("--output-format")
-    sweep[i:i + 2] = ["--output-format", "stream-json", "--verbose"]
-    sweep[sweep.index("--model") + 1] = "haiku"
+    sweep = init_only(claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0))))
     bare = [settings.claude_path, "-p", "Reply with OK.", *hardening_flags(settings),
             "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1"]
     return [("restricted, no MCP config", bare),
