@@ -61,8 +61,8 @@ def add_working_days(start: date, days: int) -> date:
 
 
 def gmail_url(account: str, message_id: str) -> str:
-    """Gmail web link for a message, opened in the right account."""
-    return f"https://mail.google.com/mail/u/{account}/#all/{message_id}"
+    """Gmail web link for a message, in ``account``, else in the first Google account signed in to the browser."""
+    return f"https://mail.google.com/mail/u/{account or 0}/#all/{message_id}"
 
 
 def clean_links(raw: list | None, source_url: str | None, notes: list[str]) -> list[dict]:
@@ -190,10 +190,8 @@ def add_candidate(
     if not url and src == "manual":
         pass   # a typed note may have no link
     elif not url:
-        if src == "gmail" and gmail_account:
+        if src == "gmail":
             url = gmail_url(gmail_account, sid)
-        elif src == "gmail":
-            raise ToolError("source_url is required for email.")
         else:
             raise ToolError(f"source_url is required. {MISSING_URL_HELP[src]}")
 
@@ -306,7 +304,7 @@ def _source_link(src: str, sid: str, source_url: str | None, gmail_account: str)
     url = (source_url or "").strip()
     if _URL_RE.match(url):
         return url
-    if src == "gmail" and gmail_account:
+    if src == "gmail":
         return gmail_url(gmail_account, sid)
     raise ToolError(f"source_url is required. {MISSING_URL_HELP.get(src, '')}".strip())
 

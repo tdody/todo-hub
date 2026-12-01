@@ -104,6 +104,13 @@ def test_gmail_link_is_built(db):
         "https://mail.google.com/mail/u/me@example.com/#all/18f2a"
 
 
+def test_gmail_link_without_an_account_opens_the_first_signed_in_one(db):
+    r = tools.add_candidate(db, None, source="gmail", source_id="18f2b", title="Reply to Sam", signal="ask",
+                            why="w", excerpt="e", source_url="", gmail_account="")
+    assert db.get_candidate(r["id"])["source_url"] == "https://mail.google.com/mail/u/0/#all/18f2b"
+    assert tools._source_link("gmail", "18f2c", None, "") == "https://mail.google.com/mail/u/0/#all/18f2c"
+
+
 def test_links_cleaned(db):
     r = add(db, links=[
         {"url": "https://docs.google.com/d/1", "title": "Q1 review deck"},
