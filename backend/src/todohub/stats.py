@@ -20,11 +20,19 @@ counting the issues assigned to you now.
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/New_York")
+LOCALTIME = "/etc/localtime"
+
+
+def local_tz() -> ZoneInfo:
+    """The Mac's time zone: $TZ when set, else the zone that the /etc/localtime link names
+    (…/zoneinfo/America/Chicago). System Settings keeps that link."""
+    return ZoneInfo(os.environ.get("TZ") or os.path.realpath(LOCALTIME).split("zoneinfo/", 1)[1])
 
 
 def week_start(d: date) -> date:

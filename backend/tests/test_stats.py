@@ -122,3 +122,16 @@ def test_digest_names_hubspot():
     d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
                      decisions=decisions, runs=[], today=date(2026, 11, 5))
     assert d["inbox"]["by_source"] == {"HubSpot": {"approved": 0, "dropped": 5}}
+
+
+def test_local_tz_reads_the_localtime_link(tmp_path, monkeypatch):
+    link = tmp_path / "localtime"
+    link.symlink_to("/nonexistent/zoneinfo/America/Chicago")
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setattr(stats, "LOCALTIME", str(link))
+    assert stats.local_tz().key == "America/Chicago"
+
+
+def test_local_tz_prefers_the_tz_variable(monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    assert stats.local_tz().key == "Europe/Paris"
