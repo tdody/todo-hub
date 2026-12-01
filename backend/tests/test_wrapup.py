@@ -60,7 +60,7 @@ def test_report_wrapup_saves_day_and_week(db):
 
 
 def test_wrapup_due(db):
-    ny = stats.TZ
+    ny = stats.local_tz()
     assert wrapup.wrapup_due(db, datetime(2026, 11, 6, 16, 0, tzinfo=ny))
     assert not wrapup.wrapup_due(db, datetime(2026, 11, 6, 14, 0, tzinfo=ny))      # the 2 PM sweep
     assert not wrapup.wrapup_due(db, datetime(2026, 11, 7, 16, 0, tzinfo=ny))      # Saturday
@@ -115,7 +115,7 @@ def test_section_lists_the_day_and_the_week():
 def test_plan_sees_yesterdays_start_with(db, monkeypatch):
     monkeypatch.setattr(plan, "Linear", lambda key: FakeLinear())
     db.set_meta("wrapups", {"2026-11-06": {"start_with": {"identifier": "ENG-1", "why": "The review is Monday."}}})
-    ctx = plan.gather(load_settings(), db, datetime(2026, 11, 9, 8, 0, tzinfo=stats.TZ))   # Monday
+    ctx = plan.gather(load_settings(), db, datetime(2026, 11, 9, 8, 0, tzinfo=stats.local_tz()))   # Monday
     assert ctx["start_with"]["identifier"] == "ENG-1"
     assert "suggested starting today with ENG-1: The review is Monday." in plan.section(ctx, agenda_from_this_run=False)
 
@@ -174,7 +174,7 @@ FAKE = textwrap.dedent("""\
 def _claude(tmp_path, monkeypatch, save=True):
     fake = tmp_path / "claude"
     src = str(__import__("pathlib").Path(sweep.__file__).parent.parent)
-    fake.write_text(FAKE.format(python=sys.executable, src=src, save=save, day=datetime.now(stats.TZ).date().isoformat()))
+    fake.write_text(FAKE.format(python=sys.executable, src=src, save=save, day=datetime.now(stats.local_tz()).date().isoformat()))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     for mod in (sweep, plan, wrapup):
         monkeypatch.setattr(mod, "Linear", lambda key: FakeLinear())
@@ -188,7 +188,7 @@ def test_run_wrapup(tmp_path, monkeypatch):
     run = sweep.run_wrapup(s)
     assert run["status"] == "ok" and run["trigger"] == "wrapup", run
     db = DB(s.db_path)
-    today = datetime.now(stats.TZ).date().isoformat()
+    today = datetime.now(stats.local_tz()).date().isoformat()
     assert db.get_meta("wrapups")[today]["items"][0]["identifier"] == "ENG-1"
     assert db.latest_run("wrapup")["id"] == run["id"] and db.latest_run() is None
     argv = json.loads((s.home / "argv.json").read_text())

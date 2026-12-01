@@ -1,6 +1,6 @@
 """One sweep: ask headless Claude Code to scan Slack, Gmail and Grain and fill the review queue.
 
-Run by launchd on weekdays at 8, 10, 12, 14 and 16 (America/New_York), and by the app's
+Run by launchd on weekdays at 8, 10, 12, 14 and 16 (the Mac's time zone), and by the app's
 "Run now" button. Only one sweep runs at a time.
 """
 
@@ -18,7 +18,6 @@ from datetime import date, datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
 from string import Template
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -26,11 +25,10 @@ from .config import Settings, get_linear_key, load_settings
 from .db import DB, now_iso
 from .linear import Linear, LinearError, client_label_of
 from .selfcmd import self_command
-from . import connectors, handled, mutes, note, outage, plan, sources, wrapup
+from . import connectors, handled, mutes, note, outage, plan, sources, stats, wrapup
 
 log = logging.getLogger("todohub.sweep")
 
-TZ = ZoneInfo("America/New_York")
 TODO_DB_TOOLS = [
     "mcp__todo-db__is_seen",
     "mcp__todo-db__mark_seen",
@@ -88,7 +86,7 @@ class AlreadyRunning(RuntimeError):
 
 
 def _fmt(dt: datetime) -> str:
-    return dt.astimezone(TZ).strftime("%a %Y-%m-%d %H:%M %Z")
+    return dt.astimezone(stats.local_tz()).strftime("%a %Y-%m-%d %H:%M %Z")
 
 
 def next_working_day(d: date) -> date:
@@ -172,11 +170,11 @@ def source_sections(settings: Settings, since: datetime, mentions: str | None = 
             "instead. If it's an FYI, do nothing.\n\n" + (mentions or "(no new mentions)")
         )
     if settings.calendar_tools and meeting_prep:
-        today = datetime.now(TZ).date()
+        today = datetime.now(stats.local_tz()).date()
         prep_day = next_working_day(today)
         parts.append(
             f"### Google Calendar: meeting prep for {prep_day.strftime('%A %Y-%m-%d')}\n"
-            f"List the events on Thibault's primary calendar on {prep_day.isoformat()} (America/New_York). "
+            f"List the events on Thibault's primary calendar on {prep_day.isoformat()} ({stats.local_tz().key}). "
             "For each one with attendees outside Thibault's own email domain (a client or partner call), "
             "propose a prep task: "
             '`signal` "meeting_prep", `source` "calendar", the event id as `source_id`, its htmlLink as '
@@ -253,8 +251,9 @@ def meeting_prep_due(db: DB, now: datetime | None = None) -> bool:
     last = db.last_ok_start("calendar")
     if not last:
         return True
-    today = (now or datetime.now(TZ)).astimezone(TZ).date()
-    return datetime.fromisoformat(last).astimezone(TZ).date() < today
+    tz = stats.local_tz()
+    today = (now or datetime.now(tz)).astimezone(tz).date()
+    return datetime.fromisoformat(last).astimezone(tz).date() < today
 
 
 def client_rule(settings: Settings) -> str:
@@ -512,7 +511,7 @@ def _invoke_claude(settings: Settings, run_id: int, prompt: str, log_path: Path,
 
 
 def _log_path(settings: Settings, kind: str) -> Path:
-    return settings.log_dir / f"{kind}-{datetime.now(TZ).strftime('%Y%m%d-%H%M%S-%f')}.log"
+    return settings.log_dir / f"{kind}-{datetime.now(stats.local_tz()).strftime('%Y%m%d-%H%M%S-%f')}.log"
 
 
 def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = None) -> dict:
@@ -611,7 +610,7 @@ def recheck_pending(settings: Settings, db: DB, open_issues: list[dict]) -> int:
 def agenda_step(today: date) -> str:
     """For a plan or note run without today's calendar saved: read it first."""
     return ("## First: today's calendar\n"
-            f"List the events on Thibault's primary calendar today ({today.isoformat()}, America/New_York) and call "
+            f"List the events on Thibault's primary calendar today ({today.isoformat()}, {stats.local_tz().key}) and call "
             "`report_agenda` once with every timed event he hasn't declined (start and end as HH:MM, title, "
             "htmlLink, and whether people outside his domain attend).")
 

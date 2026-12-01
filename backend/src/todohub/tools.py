@@ -9,9 +9,8 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
-from zoneinfo import ZoneInfo
 
-from . import categories, mutes
+from . import categories, mutes, stats
 from .db import DB, SOURCES, title_key
 from .linear import matching_client_labels
 
@@ -43,13 +42,12 @@ MISSING_URL_HELP = {
 }
 
 
-TZ = ZoneInfo("America/New_York")
 TASK_SIGNALS = ("ask", "commitment", "action_item", "deadline", "manual", "waiting_on", "meeting_prep",
                 "review_request", "mention")
 
 
 def today_local() -> date:
-    return datetime.now(TZ).date()
+    return datetime.now(stats.local_tz()).date()
 
 
 def add_working_days(start: date, days: int) -> date:
@@ -458,7 +456,7 @@ def report_plan(db: DB, run_id: int | None, *, day: str, headline: str, recap: s
 
     plans = dict(db.get_meta("plans", {}) or {})
     plans[when.isoformat()] = {
-        "day": when.isoformat(), "made_at": datetime.now(TZ).replace(microsecond=0).isoformat(), "run_id": run_id,
+        "day": when.isoformat(), "made_at": datetime.now(stats.local_tz()).replace(microsecond=0).isoformat(), "run_id": run_id,
         "headline": _clip(str(headline or ""), 200) or "",
         "recap": clean_refs(_clip(str(recap or ""), 700) or "", known),
         "summary": clean_refs(_clip(str(summary or ""), 700) or "", known),
@@ -549,7 +547,7 @@ def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: 
         health.append({"mission": _clip(str(x.get("mission") or ""), 120) or "", "status": status,
                        "why": _clip(str(x.get("why") or ""), 300) or ""})
 
-    made = datetime.now(TZ).replace(microsecond=0).isoformat()
+    made = datetime.now(stats.local_tz()).replace(microsecond=0).isoformat()
     wrapups = dict(db.get_meta("wrapups", {}) or {})
     wrapups[when.isoformat()] = {
         "day": when.isoformat(), "made_at": made, "run_id": run_id,
@@ -579,7 +577,7 @@ def report_note(db: DB, run_id: int | None, *, day: str, headline: str, summary:
     known = set(db.get_meta("open_issue_identifiers", []) or [])
     notes = dict(db.get_meta("notes", {}) or {})
     notes[when.isoformat()] = {
-        "day": when.isoformat(), "made_at": datetime.now(TZ).replace(microsecond=0).isoformat(), "run_id": run_id,
+        "day": when.isoformat(), "made_at": datetime.now(stats.local_tz()).replace(microsecond=0).isoformat(), "run_id": run_id,
         "headline": _clip(str(headline or ""), 200) or "",
         "summary": clean_refs(_clip(str(summary or ""), 700) or "", known),
     }

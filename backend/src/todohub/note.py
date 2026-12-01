@@ -27,7 +27,8 @@ NOTE_HOUR = 12              # the first sweep from noon, before the wrap-up hour
 
 def note_due(db: DB, now: datetime | None = None) -> bool:
     """A working day from noon until the wrap-up hour, with no note saved for today yet."""
-    local = (now or datetime.now(stats.TZ)).astimezone(stats.TZ)
+    tz = stats.local_tz()
+    local = (now or datetime.now(tz)).astimezone(tz)
     if local.weekday() >= 5 or not (NOTE_HOUR <= local.hour < wrapup.WRAPUP_HOUR):
         return False
     return local.date().isoformat() not in (db.get_meta("notes", {}) or {})
@@ -35,9 +36,10 @@ def note_due(db: DB, now: datetime | None = None) -> bool:
 
 def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | None:
     """What the note prompt needs, read from Linear and the app. None when Linear can't be reached."""
-    local = (now or datetime.now(stats.TZ)).astimezone(stats.TZ)
+    tz = stats.local_tz()
+    local = (now or datetime.now(tz)).astimezone(tz)
     today = local.date()
-    since = datetime(today.year, today.month, today.day, tzinfo=stats.TZ).astimezone(timezone.utc)
+    since = datetime(today.year, today.month, today.day, tzinfo=tz).astimezone(timezone.utc)
     try:
         client = Linear(get_linear_key())
         try:

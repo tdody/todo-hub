@@ -189,3 +189,10 @@ def test_hubspot_source(db):
     r = tools.propose_close(db, None, source="hubspot", source_id="ticket:479#closed", source_url=url,
                             target_issue="ENG-123", why="Ticket closed in HubSpot on 2026-08-31.", excerpt="Closed")
     assert db.get_candidate(r["id"])["kind"] == "close"
+
+
+def test_today_is_in_the_macs_time_zone(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    monkeypatch.setenv("TZ", "Pacific/Kiritimati")     # UTC+14: a day ahead of New York most of the day
+    assert tools.today_local() == datetime.now(ZoneInfo("Pacific/Kiritimati")).date()

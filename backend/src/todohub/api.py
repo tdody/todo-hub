@@ -165,7 +165,7 @@ SOURCE_INFO = [
 
 
 class BlockIn(BaseModel):
-    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")    # HH:MM today, America/New_York
+    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")    # HH:MM today, the Mac's time zone
     minutes: int = Field(ge=15, le=240)
 
 
@@ -319,7 +319,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def add_session_comment(issue: dict, email: str | None, session_id: str) -> list[str]:
         """Record a new Claude session on the issue. A comment that Linear refuses is a warning, not an error:
         Claude already runs."""
-        comment = session_comment(email, session_id, datetime.now(stats.TZ))
+        comment = session_comment(email, session_id, datetime.now(stats.local_tz()))
         client = linear_factory()
         try:
             client.create_comment(issue["id"], comment)
@@ -411,7 +411,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     auth = [Depends(check_token)]
 
     def today_str() -> str:
-        return datetime.now(stats.TZ).date().isoformat()
+        return datetime.now(stats.local_tz()).date().isoformat()
 
     @app.get("/api/health")
     def health() -> dict:
@@ -1558,7 +1558,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         legacy = db.get_meta("agenda", None)          # before agendas were kept per day
         if day not in agendas and legacy and legacy.get("day") == day:
             agendas = {**agendas, day: legacy["events"]}
-        start = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=stats.TZ)
+        start = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=stats.local_tz())
         since = start.astimezone(timezone.utc).replace(microsecond=0).isoformat()
         try:
             done = shape_issues([i for i in linear_call(lambda l: l.my_completed_issues(since))
@@ -1629,7 +1629,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "Add the issue to Today first")
         issue = linear_call(lambda l: l.get_issue(issue_id))
         hh, mm = map(int, body.start.split(":"))
-        start = datetime.now(stats.TZ).replace(hour=hh, minute=mm, second=0, microsecond=0)
+        start = datetime.now(stats.local_tz()).replace(hour=hh, minute=mm, second=0, microsecond=0)
         try:
             link = block(title=f"{issue['identifier']} {issue['title']}", url=issue["url"], start=start,
                          minutes=body.minutes)

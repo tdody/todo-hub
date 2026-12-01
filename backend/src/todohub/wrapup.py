@@ -52,7 +52,8 @@ def previous_working_day(d: date) -> date:
 
 def wrapup_due(db: DB, now: datetime | None = None) -> bool:
     """A working afternoon from 3 PM with no wrap-up saved for today yet."""
-    local = (now or datetime.now(stats.TZ)).astimezone(stats.TZ)
+    tz = stats.local_tz()
+    local = (now or datetime.now(tz)).astimezone(tz)
     if local.weekday() >= 5 or local.hour < WRAPUP_HOUR:
         return False
     return local.date().isoformat() not in (db.get_meta("wrapups", {}) or {})
@@ -68,7 +69,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     """What the wrap-up prompt needs, read from Linear and the app. None when Linear can't be reached."""
     today = plan.today_local(now)
     week = stats.week_start(today)
-    since = datetime(week.year, week.month, week.day, tzinfo=stats.TZ).astimezone(timezone.utc)
+    since = datetime(week.year, week.month, week.day, tzinfo=stats.local_tz()).astimezone(timezone.utc)
     try:
         client = Linear(get_linear_key())
         try:

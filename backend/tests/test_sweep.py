@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import os
 import json
 import stat
@@ -7,7 +7,7 @@ import textwrap
 
 import pytest
 
-from todohub import sweep, tools
+from todohub import stats, sweep, tools
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
 from todohub.db import DB
 from conftest import FakeLinear
@@ -273,7 +273,7 @@ def test_failed_source_gets_its_window_back(settings):
 def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     from todohub.db import DB
     db = DB(tmp_path / "t.db")
-    now = datetime.now(sweep.TZ)                                 # start_run stamps the real time
+    now = datetime.now(stats.local_tz())                                 # start_run stamps the real time
     assert sweep.meeting_prep_due(db, now)                       # never done
     run = db.start_run("schedule", "2026-11-04T13:00:00+00:00")
     db.report_source_status(run, "calendar", True, "ok", 3)
@@ -283,7 +283,7 @@ def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     with_prep = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [])
     without = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [], meeting_prep=False)
     assert "meeting prep" in with_prep and "### Google Calendar" not in without
-    nxt = sweep.next_working_day(datetime.now(sweep.TZ).date()).isoformat()
+    nxt = sweep.next_working_day(datetime.now(stats.local_tz()).date()).isoformat()
     assert f"`report_agenda` a second time with day {nxt}" in with_prep               # tomorrow, for the wrap-up
 
 
@@ -374,7 +374,7 @@ def _flag_values(cmd, flag):
 def test_hubspot_section_when_configured(settings):
     settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
     since = datetime(2026, 11, 4, 20, 0, tzinfo=timezone.utc)          # the other sources' window
-    hubspot = {"hubspot": datetime(2026, 11, 4, 10, 0, tzinfo=sweep.TZ)}  # 15:00 UTC
+    hubspot = {"hubspot": datetime(2026, 11, 4, 10, 0, tzinfo=stats.local_tz())}  # 15:00 UTC
     text = sweep.build_prompt(settings, since, [], [], [], sinces=hubspot)
     section = text.split("### HubSpot")[1].split("###")[0]
     assert "2026-11-04T13:00:00Z" in section                  # the window start, minus the 2-hour overlap
@@ -510,3 +510,12 @@ def test_client_rule_looks_up_hubspot_only_when_it_can(settings):
     for text in (sweep.build_prompt(settings, now, ["Globex"], [], []),
                  sweep.build_capture_prompt(settings, "a note", ["Globex"], [])):
         assert "lifecyclestage" not in text and "full name from the message, never its initials" in text
+
+
+def test_the_sweep_uses_the_macs_time_zone(monkeypatch):
+    from todohub import calendar_block
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    assert sweep._fmt(datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)) == "Mon 2026-11-30 09:00 JST"
+    assert "(2026-11-30, Asia/Tokyo)" in sweep.agenda_step(date(2026, 11, 30))
+    start = datetime(2026, 11, 30, 9, 0, tzinfo=stats.local_tz())
+    assert "- Time zone: Asia/Tokyo\n" in calendar_block.block_prompt("Focus", "", start, 30)

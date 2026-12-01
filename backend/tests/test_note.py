@@ -21,7 +21,7 @@ def db():
 
 
 def test_note_due(db):
-    ny = stats.TZ
+    ny = stats.local_tz()
     assert note.note_due(db, datetime(2026, 11, 10, 12, 0, tzinfo=ny))
     assert note.note_due(db, datetime(2026, 11, 10, 14, 59, tzinfo=ny))
     assert not note.note_due(db, datetime(2026, 11, 10, 11, 59, tzinfo=ny))     # still morning
@@ -66,7 +66,7 @@ def test_gather_and_section(db, monkeypatch):
                                            {"start": "14:00", "end": None, "title": "Initech & Co sync"}]})
     db.set_meta("plans", {"2026-11-10": {"picks": [{"identifier": "ENG-1", "why": "Globex review at 2."}]}})
 
-    ctx = note.gather(load_settings(), db, datetime(2026, 11, 10, 12, 5, tzinfo=stats.TZ))
+    ctx = note.gather(load_settings(), db, datetime(2026, 11, 10, 12, 5, tzinfo=stats.local_tz()))
     assert fake.completed_since == "2026-11-10T05:00:00+00:00"
     assert [i["identifier"] for i in ctx["on_today"]] == ["ENG-2", "ENG-1"]        # ENG-5 is closed
     assert [i["identifier"] for i in ctx["done_today"]] == ["ENG-5"]
@@ -81,7 +81,7 @@ def test_gather_and_section(db, monkeypatch):
 
     db.set_meta("agendas", {})
     db.set_meta("plans", {})
-    ctx = note.gather(load_settings(), db, datetime(2026, 11, 10, 12, 5, tzinfo=stats.TZ))
+    ctx = note.gather(load_settings(), db, datetime(2026, 11, 10, 12, 5, tzinfo=stats.local_tz()))
     assert ctx["agenda_left"] is None and ctx["picks"] == []
     assert "No plan was made this morning." in note.section(ctx, agenda_from_this_run=False)
     assert "His calendar for today isn't available." in note.section(ctx, agenda_from_this_run=False)
@@ -112,7 +112,7 @@ FAKE = textwrap.dedent("""\
 def _claude(tmp_path, monkeypatch, save=True):
     fake = tmp_path / "claude"
     src = str(__import__("pathlib").Path(sweep.__file__).parent.parent)
-    fake.write_text(FAKE.format(python=sys.executable, src=src, save=save, day=datetime.now(stats.TZ).date().isoformat()))
+    fake.write_text(FAKE.format(python=sys.executable, src=src, save=save, day=datetime.now(stats.local_tz()).date().isoformat()))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     for mod in (sweep, plan, wrapup, note):
         monkeypatch.setattr(mod, "Linear", lambda key: FakeLinear())
@@ -126,7 +126,7 @@ def test_run_note(tmp_path, monkeypatch):
     run = sweep.run_note(s)
     assert run["status"] == "ok" and run["trigger"] == "note", run
     db = DB(s.db_path)
-    today = datetime.now(stats.TZ).date().isoformat()
+    today = datetime.now(stats.local_tz()).date().isoformat()
     assert db.get_meta("notes")[today]["summary"] == "[The Globex grades](ENG-1) are next."
     assert db.latest_run("note")["id"] == run["id"] and db.latest_run() is None
     argv = json.loads((s.home / "argv.json").read_text())
