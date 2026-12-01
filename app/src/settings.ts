@@ -132,11 +132,11 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
   const sun = sunTimes(new Date(), loc.lat, loc.lon);
   const fmt = (m: number) => new Date(new Date().setHours(0, Math.round(m), 0, 0))
     .toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const place = h("input", { type: "text", class: "set-input", value: d.place, placeholder: "Shelburne, VT", "aria-label": "Place name" });
+  const place = h("input", { type: "text", class: "set-input", value: d.place, placeholder: "Springfield, IL", "aria-label": "Place name" });
   const lat = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-90", max: "90",
-    value: d.latitude ?? "", placeholder: "44.39", "aria-label": "Latitude" });
+    value: d.latitude ?? "", placeholder: "39.78", "aria-label": "Latitude" });
   const lon = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-180", max: "180",
-    value: d.longitude ?? "", placeholder: "-73.23", "aria-label": "Longitude" });
+    value: d.longitude ?? "", placeholder: "-89.65", "aria-label": "Longitude" });
   const num = (el: HTMLInputElement) => (el.value.trim() === "" ? null : Number(el.value));
   const apply = (s: AppSettings) => {
     const { latitude: la, longitude: lo, place: p } = s.daylight;

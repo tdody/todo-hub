@@ -104,9 +104,9 @@ def test_settings_api_schedule_not_installed_and_failure():
 
 def test_settings_api_daylight():
     client, _, _ = client_for()
-    r = client.put("/api/settings/daylight", json={"place": "Shelburne, VT", "latitude": 44.39, "longitude": -73.23})
-    assert r.json()["daylight"]["place"] == "Shelburne, VT"
-    assert client.get("/api/daylight").json()["location"] == {"lat": 44.39, "lon": -73.23, "place": "Shelburne, VT"}
+    r = client.put("/api/settings/daylight", json={"place": "Springfield, IL", "latitude": 39.78, "longitude": -89.65})
+    assert r.json()["daylight"]["place"] == "Springfield, IL"
+    assert client.get("/api/daylight").json()["location"] == {"lat": 39.78, "lon": -89.65, "place": "Springfield, IL"}
     assert client.put("/api/settings/daylight", json={"place": "x", "latitude": 44}).status_code == 400
     client.put("/api/settings/daylight", json={"place": ""})
     assert client.get("/api/daylight").json()["location"] is None

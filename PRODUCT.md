@@ -8,7 +8,7 @@ web
 
 ## Users
 
-- **Primary: Thibault.** Splits the week between client work (client-labeled issues in Linear) and dev work, against a 50% client target. Leads missions and reports on them each week to a non-technical reader (the COO) through a mission check-in. Works across Slack, Gmail, Grain, Google Calendar, HubSpot, Linear and GitHub all day, between meetings.
+- **Primary: Thibault.** Splits the week between client work (client-labeled issues in Linear) and dev work, against a 50% client target. Leads missions and reports on them each week to a non-technical reader through a mission check-in. Works across Slack, Gmail, Grain, Google Calendar, HubSpot, Linear and GitHub all day, between meetings.
 - **Later: teammates.** TodoHub is personal today, but teammates may install it. Their ticket app, connectors, team key, labels and missions may differ from Thibault's.
 
 ## Product Purpose

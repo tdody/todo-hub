@@ -181,7 +181,7 @@ In `class Settings`, after `daylight_longitude: float | None = None`, add:
     periscope_prompt: str = DEFAULT_PERISCOPE_PROMPT
 ```
 
-In `DEFAULT_CONFIG`, after the line `# daylight_longitude = -73.23`, add:
+In `DEFAULT_CONFIG`, after the line `# daylight_longitude = -89.65`, add:
 
 ```
 # Periscope, for Start in periscope on an issue.

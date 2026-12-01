@@ -103,9 +103,9 @@ gh_path = "gh"
 port = 8765
 # Daylight theme: where sunset is worked out. Leave the coordinates out to use the city your
 # Mac's time zone is named after (America/New_York -> New York).
-# daylight_place = "Shelburne, VT"
-# daylight_latitude = 44.39
-# daylight_longitude = -73.23
+# daylight_place = "Springfield, IL"
+# daylight_latitude = 39.78
+# daylight_longitude = -89.65
 # Periscope, for Start in periscope on an issue. Setting periscope_url turns Start in periscope on.
 # periscope_url = "http://127.0.0.1:17374"
 # periscope_app_id = "com.tom.periscope.app"  # lets Show bring the app to the front

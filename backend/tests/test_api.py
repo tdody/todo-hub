@@ -1025,15 +1025,15 @@ def test_daylight_location(env, monkeypatch, tmp_path):
     assert client.get("/api/daylight").json() == {"location": None}       # use the Mac's time zone
     settings = load_settings()
     settings.config_path.write_text(
-        '[app]\ndaylight_place = "Shelburne, VT"\ndaylight_latitude = 44.39\ndaylight_longitude = -73.23\n')
+        '[app]\ndaylight_place = "Springfield, IL"\ndaylight_latitude = 39.78\ndaylight_longitude = -89.65\n')
     s2 = load_settings()
-    assert (s2.daylight_place, s2.daylight_latitude, s2.daylight_longitude) == ("Shelburne, VT", 44.39, -73.23)
+    assert (s2.daylight_place, s2.daylight_latitude, s2.daylight_longitude) == ("Springfield, IL", 39.78, -89.65)
     from todohub.api import create_app
     from fastapi.testclient import TestClient
     from todohub.db import DB
     c2 = TestClient(create_app(s2, DB(s2.db_path), linear_factory=FakeLinear))
-    assert c2.get("/api/daylight").json() == {"location": {"lat": 44.39, "lon": -73.23, "place": "Shelburne, VT"}}
-    settings.config_path.write_text('[app]\ndaylight_latitude = 144\ndaylight_longitude = -73.23\n')
+    assert c2.get("/api/daylight").json() == {"location": {"lat": 39.78, "lon": -89.65, "place": "Springfield, IL"}}
+    settings.config_path.write_text('[app]\ndaylight_latitude = 144\ndaylight_longitude = -89.65\n')
     assert load_settings().daylight_latitude is None                         # out of range is ignored
 
 
