@@ -1,6 +1,6 @@
 [package]
 name = "todohub"
-version = "0.9.3"
+version = "0.10.0"
 description = "Review queue and task lists for Thibault's Linear"
 edition = "2021"
 

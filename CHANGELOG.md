@@ -2,6 +2,12 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.10.0
+
+- **Wrap my day:** the evening wrap-up on **Today** has a **Wrap my day** button, or press **w**. One click puts each open issue that has no step yet on the next working day's Today list. Due dates in Linear do not change. Then the sun sets, and a line under the score shows the issues that you closed and opened today and the pull requests that you reviewed and merged. **⌘Z** puts the issues back. A number that TodoHub cannot read shows "–", and a line under it says why. When macOS's Reduce motion is on, the night comes at once.
+- **Move to on the wrap-up:** after **⌘Z**, the row shows at once that it is back on today's list. Before, it could still show "Moved to" for up to 5 minutes.
+- The **↵** hint on the morning cover's **Start my day** button is now dark, so you can read it.
+
 ## v0.9.3
 
 - **Safety with `restricted = false`:** each Claude run first makes a start-up check, which takes a few seconds and asks the model nothing. The run then also denies every MCP tool that it sees and does not allow. So the tools of a connector that TodoHub does not know are denied too. With `restricted` on, which is the default, nothing changes.
