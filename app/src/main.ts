@@ -19,7 +19,7 @@ import { renderMarkdown } from "./markdown";
 import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
 
 applyTheme();
-import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Subtask, TodayItem } from "./api";
+import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Subtask, Today, TodayItem, TodayStats } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "pulls" | "insights" | "settings";
 
@@ -83,6 +83,8 @@ const state = {
   updateOpen: false,
   balanceOpen: false,                 // Today: the "behind this week" popover under a section's balance line
   planRiseAt: 0,                      // when the sunrise started (ms), so a re-render mid-way doesn't restart it
+  wrapAt: 0,                          // when Wrap my day started the sunset (ms), the same way
+  wrapStats: null as TodayStats | null, // Wrap my day: today's issues opened, pull requests reviewed and merged
   todaySel: null as string | null,    // Today: the issue in the reading pane
   todayOffOpen: false,                // Today: the "not on Today" fold (Claude's picks and late issues left out)
   todayDoneOpen: false,               // Today: the "done today" fold
@@ -1773,7 +1775,7 @@ function ensureBrief() {
   if (Date.now() - state.briefAt < 5 * 60_000) return;
   state.briefAt = Date.now();
   api.brief()
-    .then((b) => { state.brief = b; renderHeader(); if (state.tab === "today" && !editing()) render(); })
+    .then((b) => { state.brief = b; wrapRead = null; renderHeader(); if (state.tab === "today" && !editing()) render(); })
     .catch(() => { state.briefAt = 0; });
   api.balance(1)
     .then((bal) => { state.balance = bal; if (state.tab === "today" && !editing()) render(); })
@@ -2189,6 +2191,8 @@ const COVER_FROM = 6, COVER_UNTIL = 12;   // hours: the morning cover waits for 
 const WRAPUP_FROM = 17;                   // without Claude's wrap-up, the dusk view still comes at 5 PM
 const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last pressed
 const RISE_MS = 2400;                     // the sunrise, from night to the band
+const WRAPPED = "todohub.wrapped";        // when Wrap my day was last pressed, local time: "2026-12-01T21:43"
+const WRAP_MS = 1800;                     // the sunset, from dusk to night
 
 type Moment = "cover" | "day" | "wrapup";
 
@@ -2259,7 +2263,7 @@ function todayCtx(b: Brief): TodayCtx {
   const order = [...sections.flatMap((s) => s.rows), ...(state.todayOffOpen ? off : [])];
   let sel = order.find((i) => i.id === state.todaySel) ?? null;
   if (!sel) {
-    sel = (moment === "wrapup" ? order.find((i) => !outcome(i, b, wrapAdvice(b, i))) : order[0]) ?? null;
+    sel = (moment === "wrapup" ? order.find((i) => !isDecided(i, b)) : order[0]) ?? null;
     state.todaySel = sel?.id ?? null;
   }
   return { b, moment, list, off, sections, order, sel };
@@ -2267,6 +2271,8 @@ function todayCtx(b: Brief): TodayCtx {
 
 /** What's been decided for an item, read back from Linear and tomorrow's list: done, moved to
  *  tomorrow, re-dated or cleared as Claude suggested, or its message copied. */
+const isDecided = (i: Issue, b: Brief) => !!outcome(i, b, wrapAdvice(b, i));
+
 function outcome(i: Issue, b: Brief, step?: { action: string; move_to?: string }): string | null {
   if (!isOpen(i)) return "Done";
   if (b.next_today.includes(i.id)) return `Moved to ${dayShort(b.next_day)}`;
@@ -2549,11 +2555,26 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const dueTomorrow = state.issues.filter((i) => isOpen(i) && !isWaiting(i, b) && i.due_date === tomorrow).length;
   const startWith = w?.start_with ? state.issues.find((i) => i.identifier === w.start_with!.identifier && isOpen(i)) : undefined;
   const bits = [firstMeeting ? `${hm12(firstMeeting.start)} ${firstMeeting.title}` : "", dueTomorrow ? `${dueTomorrow} due` : ""].filter(Boolean);
-  return h("section", { class: "td-sky dusk", "aria-label": "Wrap-up" },
-    h("span", { class: "s-stars" }), ...skyLayers().slice(-1),
+  const wrapped = wrapTime(b);
+  const moving = wrapRows(ctx).length;
+  const moved = ctx.list.filter((i) => isOpen(i) && b.next_today.includes(i.id)).length;
+  const elapsed = Date.now() - state.wrapAt;
+  const setting = !!wrapped && elapsed < WRAP_MS;
+  if (wrapped) readWrapStats();
+  const [night, , , stars, sun, hill] = skyLayers();
+  return h("section", { class: `td-sky dusk${wrapped ? " wrapped" : ""}${setting ? " setting" : ""}`, "aria-label": "Wrap-up",
+    style: setting ? `--elapsed: ${elapsed}ms` : undefined },
+    night, stars, wrapped ? h("span", { class: "s-stars wide" }) : "", sun, hill,
     h("div", { class: "dk" },
       h("div", { class: "l1" }, h("time", { class: "n" }, new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
-        h("h2", {}, headline)),
+        h("h2", {}, headline),
+        wrapped ? h("span", { class: "wrap-go done" }, checkIcon(), `Wrapped at ${wrapped}`)
+          : h("span", { class: "wrap-go" },
+              h("span", { class: "tally n" }, moving ? `${moving} open move to ${dayShort(tomorrow)}` : "Nothing left to move"),
+              h("button", { class: "start", onclick: () => void wrapDay(b),
+                title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
+                  : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
+      ...(wrapped ? dayCounts(b, state.wrapStats) : []),
       w?.summary ? h("p", { class: "sum" }, ...claudeText(w.summary, go))
         : h("p", { class: "sum" }, b.wrapup_run?.status === "running" ? "" : "Claude's wrap-up comes in with the 4 PM sweep."),
       h("div", { class: "td-by-row" },
@@ -2565,7 +2586,73 @@ function duskView(ctx: TodayCtx): HTMLElement {
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
           h("span", { class: "k" }, startWith.identifier), startWith.title)) : "",
         bits.length ? h("span", { class: "n" }, `${startWith ? "· " : ""}${bits.join(" · ")}`)
-          : !startWith ? h("span", {}, b.next_agenda === null ? "Calendar comes in with the first sweep of the day." : "No meetings and nothing due.") : "")));
+          : !startWith ? h("span", {}, b.next_agenda === null ? "Calendar comes in with the first sweep of the day." : "No meetings and nothing due.") : "",
+        wrapped && moved ? h("span", { class: "n moved" }, `· ${moved} moved from today`) : "")));
+}
+
+/** The rows Wrap my day moves: open, with no step taken yet (moved, re-dated or cleared as Claude said, message copied). */
+const wrapRows = (ctx: TodayCtx) => ctx.list.filter((i) => !isDecided(i, ctx.b));
+
+/** "9:43 PM" when Wrap my day ran today, else null. */
+function wrapTime(b: Brief): string | null {
+  const at = loadPref(WRAPPED);
+  return at?.startsWith(`${b.day}T`) ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+}
+
+/** Wrap my day: the rows with no step taken go on the next working day's Today list (due dates do not change),
+ *  and the sun sets on the day's numbers. ⌘Z puts it all back. */
+async function wrapDay(b: Brief) {
+  const ids = wrapRows(todayCtx(b)).map((i) => i.id);
+  const unwrap = () => { savePref(WRAPPED, ""); state.wrapAt = 0; };
+  savePref(WRAPPED, `${b.day}T${nowHM()}`);
+  state.wrapAt = Date.now();               // the CSS skips the sunset when macOS's Reduce motion is on
+  state.wrapStats = null;
+  wrapRead = null;
+  render();                             // the sun starts setting now; the rows follow the save
+  try {
+    if (ids.length) setNextToday(await api.carryOver(ids));
+    offerUndo(ids.length ? `${plural(ids.length, "issue")} moved to ${weekday(b.next_day)}'s Today list` : "Day wrapped. Nothing left to move.",
+      "Wrap my day", async () => {
+        if (ids.length) setNextToday(await api.uncarry(ids));
+        unwrap();
+      });
+  } catch (e) {
+    unwrap();
+    fail(e);
+  }
+  render();
+}
+
+let wrapRead: Promise<void> | null = null;   // ensureBrief clears it, so the numbers keep the brief's freshness
+let wrapCountsAt = 0;                         // when the numbers came into an empty line (ms), so they rise once
+
+/** Read today's numbers for the wrapped dusk; it renders again when they come. */
+function readWrapStats() {
+  wrapRead ??= api.todayStats()
+    .catch((e): TodayStats => {
+      const why = e instanceof ApiError ? e.message : String(e);
+      return { opened: null, linear_error: why, reviewed: null, merged: null, github_error: why };
+    })
+    .then((s) => {
+      if (!state.wrapStats) wrapCountsAt = Date.now();
+      state.wrapStats = s;
+      if (state.tab === "today" && !editing()) render();
+    });
+}
+
+/** The day's numbers under the score, and why any of them is a dash. Until they come, the line keeps its place. */
+function dayCounts(b: Brief, s: TodayStats | null): Node[] {
+  const fig = (count: number | null, word: string) => !s ? h("span", { class: "f wait" }, h("b", {}, "0"), h("small", {}, word))
+    : h("span", { class: count === null ? "f na" : "f" }, h("b", {}, count === null ? "–" : String(count)), h("small", {}, word));
+  const since = Date.now() - wrapCountsAt;
+  const linear = s?.linear_error ?? b.error;
+  return [
+    h("p", { class: `counts${since < 420 ? " rise" : ""}`, style: since < 420 ? `--arrived: ${since}ms` : undefined },
+      h("span", {}, h("em", {}, "Issues"), fig(b.error ? null : b.completed_today.length, "closed"), fig(s?.opened ?? null, "opened")),
+      h("span", {}, h("em", {}, "Pull requests"), fig(s?.reviewed ?? null, "reviewed"), fig(s?.merged ?? null, "merged"))),
+    ...(s && linear ? [h("p", { class: "counts-err" }, `Couldn't read issues from Linear: ${linear}`)] : []),
+    ...(s?.github_error ? [h("p", { class: "counts-err" }, `Couldn't read pull requests from GitHub: ${s.github_error}`)] : []),
+  ];
 }
 
 // ---- the list ------------------------------------------------------------------------------------
@@ -2595,7 +2682,7 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
 }
 
 function todayRow(i: Issue, ctx: TodayCtx): HTMLElement {
-  const decided = ctx.moment === "wrapup" && !!outcome(i, ctx.b, wrapAdvice(ctx.b, i));
+  const decided = ctx.moment === "wrapup" && isDecided(i, ctx.b);
   const on = ctx.sel?.id === i.id;
   // Client's row (.tl-item); a decided row drops its priority edge.
   const edge = !decided && (i.priority === 1 || i.priority === 2) ? ` prio-${i.priority}` : "";
@@ -2732,7 +2819,7 @@ function draftBox(text: string, by: string): HTMLElement {
 
 function upNext(i: Issue, ctx: TodayCtx): HTMLElement | "" {
   const at = ctx.order.indexOf(i);
-  const n = ctx.order.slice(at + 1).find((x) => !ctx.off.includes(x) && (ctx.moment !== "wrapup" || !outcome(x, ctx.b, wrapAdvice(ctx.b, x))));
+  const n = ctx.order.slice(at + 1).find((x) => !ctx.off.includes(x) && (ctx.moment !== "wrapup" || !isDecided(x, ctx.b)));
   if (!n) return "";
   return h("button", { class: "td-upn", onclick: () => selectToday(n.id) },
     "Up next · ", h("span", { class: "ident" }, n.identifier), " · ", h("span", { class: "tt" }, n.title),
@@ -2853,7 +2940,7 @@ function stepTodaySel(delta: number) {
 function selectAfter(i: Issue, ctx: TodayCtx) {
   const at = ctx.order.indexOf(i);
   const rest = [...ctx.order.slice(at + 1), ...ctx.order.slice(0, Math.max(at, 0)).reverse()]
-    .filter((x) => !ctx.off.includes(x) && (ctx.moment !== "wrapup" || !outcome(x, ctx.b, wrapAdvice(ctx.b, x))));
+    .filter((x) => !ctx.off.includes(x) && (ctx.moment !== "wrapup" || !isDecided(x, ctx.b)));
   state.todaySel = rest[0]?.id ?? null;
 }
 
@@ -2868,6 +2955,12 @@ async function markDone(i: Issue, ctx: TodayCtx) {
   }
 }
 
+/** Keep the server's list for the next working day on the brief that is current now: a reload may have
+ *  replaced the one that the click saw. */
+function setNextToday(t: Today) {
+  if (state.brief) state.brief.next_today = t.items.map((x) => x.issue_id);
+}
+
 /** On tomorrow's Today list; through the day it also comes off today's. ⌘Z puts it back. */
 async function moveToTomorrow(i: Issue, keepOnToday: boolean) {
   const b = state.brief;
@@ -2876,10 +2969,10 @@ async function moveToTomorrow(i: Issue, keepOnToday: boolean) {
   const had = b.next_today.includes(i.id);
   selectAfter(i, todayCtx(b));
   try {
-    b.next_today = (await api.carryOver([i.id])).items.map((t) => t.issue_id);
+    setNextToday(await api.carryOver([i.id]));
     if (!keepOnToday) state.today = (await api.setToday(before.filter((x) => x !== i.id))).items;
     offerUndo(`${i.identifier} moved to ${weekday(b.next_day)}'s Today list`, `${i.identifier} is back`, async () => {
-      if (!had) b.next_today = (await api.uncarry([i.id])).items.map((t) => t.issue_id);
+      if (!had) setNextToday(await api.uncarry([i.id]));
       if (!keepOnToday) state.today = (await api.setToday(before)).items;
       state.todaySel = i.id;
     });
@@ -2938,6 +3031,7 @@ function todayKey(e: KeyboardEvent): boolean {
     return false;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.key === "w" && todayMoment(b) === "wrapup" && !wrapTime(b)) { e.preventDefault(); void wrapDay(b); return true; }
   if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); stepTodaySel(1); return true; }
   if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); stepTodaySel(-1); return true; }
   if (!["m", "b", "n", "d", "a", "o"].includes(e.key)) return false;
@@ -3670,6 +3764,7 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["⌘↵ · m · b", "Today: mark done · move to tomorrow's list · block time"],
   ["n · d · a · o", "Today: copy the nudge or message · Claude's due date · add to Today · open in Linear"],
   ["x · ↵", "Today, in the morning: check a suggestion · start the day"],
+  ["w", "Today, in the evening: wrap my day (the open issues with no step go on the next working day's list)"],
   ["v", "Client / Dev: group by client or project ↔ by status"],
   ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all"],
   ["g", "Pull requests (Mine): group by client or project"],

@@ -69,7 +69,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     """What the wrap-up prompt needs, read from Linear and the app. None when Linear can't be reached."""
     today = plan.today_local(now)
     week = stats.week_start(today)
-    since = datetime(week.year, week.month, week.day, tzinfo=stats.local_tz()).astimezone(timezone.utc)
+    since = stats.midnight(week).astimezone(timezone.utc)
     try:
         client = Linear(get_linear_key())
         try:

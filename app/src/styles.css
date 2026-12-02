@@ -1037,9 +1037,9 @@ main.fit { padding-bottom: 16px; }
 .start { display: inline-flex; align-items: center; gap: 10px; padding: 10px 22px; border: 0; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 15px; font-weight: 700; color: #2a2145; background: linear-gradient(180deg, #ffd79a, #f4a65c); }
 .start:hover { filter: brightness(1.05); }
-.start kbd { background: rgba(42,33,69,.12); border-color: transparent; color: #2a2145; }
 .tally { font-size: 13px; color: rgba(255,255,255,.86); }
 .td-sky.cover kbd, .td-sky.dusk kbd { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); color: #fff; }
+.td-sky .start kbd { background: rgba(42,33,69,.12); border-color: transparent; color: #2a2145; }
 .td-sky.cover :focus-visible, .td-sky.dusk :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* The sunrise: 2.35 s, picked up where it was if the page re-renders mid-way (--elapsed). */
@@ -1073,7 +1073,7 @@ main.fit { padding-bottom: 16px; }
 .td-sky.dusk .s-stars { opacity: .9; top: 14px; left: 58%; }
 .td-sky.dusk .s-hill { height: 18px; filter: brightness(.32) saturate(.7); }
 .dk { position: relative; z-index: 1; }
-.dk .l1 { display: flex; align-items: baseline; gap: 12px; }
+.dk .l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
 .dk time { font-size: 12px; color: rgba(255,255,255,.8); }
 .dk h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
 .dk .sum { margin: 6px 0 0; font-size: 14px; line-height: 1.6; max-width: 84ch; color: rgba(255,255,255,.92); }
@@ -1084,6 +1084,43 @@ main.fit { padding-bottom: 16px; }
 .dk .tmr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 10px; padding-top: 10px;
   border-top: 1px solid rgba(255,255,255,.2); font-size: 13px; }
 .dk .tmr b { font-weight: 600; color: #f4c08a; }
+
+/* Wrap my day: the evening twin of Start my day, then nightfall in place. The sun sets behind the hills,
+   night comes in and the day's numbers join the score: 1.8 s, picked up where it was after a re-render. */
+.wrap-go { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 12px; }
+.wrap-go .start { gap: 8px; padding: 6px 16px; font-size: 14px; white-space: nowrap; }
+.wrap-go.done { gap: 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.86); }
+.td-sky.dusk .s-sun { left: 90%; bottom: 6px; width: 26px; height: 26px; box-shadow: 0 0 22px 8px rgba(255, 190, 120, .42); }
+.td-sky.dusk .s-night { opacity: 0; background: linear-gradient(180deg, #14122b 0%, #1d1a3d 45%, #2c2752 80%, #4a3a68 100%); }
+.td-sky.dusk .s-stars.wide { top: 22px; left: 8%; background: rgba(255,255,255,.8);
+  box-shadow: 90px 30px 0 rgba(255,255,255,.55), 210px 8px 0 rgba(255,255,255,.4), 330px 52px 0 rgba(255,255,255,.5),
+    470px 18px 0 rgba(255,255,255,.35), 590px 64px 0 rgba(255,255,255,.45), 700px 4px 0 rgba(255,255,255,.5),
+    40px 96px 0 rgba(255,255,255,.3), 260px 110px 0 rgba(255,255,255,.35), 540px 120px 0 rgba(255,255,255,.3); }
+.td-sky.wrapped .s-night { opacity: 1; }
+.td-sky.wrapped .s-sun { opacity: 0; }
+.td-sky.wrapped .s-hill { filter: brightness(.2) saturate(.6); }
+.counts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; margin: 4px 0 2px; font-size: 14px; color: rgba(255,255,255,.92); }
+.counts > span { display: inline-flex; align-items: baseline; gap: 14px; }
+.counts em { font-style: normal; font-weight: 600; color: #f4c08a; }
+.counts .f { display: inline-flex; align-items: baseline; gap: 5px; font-variant-numeric: tabular-nums; }
+.counts b { font-size: 18px; font-weight: 700; color: #fff; }
+.counts small { font-size: inherit; }
+.counts .na, .counts .na b { color: rgba(255,255,255,.6); }
+.counts .wait { visibility: hidden; }
+.counts-err { margin: 0 0 2px; font-size: 12px; color: rgba(255,255,255,.78); }
+.counts.rise .f { animation: td-rise 420ms cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--arrived, 0ms) * -1); }
+.td-sky.setting :is(.s-sun, .s-night, .s-stars.wide, .s-hill, .counts em, .tmr .moved) {
+  animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
+.td-sky.setting .s-sun { animation-name: td-set; animation-duration: 1300ms; animation-timing-function: cubic-bezier(.55, 0, .7, .4); }
+.td-sky.setting .s-night { --d: 200ms; animation-name: td-fade-in; animation-duration: 1600ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+.td-sky.setting .s-stars.wide { --d: 1100ms; animation-name: td-fade-in; animation-duration: 700ms; animation-timing-function: ease-out; }
+.td-sky.setting .s-hill { --d: 300ms; animation-name: td-hill-dark; animation-duration: 1400ms; animation-timing-function: ease-in-out; }
+.td-sky.setting .counts em { --d: 700ms; animation-name: td-rise; animation-duration: 420ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+.td-sky.setting .tmr .moved { --d: 1200ms; animation-name: td-fade-in; animation-duration: 400ms; animation-timing-function: ease-out; }
+@keyframes td-set { from { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } to { opacity: 0; transform: translate(-50%, 34px); } }
+@keyframes td-fade-in { from { opacity: 0; } }
+@keyframes td-hill-dark { from { filter: brightness(.32) saturate(.7); } }
+@keyframes td-rise { from { opacity: 0; transform: translateY(4px); } }
 
 /* Claude's text: the issues it names are chips. */
 .ref { display: inline-flex; align-items: baseline; gap: 5px; padding: 0 6px; border-radius: 6px; font: inherit; font-size: 13px; line-height: 1.5;
