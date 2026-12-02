@@ -2193,6 +2193,7 @@ const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last press
 const RISE_MS = 2400;                     // the sunrise, from night to the band
 const WRAPPED = "todohub.wrapped";        // when Wrap my day was last pressed, local time: "2026-12-01T21:43"
 const WRAP_MS = 1800;                     // the sunset, from dusk to night
+const CLOSED_UNREAD = "Couldn't read today's closed issues from Linear.";   // when the brief could not read Linear (b.error)
 
 type Moment = "cover" | "day" | "wrapup";
 
@@ -2546,7 +2547,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const plannedDone = planned.filter((x) => doneIdents.has(x)).length;
   const doneN = b.completed_today.length;
   const left = ctx.list.filter((i) => isOpen(i)).length;
-  const headline = b.error ? "Couldn't read today's closed issues from Linear."
+  const headline = b.error ? CLOSED_UNREAD
     : planned.length ? `${plannedDone} of ${planned.length} planned done${doneN > plannedDone ? `, plus ${doneN - plannedDone} more` : ""}.`
     : doneN || left ? `${doneN} done today, ${left} still open.` : "A quiet day: nothing planned, nothing closed.";
   const go = (i: Issue) => selectToday(i.id);
@@ -2574,7 +2575,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
               h("button", { class: "start", onclick: () => void wrapDay(b),
                 title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
                   : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
-      ...(wrapped ? dayCounts(b, state.wrapStats) : []),
+      ...(wrapped ? dayCounts(b, state.wrapStats) : b.error ? [linearErrorLine(b.error)] : []),
       w?.summary ? h("p", { class: "sum" }, ...claudeText(w.summary, go))
         : h("p", { class: "sum" }, b.wrapup_run?.status === "running" ? "" : "Claude's wrap-up comes in with the 4 PM sweep."),
       h("div", { class: "td-by-row" },
@@ -2640,6 +2641,9 @@ function readWrapStats() {
     });
 }
 
+/** The line under the score that says why Linear's numbers are missing. */
+const linearErrorLine = (why: string) => h("p", { class: "counts-err" }, `Couldn't read issues from Linear: ${why}`);
+
 /** The day's numbers under the score, and why any of them is a dash. Until they come, the line keeps its place. */
 function dayCounts(b: Brief, s: TodayStats | null): Node[] {
   const fig = (count: number | null, word: string) => !s ? h("span", { class: "f wait" }, h("b", {}, "0"), h("small", {}, word))
@@ -2650,7 +2654,7 @@ function dayCounts(b: Brief, s: TodayStats | null): Node[] {
     h("p", { class: `counts${since < 420 ? " rise" : ""}`, style: since < 420 ? `--arrived: ${since}ms` : undefined },
       h("span", {}, h("em", {}, "Issues"), fig(b.error ? null : b.completed_today.length, "closed"), fig(s?.opened ?? null, "opened")),
       h("span", {}, h("em", {}, "Pull requests"), fig(s?.reviewed ?? null, "reviewed"), fig(s?.merged ?? null, "merged"))),
-    ...(s && linear ? [h("p", { class: "counts-err" }, `Couldn't read issues from Linear: ${linear}`)] : []),
+    ...(s && linear ? [linearErrorLine(linear)] : []),
     ...(s?.github_error ? [h("p", { class: "counts-err" }, `Couldn't read pull requests from GitHub: ${s.github_error}`)] : []),
   ];
 }
@@ -2915,7 +2919,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
       ...(ctx.moment === "wrapup"
         ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${weekday(ctx.b.next_day)}'s list is ready.`),
             ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
-        : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.completed_today.length} done. The wrap-up comes in with the 4 PM sweep.`)])));
+        : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`} The wrap-up comes in with the 4 PM sweep.`)])));
   }
   const body = ctx.off.includes(i) ? offStage(i, ctx) : ctx.moment === "wrapup" ? wrapStage(i, ctx) : focusStage(i, ctx);
   return h("article", { class: "td-st", "aria-label": i.identifier }, ...body);
