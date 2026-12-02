@@ -19,7 +19,7 @@ import { renderMarkdown } from "./markdown";
 import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
 
 applyTheme();
-import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Subtask, TodayItem } from "./api";
+import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Subtask, TodayItem, TodayStats } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "pulls" | "insights" | "settings";
 
@@ -83,6 +83,8 @@ const state = {
   updateOpen: false,
   balanceOpen: false,                 // Today: the "behind this week" popover under a section's balance line
   planRiseAt: 0,                      // when the sunrise started (ms), so a re-render mid-way doesn't restart it
+  wrapAt: 0,                          // when Wrap my day started the sunset (ms), the same way
+  wrapStats: null as TodayStats | null, // Wrap my day: today's issues opened, pull requests reviewed and merged
   todaySel: null as string | null,    // Today: the issue in the reading pane
   todayOffOpen: false,                // Today: the "not on Today" fold (Claude's picks and late issues left out)
   todayDoneOpen: false,               // Today: the "done today" fold
@@ -2189,6 +2191,8 @@ const COVER_FROM = 6, COVER_UNTIL = 12;   // hours: the morning cover waits for 
 const WRAPUP_FROM = 17;                   // without Claude's wrap-up, the dusk view still comes at 5 PM
 const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last pressed
 const RISE_MS = 2400;                     // the sunrise, from night to the band
+const WRAPPED = "todohub.wrapped";        // when Wrap my day was last pressed, local time: "2026-12-01T21:43"
+const WRAP_MS = 1800;                     // the sunset, from dusk to night
 
 type Moment = "cover" | "day" | "wrapup";
 
@@ -2549,11 +2553,26 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const dueTomorrow = state.issues.filter((i) => isOpen(i) && !isWaiting(i, b) && i.due_date === tomorrow).length;
   const startWith = w?.start_with ? state.issues.find((i) => i.identifier === w.start_with!.identifier && isOpen(i)) : undefined;
   const bits = [firstMeeting ? `${hm12(firstMeeting.start)} ${firstMeeting.title}` : "", dueTomorrow ? `${dueTomorrow} due` : ""].filter(Boolean);
-  return h("section", { class: "td-sky dusk", "aria-label": "Wrap-up" },
-    h("span", { class: "s-stars" }), ...skyLayers().slice(-1),
+  const wrapped = wrapTime(b);
+  const moving = wrapRows(ctx).length;
+  const moved = ctx.list.filter((i) => isOpen(i) && b.next_today.includes(i.id)).length;
+  const elapsed = Date.now() - state.wrapAt;
+  const setting = !!wrapped && elapsed < WRAP_MS;
+  if (wrapped) readWrapStats();
+  const [night, , , , sun, hill] = skyLayers();
+  return h("section", { class: `td-sky dusk${wrapped ? " wrapped" : ""}${setting ? " setting" : ""}`, "aria-label": "Wrap-up",
+    style: setting ? `--elapsed: ${elapsed}ms` : undefined },
+    night, h("span", { class: "s-stars" }), wrapped ? h("span", { class: "s-stars wide" }) : "", sun, hill,
     h("div", { class: "dk" },
       h("div", { class: "l1" }, h("time", { class: "n" }, new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
-        h("h2", {}, headline)),
+        h("h2", {}, headline),
+        wrapped ? h("span", { class: "wrap-go done" }, checkIcon(), `Wrapped at ${wrapped}`)
+          : h("span", { class: "wrap-go" },
+              h("span", { class: "tally n" }, moving ? `${moving} open move to ${dayShort(tomorrow)}` : "Nothing left to move"),
+              h("button", { class: "start", onclick: () => void wrapDay(b),
+                title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
+                  : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
+      wrapped && state.wrapStats ? dayCounts(b, state.wrapStats) : "",
       w?.summary ? h("p", { class: "sum" }, ...claudeText(w.summary, go))
         : h("p", { class: "sum" }, b.wrapup_run?.status === "running" ? "" : "Claude's wrap-up comes in with the 4 PM sweep."),
       h("div", { class: "td-by-row" },
@@ -2565,7 +2584,67 @@ function duskView(ctx: TodayCtx): HTMLElement {
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
           h("span", { class: "k" }, startWith.identifier), startWith.title)) : "",
         bits.length ? h("span", { class: "n" }, `${startWith ? "· " : ""}${bits.join(" · ")}`)
-          : !startWith ? h("span", {}, b.next_agenda === null ? "Calendar comes in with the first sweep of the day." : "No meetings and nothing due.") : "")));
+          : !startWith ? h("span", {}, b.next_agenda === null ? "Calendar comes in with the first sweep of the day." : "No meetings and nothing due.") : "",
+        wrapped && moved ? h("span", { class: "n moved" }, `· ${moved} moved from today`) : "")));
+}
+
+/** The rows Wrap my day moves: open, with no step taken yet (moved, re-dated or cleared as Claude said, message copied). */
+const wrapRows = (ctx: TodayCtx) => ctx.list.filter((i) => isOpen(i) && !outcome(i, ctx.b, wrapAdvice(ctx.b, i)));
+
+/** "9:43 PM" when Wrap my day ran today, else null. */
+function wrapTime(b: Brief): string | null {
+  const at = loadPref(WRAPPED);
+  return at?.startsWith(`${b.day}T`) ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+}
+
+/** Wrap my day: the rows with no step taken go on the next working day's Today list (due dates do not change),
+ *  and the sun sets on the day's numbers. ⌘Z puts it all back. */
+async function wrapDay(b: Brief) {
+  const ids = wrapRows(todayCtx(b)).map((i) => i.id);
+  const unwrap = () => { savePref(WRAPPED, ""); state.wrapAt = 0; };
+  savePref(WRAPPED, `${b.day}T${nowHM()}`);
+  state.wrapAt = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : Date.now();
+  state.wrapStats = null;
+  wrapRead = null;
+  render();                             // the sun starts setting now; the rows follow the save
+  try {
+    if (ids.length) b.next_today = (await api.carryOver(ids)).items.map((t) => t.issue_id);
+    offerUndo(ids.length ? `${plural(ids.length, "issue")} moved to ${weekday(b.next_day)}'s Today list` : "Day wrapped. Nothing left to move.",
+      "Wrap my day", async () => {
+        if (ids.length) b.next_today = (await api.uncarry(ids)).items.map((t) => t.issue_id);
+        unwrap();
+      });
+  } catch (e) {
+    unwrap();
+    fail(e);
+  }
+  render();
+}
+
+let wrapRead: Promise<void> | null = null;
+
+/** Read today's numbers once a wrap; the dusk renders again when they come. */
+function readWrapStats() {
+  wrapRead ??= api.todayStats()
+    .catch((e): TodayStats => {
+      const why = e instanceof ApiError ? e.message : String(e);
+      return { opened: null, linear_error: why, reviewed: null, merged: null, github_error: why };
+    })
+    .then((s) => { state.wrapStats = s; render(); });
+}
+
+/** The day's numbers under the score. A number that cannot be read is a dash, with the reason in its title. */
+function dayCounts(b: Brief, s: TodayStats): HTMLElement {
+  let n = 0;
+  const lag = () => `--d: ${700 + 60 * n++}ms`;           // each comes in a little after the one before
+  const fig = (count: number | null, word: string, why: string) => count === null
+    ? h("span", { class: "f na", style: lag(), title: why }, h("b", {}, "–"), h("small", {}, word))
+    : h("span", { class: "f", style: lag() }, h("b", {}, String(count)), h("small", {}, word));
+  const gh = `GitHub could not be read: ${s.github_error}`;
+  return h("p", { class: "counts" },
+    h("span", {}, h("em", { style: lag() }, "Issues"), fig(b.completed_today.length, "closed", ""),
+      fig(s.opened, "opened", `Linear could not be read: ${s.linear_error}`)),
+    h("span", {}, h("em", { style: lag() }, "Pull requests"), fig(s.reviewed, "reviewed", gh), fig(s.merged, "merged", gh)));
 }
 
 // ---- the list ------------------------------------------------------------------------------------
@@ -2938,6 +3017,7 @@ function todayKey(e: KeyboardEvent): boolean {
     return false;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.key === "w" && todayMoment(b) === "wrapup" && !wrapTime(b)) { e.preventDefault(); void wrapDay(b); return true; }
   if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); stepTodaySel(1); return true; }
   if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); stepTodaySel(-1); return true; }
   if (!["m", "b", "n", "d", "a", "o"].includes(e.key)) return false;
@@ -3670,6 +3750,7 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["⌘↵ · m · b", "Today: mark done · move to tomorrow's list · block time"],
   ["n · d · a · o", "Today: copy the nudge or message · Claude's due date · add to Today · open in Linear"],
   ["x · ↵", "Today, in the morning: check a suggestion · start the day"],
+  ["w", "Today, in the evening: wrap my day (the open issues go on the next working day's list)"],
   ["v", "Client / Dev: group by client or project ↔ by status"],
   ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all"],
   ["g", "Pull requests (Mine): group by client or project"],

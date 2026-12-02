@@ -15,6 +15,7 @@ import threading
 import time
 import traceback
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Literal
@@ -927,6 +928,25 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         weeks = max(1, min(weeks, 26))
         since = stats.first_day(weeks).astimezone(timezone.utc).replace(microsecond=0).isoformat()
         return stats.issue_counts(linear_call(lambda l: l.my_issue_dates(since)), weeks)
+
+    @app.get("/api/stats/today", dependencies=auth)
+    def today_stats() -> dict:
+        """For Wrap my day: the issues opened today (as Insights counts them), and the pull requests reviewed and
+        merged today. A source that cannot be read gives None for its counts, and its error."""
+        today = datetime.now(stats.local_tz()).date()
+        since = stats.midnight(today).astimezone(timezone.utc).isoformat()
+        out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None}
+        with ThreadPoolExecutor(2) as pool:          # GitHub takes 1 to 3 s; read Linear at the same time
+            github = pool.submit(pulls.daily, settings, _env(), today)
+            try:
+                out["opened"] = stats.opened(linear_call(lambda l: l.my_issue_dates(since)), today, today + timedelta(days=1))
+            except HTTPException as exc:
+                out["linear_error"] = exc.detail
+            try:
+                out.update(github.result())
+            except SourceError as exc:
+                out["github_error"] = str(exc)
+        return out
 
     @app.get("/api/clients/{client}/summary", dependencies=auth)
     def client_summary(client: str) -> dict:

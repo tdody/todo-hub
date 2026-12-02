@@ -455,6 +455,15 @@ export interface BalanceStats {
   target: number;
 }
 
+/** For Wrap my day. A source that cannot be read gives null counts and its error. */
+export interface TodayStats {
+  opened: number | null;
+  linear_error: string | null;
+  reviewed: number | null;
+  merged: number | null;
+  github_error: string | null;
+}
+
 export interface IssueWeeks {
   weeks: { week: string; opened: number; still_open: number }[];
 }
@@ -712,6 +721,7 @@ export const api = {
     call<Record<string, string | null>>("GET", `/api/logos?clients=${encodeURIComponent(clients.join("|"))}`),
   balance: (weeks: number) => call<BalanceStats>("GET", `/api/stats/balance?weeks=${weeks}`),
   issueWeeks: (weeks: number) => call<IssueWeeks>("GET", `/api/stats/issues?weeks=${weeks}`),
+  todayStats: () => call<TodayStats>("GET", "/api/stats/today"),
   approval: (weeks: number) => call<ApprovalStats>("GET", `/api/stats/approval?weeks=${weeks}`),
   digest: (week = 0) => call<Digest>("GET", `/api/digest?week=${week}`),
   runs: (limit: number) => call<Run[]>("GET", `/api/runs?limit=${limit}`),

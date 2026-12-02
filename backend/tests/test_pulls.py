@@ -227,6 +227,21 @@ def test_weekly_counts(settings, tmp_path):
     assert [w["reviewed"] for w in weeks] == [0, 0, 0, 0, 0, 0, 2, 2]
 
 
+def test_daily_counts(settings, tmp_path):
+    calls = fake_gh(tmp_path, settings)
+    def pr(number, *reviews):
+        return {"repository": {"nameWithOwner": "initech/platform"}, "number": number,
+                "reviews": {"nodes": [{"author": {"login": who}, "submittedAt": at} for who, at in reviews]}}
+    (tmp_path / "weekly.json").write_text(json.dumps({"data": {
+        "viewer": {"login": ME}, "merged": {"issueCount": 2},
+        "reviewed": {"nodes": [pr(5, (ME, "2026-11-12T15:00:00Z"), (ME, "2026-11-12T18:00:00Z")),
+                               pr(6, (ME, "2026-11-11T15:00:00Z")),
+                               pr(7, ("raj", "2026-11-12T15:00:00Z")),
+                               pr(8, (ME, "2026-11-13T03:30:00Z"))]}}}))       # still Nov 12 in ET
+    assert pulls.daily(settings, today=date(2026, 11, 12)) == {"merged": 2, "reviewed": 2}
+    assert calls.read_text().split() == ["weekly"]                             # one call, with is:merged
+
+
 def test_weekly_endpoint_caches_and_reports_errors(settings, tmp_path):
     calls = fake_gh(tmp_path, settings)
     weekly_json(tmp_path, [[(1, 1)] * n for n in range(1, 9)])

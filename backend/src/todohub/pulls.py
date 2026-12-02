@@ -5,6 +5,7 @@ the details of 10 pull requests in each call, all at the same time.
 - review: the open pull requests that ask for your review.
 - reviewed: the open pull requests of others that you reviewed and that do not ask for your review now.
 - weekly: for Insights, the pull requests you merged and reviewed each week, and the lines merged this week and last.
+- daily: for Wrap my day, the pull requests you merged and reviewed today.
 
 Everything is GitHub data; nothing is written by Claude. Comments, reviews and review requests
 from bots are left out.
@@ -137,39 +138,44 @@ def updated(d: dict, repo: str, number: int, pr: dict | None) -> dict:
     return out
 
 
+def _merged(start: date, days: int) -> str:
+    """The search for your pull requests that GitHub merged (into any branch) in the ``days`` days from ``start``."""
+    end = stats.midnight(start + timedelta(days=days)) - timedelta(seconds=1)
+    return f"is:pr author:@me is:merged merged:{stats.midnight(start).isoformat()}..{end.isoformat()}"
+
+
+def _reviewed(since: date) -> str:
+    """The query part for the pull requests of others that you reviewed since ``since``, with their last 30 reviews."""
+    return (f'reviewed: search(query: "is:pr reviewed-by:@me -author:@me updated:>={stats.midnight(since).isoformat()}", '
+            "type: ISSUE, first: 100) { nodes { ... on PullRequest { repository { nameWithOwner } number "
+            "reviews(last: 30) { nodes { author { login } submittedAt } } } } }")
+
+
+def _review_days(data: dict) -> set[tuple[date, str, int]]:
+    """(day, repository, number) for each day that you reviewed a pull request in the ``_reviewed`` result."""
+    me = data["viewer"]["login"]
+    return {(stats.local_date(r["submittedAt"]), pr["repository"]["nameWithOwner"], pr["number"])
+            for pr in data["reviewed"]["nodes"] if pr
+            for r in _nodes(pr, "reviews") if (r.get("author") or {}).get("login") == me and r.get("submittedAt")}
+
+
 def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: date | None = None) -> dict:
     """Per week, Monday to Sunday (the Mac's time zone): your pull requests that GitHub merged (into any
     branch), and the pull requests of others you reviewed (each counts once a week). Also the lines added
     and removed by the ones merged this week and last week. Raises sources.SourceError."""
     starts = stats.week_starts(weeks, today)
 
-    def midnight(d: date) -> datetime:
-        return datetime(d.year, d.month, d.day, tzinfo=stats.local_tz())
-
-    def merged(d: date) -> str:
-        end = midnight(d + timedelta(days=7)) - timedelta(seconds=1)
-        return f"is:pr author:@me is:merged merged:{midnight(d).isoformat()}..{end.isoformat()}"
-
     def search(i: int, d: date) -> str:
         # Lines only for the last two weeks: a query that reads them for all 8 passes GitHub's
         # 10-second limit about half the time.
         if i < len(starts) - 2:
-            return f'w{i}: search(query: "{merged(d)}", type: ISSUE, first: 0) {{ issueCount }}'
-        return f'w{i}: search(query: "{merged(d)}", type: ISSUE, first: 100) {{ issueCount nodes {{ ... on PullRequest {{ additions deletions }} }} }}'
+            return f'w{i}: search(query: "{_merged(d, 7)}", type: ISSUE, first: 0) {{ issueCount }}'
+        return f'w{i}: search(query: "{_merged(d, 7)}", type: ISSUE, first: 100) {{ issueCount nodes {{ ... on PullRequest {{ additions deletions }} }} }}'
 
     counts = "\n".join(search(i, d) for i, d in enumerate(starts))
-    query = f"""{{
-      viewer {{ login }}
-      {counts}
-      reviewed: search(query: "is:pr reviewed-by:@me -author:@me updated:>={midnight(starts[0]).isoformat()}", type: ISSUE, first: 100) {{
-        nodes {{ ... on PullRequest {{ repository {{ nameWithOwner }} number reviews(last: 30) {{ nodes {{ author {{ login }} submittedAt }} }} }} }}
-      }}
-    }}"""
+    query = f"{{ viewer {{ login }}\n{counts}\n{_reviewed(starts[0])} }}"
     data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
-    me = data["viewer"]["login"]
-    reviewed = {(stats.week_start(stats.local_date(r["submittedAt"])), pr["repository"]["nameWithOwner"], pr["number"])
-                for pr in data["reviewed"]["nodes"] if pr
-                for r in _nodes(pr, "reviews") if (r.get("author") or {}).get("login") == me and r.get("submittedAt")}
+    reviewed = {(stats.week_start(d), repo, number) for d, repo, number in _review_days(data)}
     def lines(found: dict) -> dict:
         prs = [pr for pr in found["nodes"] if pr]
         return {"additions": sum(pr["additions"] for pr in prs), "deletions": sum(pr["deletions"] for pr in prs)}
@@ -177,6 +183,15 @@ def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: d
     return {"weeks": [{"week": d.isoformat(), "merged": data[f"w{i}"]["issueCount"], "reviewed": sum(w == d for w, _, _ in reviewed)}
                       for i, d in enumerate(starts)],
             "lines": lines(data[f"w{len(starts) - 1}"]), "last_lines": lines(data[f"w{len(starts) - 2}"])}
+
+
+def daily(settings: Settings, env: dict | None = None, today: date | None = None) -> dict:
+    """Today (the Mac's time zone): your pull requests that GitHub merged, and the pull requests of others
+    you reviewed. Raises sources.SourceError."""
+    today = today or datetime.now(stats.local_tz()).date()
+    query = f'{{ viewer {{ login }} merged: search(query: "{_merged(today, 1)}", type: ISSUE, first: 0) {{ issueCount }} {_reviewed(today)} }}'
+    data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
+    return {"merged": data["merged"]["issueCount"], "reviewed": sum(d == today for d, _, _ in _review_days(data))}
 
 
 def _link_stacks(mine: list[dict]) -> list[dict]:

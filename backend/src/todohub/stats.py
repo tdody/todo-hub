@@ -47,10 +47,14 @@ def week_starts(weeks: int, today: date | None = None) -> list[date]:
     return [this - timedelta(weeks=i) for i in reversed(range(weeks))]
 
 
+def midnight(d: date) -> datetime:
+    """The start of ``d`` in the Mac's time zone, as an aware datetime (for queries)."""
+    return datetime(d.year, d.month, d.day, tzinfo=local_tz())
+
+
 def first_day(weeks: int, today: date | None = None) -> datetime:
     """Start of the oldest week shown, as an aware datetime (for queries)."""
-    d = week_starts(weeks, today)[0]
-    return datetime(d.year, d.month, d.day, tzinfo=local_tz())
+    return midnight(week_starts(weeks, today)[0])
 
 
 def _rate(approved: int, dropped: int) -> float | None:
@@ -129,6 +133,11 @@ def balance(completed: list[dict], weeks: int = 8, today: date | None = None, ta
     return {"weeks": rows, "target": target}
 
 
+def opened(issues: list[dict], start: date, end: date) -> int:
+    """The issues created from ``start`` to before ``end``, except the ones that are canceled or duplicates now."""
+    return sum(start <= local_date(i["createdAt"]) < end and i["state"]["type"] not in ("canceled", "duplicate") for i in issues)
+
+
 def issue_counts(issues: list[dict], weeks: int = 8, today: date | None = None) -> dict:
     """``issues`` holds the dates of my open issues and of the ones closed since the first week (Linear.my_issue_dates)."""
     rows = []
@@ -137,7 +146,7 @@ def issue_counts(issues: list[dict], weeks: int = 8, today: date | None = None) 
         created = [i for i in issues if local_date(i["createdAt"]) < end]
         rows.append({
             "week": wk.isoformat(),
-            "opened": sum(local_date(i["createdAt"]) >= wk and i["state"]["type"] not in ("canceled", "duplicate") for i in created),
+            "opened": opened(created, wk, end),
             "still_open": sum(not (closed := i["completedAt"] or i["canceledAt"]) or local_date(closed) >= end for i in created),
         })
     return {"weeks": rows}
