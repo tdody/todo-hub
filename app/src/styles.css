@@ -1037,9 +1037,9 @@ main.fit { padding-bottom: 16px; }
 .start { display: inline-flex; align-items: center; gap: 10px; padding: 10px 22px; border: 0; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 15px; font-weight: 700; color: #2a2145; background: linear-gradient(180deg, #ffd79a, #f4a65c); }
 .start:hover { filter: brightness(1.05); }
-.start kbd { background: rgba(42,33,69,.12); border-color: transparent; color: #2a2145; }
 .tally { font-size: 13px; color: rgba(255,255,255,.86); }
 .td-sky.cover kbd, .td-sky.dusk kbd { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); color: #fff; }
+.td-sky .start kbd { background: rgba(42,33,69,.12); border-color: transparent; color: #2a2145; }
 .td-sky.cover :focus-visible, .td-sky.dusk :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* The sunrise: 2.35 s, picked up where it was if the page re-renders mid-way (--elapsed). */
@@ -1105,14 +1105,17 @@ main.fit { padding-bottom: 16px; }
 .counts .f { display: inline-flex; align-items: baseline; gap: 5px; font-variant-numeric: tabular-nums; }
 .counts b { font-size: 18px; font-weight: 700; color: #fff; }
 .counts small { font-size: inherit; }
-.counts .na, .counts .na b { color: rgba(255,255,255,.6); cursor: help; }
-.td-sky.setting :is(.s-sun, .s-night, .s-stars.wide, .s-hill, .counts em, .counts .f, .tmr .moved) {
+.counts .na, .counts .na b { color: rgba(255,255,255,.6); }
+.counts .wait { visibility: hidden; }
+.counts-err { margin: 0 0 2px; font-size: 12px; color: rgba(255,255,255,.78); }
+.counts.rise .f { animation: td-rise 420ms cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--arrived, 0ms) * -1); }
+.td-sky.setting :is(.s-sun, .s-night, .s-stars.wide, .s-hill, .counts em, .tmr .moved) {
   animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
 .td-sky.setting .s-sun { animation-name: td-set; animation-duration: 1300ms; animation-timing-function: cubic-bezier(.55, 0, .7, .4); }
 .td-sky.setting .s-night { --d: 200ms; animation-name: td-fade-in; animation-duration: 1600ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
 .td-sky.setting .s-stars.wide { --d: 1100ms; animation-name: td-fade-in; animation-duration: 700ms; animation-timing-function: ease-out; }
 .td-sky.setting .s-hill { --d: 300ms; animation-name: td-hill-dark; animation-duration: 1400ms; animation-timing-function: ease-in-out; }
-.td-sky.setting :is(.counts em, .counts .f) { animation-name: td-rise; animation-duration: 420ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+.td-sky.setting .counts em { --d: 700ms; animation-name: td-rise; animation-duration: 420ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
 .td-sky.setting .tmr .moved { --d: 1200ms; animation-name: td-fade-in; animation-duration: 400ms; animation-timing-function: ease-out; }
 @keyframes td-set { from { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } to { opacity: 0; transform: translate(-50%, 34px); } }
 @keyframes td-fade-in { from { opacity: 0; } }

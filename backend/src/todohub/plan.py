@@ -142,7 +142,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     while prev.weekday() >= 5:
         prev -= timedelta(days=1)
     first = min(week, prev)                 # on a Monday, the last working day is in last week
-    since = datetime(first.year, first.month, first.day, tzinfo=stats.local_tz()).astimezone(timezone.utc)
+    since = stats.midnight(first).astimezone(timezone.utc)
     try:
         client = Linear(get_linear_key())
         try:

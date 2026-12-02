@@ -145,8 +145,9 @@ def _merged(start: date, days: int) -> str:
 
 
 def _reviewed(since: date) -> str:
-    """The query part for the pull requests of others that you reviewed since ``since``, with their last 30 reviews."""
-    return (f'reviewed: search(query: "is:pr reviewed-by:@me -author:@me updated:>={stats.midnight(since).isoformat()}", '
+    """The query part that ``_review_days`` reads: your login, and the pull requests of others that you reviewed
+    since ``since``, with their last 30 reviews."""
+    return (f'viewer {{ login }} reviewed: search(query: "is:pr reviewed-by:@me -author:@me updated:>={stats.midnight(since).isoformat()}", '
             "type: ISSUE, first: 100) { nodes { ... on PullRequest { repository { nameWithOwner } number "
             "reviews(last: 30) { nodes { author { login } submittedAt } } } } }")
 
@@ -173,7 +174,7 @@ def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: d
         return f'w{i}: search(query: "{_merged(d, 7)}", type: ISSUE, first: 100) {{ issueCount nodes {{ ... on PullRequest {{ additions deletions }} }} }}'
 
     counts = "\n".join(search(i, d) for i, d in enumerate(starts))
-    query = f"{{ viewer {{ login }}\n{counts}\n{_reviewed(starts[0])} }}"
+    query = f"{{ {counts}\n{_reviewed(starts[0])} }}"
     data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
     reviewed = {(stats.week_start(d), repo, number) for d, repo, number in _review_days(data)}
     def lines(found: dict) -> dict:
@@ -189,7 +190,7 @@ def daily(settings: Settings, env: dict | None = None, today: date | None = None
     """Today (the Mac's time zone): your pull requests that GitHub merged, and the pull requests of others
     you reviewed. Raises sources.SourceError."""
     today = today or datetime.now(stats.local_tz()).date()
-    query = f'{{ viewer {{ login }} merged: search(query: "{_merged(today, 1)}", type: ISSUE, first: 0) {{ issueCount }} {_reviewed(today)} }}'
+    query = f'{{ merged: search(query: "{_merged(today, 1)}", type: ISSUE, first: 0) {{ issueCount }} {_reviewed(today)} }}'
     data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
     return {"merged": data["merged"]["issueCount"], "reviewed": sum(d == today for d, _, _ in _review_days(data))}
 

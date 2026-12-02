@@ -933,7 +933,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def today_stats() -> dict:
         """For Wrap my day: the issues opened today (as Insights counts them), and the pull requests reviewed and
         merged today. A source that cannot be read gives None for its counts, and its error."""
-        today = datetime.now(stats.local_tz()).date()
+        today = date.fromisoformat(today_str())
         since = stats.midnight(today).astimezone(timezone.utc).isoformat()
         out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None}
         with ThreadPoolExecutor(2) as pool:          # GitHub takes 1 to 3 s; read Linear at the same time
@@ -1578,8 +1578,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         legacy = db.get_meta("agenda", None)          # before agendas were kept per day
         if day not in agendas and legacy and legacy.get("day") == day:
             agendas = {**agendas, day: legacy["events"]}
-        start = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=stats.local_tz())
-        since = start.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        start = stats.midnight(date.fromisoformat(day))
+        since = start.astimezone(timezone.utc).isoformat()
         try:
             done = shape_issues([i for i in linear_call(lambda l: l.my_completed_issues(since))
                                  if (i.get("completedAt") or "") and datetime.fromisoformat(i["completedAt"].replace("Z", "+00:00")) >= start])

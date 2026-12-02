@@ -63,6 +63,9 @@ call = (f"nodes={len(ids)}" if ids else "one" if any(a.startswith("owner=") for 
         else "weekly" if any("is:merged" in a for a in args) else "search")
 with open(tmp / "calls.txt", "a") as f:
     print(call, file=f)
+for a in args:
+    if a.startswith("query="):
+        (tmp / "query.txt").write_text(a)
 if ids:
     prs = json.loads((tmp / "prs.json").read_text())
     print(json.dumps({"data": {"nodes": [prs[i] for i in ids]}}))
@@ -73,8 +76,8 @@ else:
 
 def fake_gh(tmp_path, settings, mine=(), review=(), reviewed=()):
     """A gh that answers the search and the reads by id for the given pull requests, and logs each call in
-    calls.txt ("search", "nodes=<ids>", "one" or "weekly"). A read of one pull request prints one.json,
-    and the weekly read prints weekly.json."""
+    calls.txt ("search", "nodes=<ids>", "one" or "weekly"), and the last GraphQL query in query.txt. A read of
+    one pull request prints one.json, and the weekly read prints weekly.json."""
     (tmp_path / "search.json").write_text(json.dumps({"data": {
         "viewer": {"login": ME},
         **{side: {"issueCount": len(prs), "nodes": [{"id": f"PR_{p['number']}"} for p in prs]}
@@ -219,6 +222,10 @@ def test_weekly_counts(settings, tmp_path):
                 (7, ("raj", "2026-11-11T15:00:00Z")),
                 (8, (ME, "2026-11-09T03:30:00Z")))          # Sunday night in ET, so the week of Nov 2
     read = pulls.weekly(settings, today=date(2026, 11, 12))
+    query = (tmp_path / "query.txt").read_text()
+    assert "merged:2026-09-21T00:00:00-04:00..2026-09-27T23:59:59-04:00" in query          # the first week, in summer time
+    assert "merged:2026-11-09T00:00:00-05:00..2026-11-15T23:59:59-05:00" in query          # this week
+    assert "updated:>=2026-09-21T00:00:00-04:00" in query and "viewer { login }" in query
     weeks = read["weeks"]
     assert [w["week"] for w in weeks][0] == "2026-09-21" and weeks[-1]["week"] == "2026-11-09"
     assert [w["merged"] for w in weeks] == [3, 0, 1, 0, 0, 2, 5, 4]
@@ -240,6 +247,9 @@ def test_daily_counts(settings, tmp_path):
                                pr(8, (ME, "2026-11-13T03:30:00Z"))]}}}))       # still Nov 12 in ET
     assert pulls.daily(settings, today=date(2026, 11, 12)) == {"merged": 2, "reviewed": 2}
     assert calls.read_text().split() == ["weekly"]                             # one call, with is:merged
+    query = (tmp_path / "query.txt").read_text()
+    assert "merged:2026-11-12T00:00:00-05:00..2026-11-12T23:59:59-05:00" in query
+    assert "updated:>=2026-11-12T00:00:00-05:00" in query and "viewer { login }" in query
 
 
 def test_weekly_endpoint_caches_and_reports_errors(settings, tmp_path):

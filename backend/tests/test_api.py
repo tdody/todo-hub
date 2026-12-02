@@ -426,6 +426,7 @@ def test_issue_stats(env):
 
 def test_today_stats(env, monkeypatch):
     from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
     from todohub import pulls
     from todohub.sources import SourceError
     client, _, fake, _ = env
@@ -433,18 +434,24 @@ def test_today_stats(env, monkeypatch):
     def issue(created, state="unstarted"):
         return {"createdAt": created.isoformat(), "completedAt": None, "canceledAt": None, "state": {"type": state}}
     fake.issue_dates = [issue(now), issue(now, "completed"), issue(now, "canceled"), issue(now - timedelta(days=2))]
-    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: {"merged": 1, "reviewed": 3})
+    seen = {}
+    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: seen.update(today=today) or {"merged": 1, "reviewed": 3})
     assert client.get("/api/stats/today").json() == {"opened": 2, "linear_error": None, "reviewed": 3, "merged": 1, "github_error": None}
-    assert fake.issue_dates_since.endswith(("T05:00:00+00:00", "T04:00:00+00:00"))     # midnight in New York
+    assert seen["today"] == datetime.now(ZoneInfo("America/New_York")).date()
+    assert fake.issue_dates_since[:10] == seen["today"].isoformat()          # midnight in New York, as UTC
 
-    def fail(*args):
+    def gh_fails(*args):
         raise SourceError("gh is not signed in. Run gh auth login in a terminal.")
-    monkeypatch.setattr(pulls, "daily", fail)
+    monkeypatch.setattr(pulls, "daily", gh_fails)
+    assert client.get("/api/stats/today").json() == {"opened": 2, "linear_error": None, "reviewed": None, "merged": None,
+                                                     "github_error": "gh is not signed in. Run gh auth login in a terminal."}
+
     def no_key(*args):
         raise RuntimeError("No Linear API key.")
+    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: {"merged": 1, "reviewed": 3})
     monkeypatch.setattr(fake, "my_issue_dates", no_key)
-    assert client.get("/api/stats/today").json() == {"opened": None, "linear_error": "No Linear API key.", "reviewed": None,
-                                                     "merged": None, "github_error": "gh is not signed in. Run gh auth login in a terminal."}
+    assert client.get("/api/stats/today").json() == {"opened": None, "linear_error": "No Linear API key.", "reviewed": 3,
+                                                     "merged": 1, "github_error": None}
 
 
 def test_balance_summary_runs_and_logs(env):
