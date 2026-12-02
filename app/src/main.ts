@@ -90,7 +90,6 @@ const state = {
   todayDoneOpen: false,               // Today: the "done today" fold
   coverChecked: null as Set<string> | null, // the morning cover's checks, until Start my day
   coverApproved: new Set<string>(),   // the approved issues the cover has shown, so each gets its default check once
-  copied: new Set<string>(),          // Today: issues whose message was copied (a wrap-up or late-issue step)
   allClients: false,                  // sidebar: list every client, not just the first few
   allProjects: false,                 // sidebar: list every Dev project, not just the first few
   pickedClient: null as string | null, // the client (Client tab) or project (Dev tab) the sidebar filtered to
@@ -2193,6 +2192,7 @@ const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last press
 const RISE_MS = 2400;                     // the sunrise, from night to the band
 const WRAPPED = "todohub.wrapped";        // when Wrap my day was last pressed, local time: "2026-12-01T21:43"
 const WRAP_MS = 1800;                     // the sunset, from dusk to night
+const COPIED = "todohub.copied";          // the day, then the issues whose message was copied that day: "2026-12-01 <id> <id>"
 
 type Moment = "cover" | "day" | "wrapup";
 
@@ -2278,8 +2278,14 @@ function outcome(i: Issue, b: Brief, step?: { action: string; move_to?: string }
   if (b.next_today.includes(i.id)) return `Moved to ${dayShort(b.next_day)}`;
   if (step?.action === "move" && step.move_to && i.due_date === step.move_to) return `Due ${dueWord(b, step.move_to)}`;
   if (step?.action === "clear_date" && !i.due_date) return "Date cleared";
-  if (state.copied.has(i.id)) return "Message copied";
+  if (copiedIds(b).includes(i.id)) return "Message copied";
   return null;
+}
+
+/** The issues whose message was copied on the brief's day (a wrap-up or late-issue step). */
+function copiedIds(b: Brief): string[] {
+  const [day, ...ids] = (loadPref(COPIED) ?? "").split(" ");
+  return day === b.day ? ids : [];
 }
 
 function dueWord(b: Brief, day: string): string {
@@ -2990,7 +2996,7 @@ async function setClaudeDate(i: Issue, due: string | null) {
 async function copyDraft(i: Issue, text: string, decides: boolean) {
   if (!(await copyText(text))) { toast("Couldn't copy the message", undefined, true); return; }
   if (decides && state.brief) {
-    state.copied.add(i.id);
+    savePref(COPIED, [state.brief.day, ...copiedIds(state.brief), i.id].join(" "));
     selectAfter(i, todayCtx(state.brief));
   }
   toast(decides ? "Message copied. Paste it where you talk to them." : "Nudge copied. Paste it where you talk to them.");
