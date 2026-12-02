@@ -2546,8 +2546,8 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const plannedDone = planned.filter((x) => doneIdents.has(x)).length;
   const doneN = b.completed_today.length;
   const left = ctx.list.filter((i) => isOpen(i)).length;
-  const headline = planned.length
-    ? `${plannedDone} of ${planned.length} planned done${doneN > plannedDone ? `, plus ${doneN - plannedDone} more` : ""}.`
+  const headline = b.error ? "Couldn't read today's closed issues from Linear."
+    : planned.length ? `${plannedDone} of ${planned.length} planned done${doneN > plannedDone ? `, plus ${doneN - plannedDone} more` : ""}.`
     : doneN || left ? `${doneN} done today, ${left} still open.` : "A quiet day: nothing planned, nothing closed.";
   const go = (i: Issue) => selectToday(i.id);
   const tomorrow = b.next_day;
