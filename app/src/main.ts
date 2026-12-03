@@ -870,9 +870,21 @@ function snoozeMenu(c: Candidate, busy: boolean): HTMLElement {
   return menu;
 }
 
+let tickedLast: number | null = null;     // where a shift-click range starts
+
 function toggleSelect(id: number) {
   if (state.selected.has(id)) state.selected.delete(id);
   else state.selected.add(id);
+  tickedLast = id;
+  render();
+}
+
+/** Shift-click: tick every card in the list from the last one ticked (else the open one) to this one. */
+function tickRange(id: number) {
+  const ids = state.candidates.filter(matches).map((c) => c.id), to = ids.indexOf(id);
+  const from = ids.indexOf(tickedLast ?? state.focus ?? id);
+  ids.slice(Math.min(from < 0 ? to : from, to), Math.max(from, to) + 1).forEach((x) => state.selected.add(x));
+  tickedLast = id;
   render();
 }
 
@@ -1546,7 +1558,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
-        !linked && dropMenu(c, busy),
+        pick !== "drop" && dropMenu(c, busy),
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩` : "⌘↩",
@@ -1605,14 +1617,15 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   return h("div", {
     class: `ib-item${on ? " sel" : ""}${state.selected.has(c.id) ? " picked" : ""}${state.busy.has(`c${c.id}`) ? " busy" : ""}`,
     "data-id": String(c.id), role: "option", "aria-selected": String(on), tabindex: "-1",
-    onclick: (e: Event) => {
+    onclick: (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest("input")) return;
+      if (e.shiftKey) return tickRange(c.id);
       state.focus = c.id;
       render();
     },
   },
     h("input", { type: "checkbox", class: "select", checked: state.selected.has(c.id), "aria-label": "Select for bulk actions",
-      onclick: (e: Event) => { e.stopPropagation(); toggleSelect(c.id); } }),
+      onclick: (e: MouseEvent) => { e.stopPropagation(); if (e.shiftKey) tickRange(c.id); else toggleSelect(c.id); } }),
     taskAvatar(client ?? null, c.category, "sm"),
     h("div", { class: "ib-body" },
       h("span", { class: "ib-title" }, ("title" in d ? d.title : c.title) || c.title),
@@ -3719,7 +3732,7 @@ setupPulls({
 });
 
 const settingsCtx: SettingsCtx = {
-  rerender: () => { if (state.tab === "settings") { const y = window.scrollY; render(); window.scrollTo(0, y); } },
+  rerender: () => { if (state.tab === "settings") render(); },
   themeChanged: () => renderHeader(),
   runNow: (source) => void runNow(source).then(() => settingsCtx.rerender()),
   running: () => state.run.status === "running",
@@ -3729,6 +3742,8 @@ const settingsCtx: SettingsCtx = {
   fail,
   when: (iso) => shortWhen(iso),
 };
+
+let renderedTab: Tab | null = null;      // the tab that render() drew last
 
 function render() {
   if (state.tab === "client" || state.tab === "dev" || state.tab === "today") ensureSlips();
@@ -3765,6 +3780,7 @@ function render() {
       : state.tab === "dev" && state.pickedProject ? projectView(state.pickedProject)
       : byStatus ? statusView(state.tab as "client" | "dev")
       : listView(state.tab as "client" | "dev");
+  const y = state.tab === renderedTab ? scrollY : 0;   // WebKit resets the window's scroll when main's children change
   rebuildKeepingPane(() => {
     main.replaceChildren(
       head,
@@ -3777,6 +3793,8 @@ function render() {
       h("div", { class: "content" }, view()),
     );
   });
+  scrollTo(0, y);
+  renderedTab = state.tab;
 }
 
 // ---- on-demand capture ----------------------------------------------------------------------
