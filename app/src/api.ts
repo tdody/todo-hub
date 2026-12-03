@@ -320,6 +320,7 @@ export interface AppSettings {
   sources: SettingsSource[];
   schedule: Schedule;
   daylight: { place: string; latitude: number | null; longitude: number | null };
+  you: { name: string; about_me: string };      // name: from the Linear account, "" until Linear has answered
   start: StartSettings;
 }
 
@@ -688,6 +689,7 @@ export const api = {
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),
   installSchedule: () => call<AppSettings>("POST", "/api/settings/schedule/install"),
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),
+  setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
