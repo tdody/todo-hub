@@ -115,6 +115,10 @@ class PromptIn(BaseModel):
     prompt: str = Field(max_length=8000)       # empty: back to the default
 
 
+class AboutMeIn(BaseModel):
+    about_me: str = Field(max_length=500)
+
+
 class RepoIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)       # a folder in a git repo; ~ is allowed
 
@@ -337,6 +341,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()
+                db.set_meta("viewer_name", cache["meta"].viewer_name)
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
                 db.set_meta("projects", [p["name"] for p in cache["meta"].projects])
             return cache["meta"]
@@ -423,6 +428,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta(refresh)
         return {
             "team_key": settings.team_key,
+            "viewer_name": m.viewer_name,          # the Linear key's owner: whose tasks the sweep looks for
             "states": m.states,
             "client_labels": [l["name"] for l in m.client_labels],
             "projects": [p["name"] for p in m.projects],
@@ -475,6 +481,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
+            "about_me": settings.about_me,
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
@@ -523,6 +530,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if (body.latitude is None) != (body.longitude is None):
             raise HTTPException(400, "Give both latitude and longitude, or neither")
         save_override("daylight", body.model_dump())
+        return settings_body()
+
+    @app.put("/api/settings/about-me", dependencies=auth)
+    def set_about_me(body: AboutMeIn) -> dict:
+        """What you do, which each Claude run reads after your name. It replaces about_me in config.toml."""
+        save_override("about_me", " ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)
@@ -931,21 +944,30 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/stats/today", dependencies=auth)
     def today_stats() -> dict:
-        """For Wrap my day: the issues opened today (as Insights counts them), and the pull requests reviewed and
-        merged today. A source that cannot be read gives None for its counts, and its error."""
+        """For Wrap my day: the issues opened today (as Insights counts them), the pull requests reviewed and
+        merged today, and this week's stars for the night sky (``stats.sky``). A source that cannot be read gives
+        None for its counts, no stars, and its error; with neither source, the stars are None. The project names
+        are the ones /api/meta saved last, so a pull request keeps its project while Linear is down."""
         today = date.fromisoformat(today_str())
         since = stats.midnight(today).astimezone(timezone.utc).isoformat()
-        out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None}
+        out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None, "stars": None}
+        closed = prs = None
         with ThreadPoolExecutor(2) as pool:          # GitHub takes 1 to 3 s; read Linear at the same time
             github = pool.submit(pulls.daily, settings, _env(), today)
             try:
-                out["opened"] = stats.opened(linear_call(lambda l: l.my_issue_dates(since)), today, today + timedelta(days=1))
+                opened = stats.opened(linear_call(lambda l: l.my_issue_dates(since)), today, today + timedelta(days=1))
+                closed = completed_since_weeks(1)
+                out["opened"] = opened
             except HTTPException as exc:
                 out["linear_error"] = exc.detail
             try:
-                out.update(github.result())
+                counts = github.result()
+                prs = counts.pop("merged_prs")
+                out.update(counts)
             except SourceError as exc:
                 out["github_error"] = str(exc)
+        if closed is not None or prs is not None:
+            out["stars"] = stats.sky(closed or [], prs or [], db.get_meta("projects", []))
         return out
 
     @app.get("/api/clients/{client}/summary", dependencies=auth)

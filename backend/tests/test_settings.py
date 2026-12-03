@@ -51,6 +51,12 @@ def test_overrides_turn_sources_off_and_back_on(tmp_home):
     assert set(s.enabled_sources()) == {"gmail", "grain", "calendar", "hubspot", "github"}
 
 
+def test_about_me_comes_from_config(tmp_home):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text('[sweep]\nabout_me = "  a staff engineer  "\n')
+    assert load_settings().about_me == "a staff engineer"
+
+
 def test_schedule_overrides_and_hours():
     s = load_settings()
     assert s.schedule_hours() == [8, 10, 12, 14, 16]
@@ -175,6 +181,20 @@ def test_settings_api_prompts():
     r = client.put("/api/settings/prompts/chat", json={"prompt": ""})
     assert r.json()["start"]["chat_prompt"] == config.DEFAULT_CHAT_PROMPT
     assert client.put("/api/settings/prompts/other", json={"prompt": "x"}).status_code == 422
+
+
+def test_settings_api_about_you(tmp_home):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text('[sweep]\nabout_me = "a data scientist"\n')
+    client, settings, _ = client_for()
+    assert client.get("/api/meta").json()["viewer_name"] == "Ada Lovelace"     # the app reads Linear on start
+    assert DB(settings.db_path).get_meta("viewer_name") == "Ada Lovelace"       # for a sweep before the first one
+    assert client.get("/api/settings").json()["about_me"] == "a data scientist"
+    r = client.put("/api/settings/about-me", json={"about_me": " a staff\nengineer "})
+    assert r.status_code == 200 and r.json()["about_me"] == "a staff engineer"   # one line
+    assert load_settings().about_me == "a staff engineer"                      # each sweep reads it when it starts
+    assert client.put("/api/settings/about-me", json={"about_me": ""}).json()["about_me"] == ""
+    assert load_settings().about_me == ""                                      # empty in Settings: none, not config.toml's
 
 
 def test_a_chat_prompt_that_starts_with_a_slash_is_refused():

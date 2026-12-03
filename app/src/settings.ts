@@ -26,7 +26,7 @@ export interface SettingsCtx {
 let data: AppSettings | null = null;
 let loadError = "";
 let loading: Promise<void> | null = null;
-let section = "appearance";
+let section = "you";
 let busy = "";                       // the control waiting on the backend
 
 /** Fetch the settings (on startup, so the sidebar knows the schedule, and on opening the page). */
@@ -73,6 +73,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
         : h("p", { class: "muted" }, "Loading…"));
   }
   const sections: [string, string, () => HTMLElement][] = [
+    ["you", "You", () => youSection(ctx)],
     ["appearance", "Appearance", () => appearance(ctx)],
     ["sources", "Sources", () => sources(data!, ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
@@ -97,7 +98,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "sources" ? "⇄" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
+    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -105,6 +106,38 @@ function card(id: string, title: string, hint: string, right: Node | "", ...body
     h("div", { class: "set-card-head" },
       h("div", {}, h("h2", {}, sectionIcon(id), title), h("p", { class: "set-hint" }, hint)), right),
     ...body);
+}
+
+// ---- you ----------------------------------------------------------------------------------------
+let aboutDraft: string | null = null;     // the About you box as typed, until it is saved
+
+function youSection(ctx: SettingsCtx): HTMLElement {
+  const key = "about-me", name = ctx.meta()?.viewer_name;
+  const saveAbout = () => void save(key, ctx, async () => {
+    const saved = await api.setAboutMe(box.value);
+    aboutDraft = null;
+    return saved;
+  }, "About you saved");
+  const box = h("input", {
+    type: "text", class: "set-input set-about", value: aboutDraft ?? data!.about_me, "aria-label": "About you", "data-edit": key,
+    placeholder: "a staff engineer (about half client work, half development)", readOnly: busy === key,
+    oninput: () => { aboutDraft = box.value; },
+    onkeydown: (e: KeyboardEvent) => {
+      // keyCode 229: WebKit's Enter that commits an IME composition, with isComposing false.
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); saveAbout(); }
+    },
+  });
+  return card("you", "You", "Whose tasks the sweep looks for. Each Claude run starts with your name, then what you do.", "",
+    h("div", { class: "set-start-part" },
+      h("div", { class: "set-label" }, "Name"),
+      h("p", { class: "set-sub" }, name ? `${name}, from the Linear account of your key.`
+        : "Linear has not answered. Claude uses the name it read last, or \"the user\".")),
+    h("div", { class: "set-start-part" },
+      h("div", { class: "set-label" }, "About you"),
+      h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."),
+      h("div", { class: "set-row-inline" }, box, h("button", {
+        type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": "Save About you", onclick: saveAbout,
+      }, busy === key ? "Saving…" : "Save"))));
 }
 
 // ---- appearance ---------------------------------------------------------------------------------

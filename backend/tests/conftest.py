@@ -108,6 +108,7 @@ class FakeLinear:
             client_labels=list(self.client_labels),
             client_group=self.client_group,
             viewer_id="me",
+            viewer_name="Ada Lovelace",
             projects=list(self.projects),
         )
 
