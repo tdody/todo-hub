@@ -22,7 +22,7 @@ def test_team_meta_paginates_labels_and_sends_raw_key():
         if "teams" in body["query"]:
             assert body["variables"] == {"key": "ENG", "group": "client"}
             return httpx.Response(200, json={"data": {
-                "viewer": {"id": "me"},
+                "viewer": {"id": "me", "name": "Ada Lovelace"},
                 "issueLabels": {"nodes": [
                     {"id": "x", "color": "#aaaaaa", "isGroup": False, "team": None},       # a plain label with the same name
                     {"id": "g1", "color": "#f7c8c1", "isGroup": True, "team": None}]},
@@ -43,7 +43,7 @@ def test_team_meta_paginates_labels_and_sends_raw_key():
     meta = Linear("lin_key", transport=transport(handler)).team_meta("ENG", "client")
     assert [s["name"] for s in meta.states] == ["Backlog", "Todo"]
     assert [l["name"] for l in meta.client_labels] == ["acme", "Vandelay"]
-    assert meta.viewer_id == "me" and len(calls) == 5
+    assert meta.viewer_id == "me" and meta.viewer_name == "Ada Lovelace" and len(calls) == 5
     assert meta.projects == [{"id": "p1", "name": "Globex"}]
     assert meta.client_group == {"id": "g1", "color": "#f7c8c1", "team_id": None}
 
@@ -53,7 +53,7 @@ def test_team_meta_client_group_is_the_workspace_or_this_teams_group():
         def handler(request):
             body = json.loads(request.content)
             if "teams" in body["query"]:
-                return httpx.Response(200, json={"data": {"viewer": {"id": "me"},
+                return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"},
                     "teams": {"nodes": [{"id": "t1", "states": {"nodes": []}}]}, "issueLabels": {"nodes": nodes}}})
             if "projects" in body["query"]:
                 return httpx.Response(200, json={"data": {"team": {"projects": {"nodes": []}}}})
@@ -91,7 +91,7 @@ def test_network_and_http_errors_become_linear_errors():
 
 def test_missing_team():
     def handler(request):
-        return httpx.Response(200, json={"data": {"viewer": {"id": "me"}, "teams": {"nodes": []}}})
+        return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"}, "teams": {"nodes": []}}})
 
     with pytest.raises(LinearError, match="No Linear team"):
         Linear("k", transport=transport(handler)).team_meta("ENG", "client")
@@ -117,7 +117,7 @@ def test_team_meta_and_team_states_order_states_like_linear():
     def handler(request: httpx.Request):
         body = json.loads(request.content)
         if "teams" in body["query"]:
-            return httpx.Response(200, json={"data": {"viewer": {"id": "me"}, "teams": {"nodes": [{"id": "t1", "states": states}]},
+            return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"}, "teams": {"nodes": [{"id": "t1", "states": states}]},
                 "issueLabels": {"nodes": []}}})
         if "projects" in body["query"]:
             return httpx.Response(200, json={"data": {"team": {"projects": {"nodes": []}}}})
