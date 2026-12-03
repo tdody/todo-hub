@@ -455,13 +455,25 @@ export interface BalanceStats {
   target: number;
 }
 
-/** For Wrap my day. A source that cannot be read gives null counts and its error. */
+/** For Wrap my day. A source that cannot be read gives null counts and its error, and no stars. */
 export interface TodayStats {
   opened: number | null;
   linear_error: string | null;
   reviewed: number | null;
   merged: number | null;
   github_error: string | null;
+  stars: Star[] | null;           // this week's, for the night sky; null when neither source can be read
+}
+
+/** A star of the night sky: an issue closed or a pull request merged this week. Its group is a client, a project
+ *  or a repo, or null (no project); its weight is the issue's priority or the pull request's lines changed. */
+export interface Star {
+  kind: "closed" | "merged";
+  group: string | null;
+  at: string;
+  ref: string;
+  title: string;
+  weight: number;
 }
 
 export interface IssueWeeks {
