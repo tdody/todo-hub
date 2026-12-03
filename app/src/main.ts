@@ -2209,6 +2209,7 @@ const WRAPUP_FROM = 17;                   // without Claude's wrap-up, the dusk 
 const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last pressed
 const RISE_MS = 2400;                     // the sunrise, from night to the band
 const WRAPPED = "todohub.wrapped";        // when Wrap my day was last pressed, local time: "2026-12-01T21:43"
+const CLOSED_UNREAD = "Couldn't read today's closed issues from Linear.";   // when the brief could not read Linear (b.error)
 
 type Moment = "cover" | "day" | "wrapup";
 
@@ -2562,8 +2563,8 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const plannedDone = planned.filter((x) => doneIdents.has(x)).length;
   const doneN = b.completed_today.length;
   const left = ctx.list.filter((i) => isOpen(i)).length;
-  const headline = planned.length
-    ? `${plannedDone} of ${planned.length} planned done${doneN > plannedDone ? `, plus ${doneN - plannedDone} more` : ""}.`
+  const headline = b.error ? CLOSED_UNREAD
+    : planned.length ? `${plannedDone} of ${planned.length} planned done${doneN > plannedDone ? `, plus ${doneN - plannedDone} more` : ""}.`
     : doneN || left ? `${doneN} done today, ${left} still open.` : "A quiet day: nothing planned, nothing closed.";
   const go = (i: Issue) => selectToday(i.id);
   const tomorrow = b.next_day;
@@ -2587,7 +2588,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
               h("button", { class: "start", onclick: () => void wrapDay(b),
                 title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
                   : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
-      ...(wrapped ? dayCounts(b, state.wrapStats) : []),
+      ...(wrapped ? dayCounts(b, state.wrapStats) : b.error ? [linearErrorLine(b.error)] : []),
       w?.summary ? h("p", { class: "sum" }, ...claudeText(w.summary, go))
         : h("p", { class: "sum" }, b.wrapup_run?.status === "running" ? "" : "Claude's wrap-up comes in with the 4 PM sweep."),
       h("div", { class: "td-by-row" },
@@ -2657,6 +2658,9 @@ function readWrapStats() {
     });
 }
 
+/** The line under the score that says why Linear's numbers are missing. */
+const linearErrorLine = (why: string) => h("p", { class: "counts-err" }, `Couldn't read issues from Linear: ${why}`);
+
 /** A figure of the day: the number, a dash when its source can't be read, or a hidden 0 that keeps its place until the
  *  numbers come. */
 function dayFig(s: TodayStats | null, count: number | null, word: string, mark: Child = ""): HTMLElement {
@@ -2668,7 +2672,7 @@ function dayFig(s: TodayStats | null, count: number | null, word: string, mark: 
 function countErrors(b: Brief, s: TodayStats | null): Node[] {
   const linear = s?.linear_error ?? b.error;
   return [
-    ...(s && linear ? [h("p", { class: "counts-err" }, `Couldn't read issues from Linear: ${linear}`)] : []),
+    ...(s && linear ? [linearErrorLine(linear)] : []),
     ...(s?.github_error ? [h("p", { class: "counts-err" }, `Couldn't read pull requests from GitHub: ${s.github_error}`)] : []),
   ];
 }
@@ -3018,7 +3022,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
       ...(ctx.moment === "wrapup"
         ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${weekday(ctx.b.next_day)}'s list is ready.`),
             ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
-        : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.completed_today.length} done. The wrap-up comes in with the 4 PM sweep.`)])));
+        : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`} The wrap-up comes in with the 4 PM sweep.`)])));
   }
   const body = ctx.off.includes(i) ? offStage(i, ctx) : ctx.moment === "wrapup" ? wrapStage(i, ctx) : focusStage(i, ctx);
   return h("article", { class: "td-st", "aria-label": i.identifier }, ...body);

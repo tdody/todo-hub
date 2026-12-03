@@ -884,6 +884,18 @@ def test_reply_drafts_kept_for_asks_and_saved_to_gmail(tmp_path):
 
 
 # ---- morning brief and wrap-up ----------------------------------------------------------------
+def test_brief_when_linear_fails(env, monkeypatch):
+    """Today reads `error` to say that Linear could not be read: the closed issues are then [], not a count of 0."""
+    from todohub.linear import LinearError
+    client, _, fake, _ = env
+    def down(*args):
+        raise LinearError("Linear is down.")
+    monkeypatch.setattr(fake, "my_completed_issues", down)
+    r = client.get("/api/brief")
+    assert r.status_code == 200
+    assert r.json()["completed_today"] == [] and r.json()["error"] == "Linear is down."
+
+
 def test_agenda_brief_and_carry_over(env, monkeypatch):
     from todohub import api as api_mod
     client, db, fake, _ = env
