@@ -143,3 +143,26 @@ def test_weeks_follow_the_macs_time_zone(monkeypatch):
     monkeypatch.setenv("TZ", "America/Los_Angeles")
     assert stats.local_date("2026-11-30T07:00:00Z") == date(2026, 11, 29)    # Sunday 11 PM in LA, Monday in New York
     assert stats.week_start(stats.local_date("2026-11-30T07:00:00Z")) == date(2026, 11, 23)
+
+
+def test_sky_groups_issues_and_pull_requests():
+    def issue(ident, client=None, project=None, at="2026-11-12T15:00:00Z", priority=2):
+        return {"identifier": ident, "title": f"Title {ident}", "client": client, "project": project, "completed_at": at,
+                "priority": priority}
+    def pr(repo, number, refs=(), at="2026-11-12T16:00:00Z", lines=120):
+        return {"repo": repo, "number": number, "title": f"PR {number}", "merged_at": at, "lines": lines, "refs": list(refs)}
+    closed = [issue("ENG-1", client="Globex", project="Forecast models"), issue("ENG-2", project="Forecast models", at="2026-11-12T14:00:00Z"),
+              issue("ENG-3")]
+    prs = [pr("acme/models", 81, ["ENG-2"]),                    # names a closed issue: its group
+           pr("acme/models", 82, ["ENG-3"]),                    # names an issue with no project: no group
+           pr("acme/todo-hub", 140),                            # the repo's name matches a project
+           pr("acme/todo-hub", 141, ["ENG-9", "ENG-1"]),        # the closed issue it names wins over the repo's project
+           pr("acme/periscope", 7, at="2026-11-12T13:00:00Z")]  # else the repo is the group
+    stars = stats.sky(closed, prs, ["Forecast models", "TodoHub"])
+    assert [(s["kind"], s["ref"], s["group"]) for s in stars] == [
+        ("merged", "periscope #7", "periscope"), ("closed", "ENG-2", "Forecast models"), ("closed", "ENG-1", "Globex"),
+        ("closed", "ENG-3", None), ("merged", "models #81", "Forecast models"), ("merged", "models #82", None),
+        ("merged", "todo-hub #140", "TodoHub"), ("merged", "todo-hub #141", "Globex")]      # a client wins over a project
+    assert stars[1] == {"kind": "closed", "group": "Forecast models", "at": "2026-11-12T14:00:00Z", "ref": "ENG-2",
+                        "title": "Title ENG-2", "weight": 2}
+    assert stars[0]["weight"] == 120

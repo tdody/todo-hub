@@ -10,6 +10,7 @@ import pytest
 from todohub import stats, sweep, tools
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
 from todohub.db import DB
+from todohub.linear import LinearError
 from conftest import FakeLinear
 
 FAKE_CLAUDE = textwrap.dedent("""\
@@ -39,6 +40,8 @@ FAKE_CLAUDE = textwrap.dedent("""\
     print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "num_turns": 7,
                       "total_cost_usd": 0.12, "result": "slack: 1", "permission_denials": []}}))
 """)
+
+ADA = sweep.User("Ada Lovelace")
 
 
 @pytest.fixture
@@ -81,7 +84,7 @@ def test_sweep_end_to_end(settings):
     assert "mcp__claude_ai_Gmail__search_threads" in allowed
     assert {"mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__reply",
             "mcp__claude_ai_Gmail__forward", "mcp__claude_ai_Gmail__trash_thread"} <= set(denied)
-    assert "### Linear: mentions of Thibault" in prompt and "(no new mentions)" in prompt
+    assert "### Linear: mentions of Ada since" in prompt and "(no new mentions)" in prompt
     assert by_source["linear"]["ok"] and by_source["github"]["ok"]
     assert by_source["github"]["detail"] == "Off: gh is not installed"
     assert "### Google Calendar: meeting prep for" in prompt
@@ -117,10 +120,10 @@ def test_bad_output(settings, tmp_path):
 def test_gmail_section_when_configured(settings):
     settings.gmail_tools = ["mcp__claude_ai_Gmail__search_threads"]
     from datetime import datetime, timezone
-    text = sweep.build_prompt(settings, datetime.now(timezone.utc), ["Acme"], [], [])
+    text = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), ["Acme"], [], [])
     assert "### Gmail" in text and "### Slack" in text and "### Grain" in text
     settings.gmail_tools = []
-    assert "### Gmail" not in sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [])
+    assert "### Gmail" not in sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
 
 
 def test_capture_run(settings):
@@ -308,8 +311,8 @@ def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     db.finish_run(run, "ok")
     assert not sweep.meeting_prep_due(db, now)                   # done this morning
     assert sweep.meeting_prep_due(db, now + timedelta(days=1))   # due again tomorrow
-    with_prep = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [])
-    without = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [], meeting_prep=False)
+    with_prep = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
+    without = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [], meeting_prep=False)
     assert "meeting prep" in with_prep and "### Google Calendar" not in without
     nxt = sweep.next_working_day(datetime.now(stats.local_tz()).date()).isoformat()
     assert f"`report_agenda` a second time with day {nxt}" in with_prep               # tomorrow, for the wrap-up
@@ -403,7 +406,7 @@ def test_hubspot_section_when_configured(settings):
     settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
     since = datetime(2026, 11, 4, 20, 0, tzinfo=timezone.utc)          # the other sources' window
     hubspot = {"hubspot": datetime(2026, 11, 4, 10, 0, tzinfo=stats.local_tz())}  # 15:00 UTC
-    text = sweep.build_prompt(settings, since, [], [], [], sinces=hubspot)
+    text = sweep.build_prompt(settings, ADA, since, [], [], [], sinces=hubspot)
     section = text.split("### HubSpot")[1].split("###")[0]
     assert "2026-11-04T13:00:00Z" in section                  # the window start, minus the 2-hour overlap
     assert "hubspot_owner_assigneddate" in section and "ticket:<id>" in section and "note:<id>" in section
@@ -416,7 +419,7 @@ def test_hubspot_section_when_configured(settings):
     assert "`TASK`" not in section                            # HubSpot tasks are Grain's action items
     assert "HubSpot tickets and notes" in text.split("## Safety")[1][:600]
     settings.hubspot_tools = []
-    assert "### HubSpot" not in sweep.build_prompt(settings, since, [], [], [], sinces=hubspot)
+    assert "### HubSpot" not in sweep.build_prompt(settings, ADA, since, [], [], [], sinces=hubspot)
 
 
 def test_sweep_may_read_hubspot_but_never_write(settings, tmp_path):
@@ -471,7 +474,7 @@ def test_watched_section_rechecks_hubspot_tickets_only():
 
 
 def test_prompt_tells_the_sweep_to_close_finished_tickets(settings):
-    text = sweep.build_prompt(settings, datetime.now(timezone.utc), [], [], [])
+    text = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
     assert "ticket:<id>#closed" in text and "Ticket closed in HubSpot on" in text
 
 
@@ -539,12 +542,12 @@ def test_connector_outage_reads_the_status_page_only_when_a_connector_source_fai
 def test_client_rule_looks_up_hubspot_only_when_it_can(settings):
     now = datetime.now(timezone.utc)
     settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
-    for text in (sweep.build_prompt(settings, now, ["Globex"], [], []),
-                 sweep.build_capture_prompt(settings, "a note", ["Globex"], [])):
+    for text in (sweep.build_prompt(settings, ADA, now, ["Globex"], [], []),
+                 sweep.build_capture_prompt(settings, ADA, "a note", ["Globex"], [])):
         assert "`lifecyclestage` is `customer`" in text and "A prospect or a partner gets no client" in text
     settings.hubspot_tools = []
-    for text in (sweep.build_prompt(settings, now, ["Globex"], [], []),
-                 sweep.build_capture_prompt(settings, "a note", ["Globex"], [])):
+    for text in (sweep.build_prompt(settings, ADA, now, ["Globex"], [], []),
+                 sweep.build_capture_prompt(settings, ADA, "a note", ["Globex"], [])):
         assert "lifecyclestage" not in text and "full name from the message, never its initials" in text
 
 
@@ -552,10 +555,10 @@ def test_the_sweep_uses_the_macs_time_zone(monkeypatch, settings):
     from todohub import calendar_block
     monkeypatch.setenv("TZ", "Asia/Tokyo")
     assert sweep._fmt(datetime(2026, 11, 30, 0, 0, tzinfo=timezone.utc)) == "Mon 2026-11-30 09:00 JST"
-    assert "(2026-11-30, Asia/Tokyo)" in sweep.agenda_step(date(2026, 11, 30))
+    assert "(2026-11-30, Asia/Tokyo)" in sweep.agenda_step(ADA, date(2026, 11, 30))
     start = datetime(2026, 11, 30, 9, 0, tzinfo=stats.local_tz())
     assert "- Time zone: Asia/Tokyo\n" in calendar_block.block_prompt("Focus", "", start, 30)
-    assert "(Asia/Tokyo)" in sweep.source_sections(settings, datetime.now(timezone.utc), meeting_prep=True)
+    assert "(Asia/Tokyo)" in sweep.source_sections(settings, ADA, datetime.now(timezone.utc), meeting_prep=True)
 
 
 INIT_TOOLS = ["Read", "ToolSearch", "mcp__claude_ai_Slack__slack_read_thread",
@@ -594,3 +597,36 @@ def test_a_failed_start_up_check_keeps_the_built_in_deny_list(settings, monkeypa
     denied = _flag_values(sweep.one_off_command(settings, "Create the event.", ["x"], 3), "--disallowedTools")
     assert denied == [*sweep.DISALLOWED_TOOLS, *sweep.denied_servers(settings), "mcp__todo-db"]
     assert "not logged in" in caplog.text
+
+
+def test_prompts_are_about_the_linear_account_holder(settings):
+    settings.about_me = "a staff engineer (mostly development)"
+    sweep.run_sweep(settings)
+    argv = json.loads((settings.home / "argv.json").read_text())
+    prompt = argv[argv.index("-p") + 1]
+    assert prompt.startswith("You are running an unattended, read-only sweep for Ada Lovelace, "
+                             "a staff engineer (mostly development). Your job is to find **tasks for Ada**")
+    assert "Ada's open Linear issues" in prompt
+
+    now = datetime.now(timezone.utc)
+    assert sweep.build_prompt(settings, ADA, now, [], [], []).startswith(
+        "You are running an unattended, read-only sweep for Ada Lovelace. Your job")
+
+
+def test_runs_use_the_last_linear_name_and_go_on_without_one(settings, monkeypatch, caplog):
+    class Down:
+        def __init__(self, key):
+            raise LinearError("Linear is down")
+
+    def prompt():
+        argv = json.loads((settings.home / "argv.json").read_text())
+        return argv[argv.index("-p") + 1]
+
+    sweep.run_sweep(settings)                                             # Linear answers: its name is saved
+    monkeypatch.setattr(sweep, "Linear", Down)
+    assert sweep.run_sweep(settings)["status"] == "ok" and "**tasks for Ada**" in prompt()   # the saved name
+    DB(settings.db_path).set_meta("viewer_name", "")                      # Linear has never answered on this Mac
+    assert sweep.run_sweep(settings)["status"] == "ok" and "**tasks for the user**" in prompt()
+    sweep.run_capture(settings, "https://example.slack.com/archives/C9/p20")
+    assert prompt().startswith("You are capturing a task for the user. He asked you")
+    assert "No name from Linear yet" in caplog.text

@@ -1085,8 +1085,8 @@ main.fit { padding-bottom: 16px; }
   border-top: 1px solid rgba(255,255,255,.2); font-size: 13px; }
 .dk .tmr b { font-weight: 600; color: #f4c08a; }
 
-/* Wrap my day: the evening twin of Start my day, then nightfall in place. The sun sets behind the hills,
-   night comes in and the day's numbers join the score: 1.8 s, picked up where it was after a re-render. */
+/* Wrap my day: the evening twin of Start my day. It opens the night cover (below); Good night closes it to this dusk,
+   wrapped: night, the day's numbers and the score. */
 .wrap-go { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 12px; }
 .wrap-go .start { gap: 8px; padding: 6px 16px; font-size: 14px; white-space: nowrap; }
 .wrap-go.done { gap: 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.86); }
@@ -1109,18 +1109,98 @@ main.fit { padding-bottom: 16px; }
 .counts .wait { visibility: hidden; }
 .counts-err { margin: 0 0 2px; font-size: 12px; color: rgba(255,255,255,.78); }
 .counts.rise .f { animation: td-rise 420ms cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--arrived, 0ms) * -1); }
-.td-sky.setting :is(.s-sun, .s-night, .s-stars.wide, .s-hill, .counts em, .tmr .moved) {
-  animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
-.td-sky.setting .s-sun { animation-name: td-set; animation-duration: 1300ms; animation-timing-function: cubic-bezier(.55, 0, .7, .4); }
-.td-sky.setting .s-night { --d: 200ms; animation-name: td-fade-in; animation-duration: 1600ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
-.td-sky.setting .s-stars.wide { --d: 1100ms; animation-name: td-fade-in; animation-duration: 700ms; animation-timing-function: ease-out; }
-.td-sky.setting .s-hill { --d: 300ms; animation-name: td-hill-dark; animation-duration: 1400ms; animation-timing-function: ease-in-out; }
-.td-sky.setting .counts em { --d: 700ms; animation-name: td-rise; animation-duration: 420ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-.td-sky.setting .tmr .moved { --d: 1200ms; animation-name: td-fade-in; animation-duration: 400ms; animation-timing-function: ease-out; }
-@keyframes td-set { from { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } to { opacity: 0; transform: translate(-50%, 34px); } }
 @keyframes td-fade-in { from { opacity: 0; } }
-@keyframes td-hill-dark { from { filter: brightness(.32) saturate(.7); } }
 @keyframes td-rise { from { opacity: 0; transform: translateY(4px); } }
+
+/* The night cover: Wrap my day opens it from the dusk. The sun sets, night falls, the text rises, then this week's
+   constellations come out (sky.ts). Good night closes it to the wrapped dusk. */
+.td-sky.nightfall { height: var(--h); background: radial-gradient(45% 80% at 90% 100%, rgba(255,190,120,.42) 0%, rgba(255,190,120,0) 70%),
+  linear-gradient(180deg, #232046 0%, #3d3470 50%, #7a4f86 86%, #c9787a 100%); }      /* the dusk, under the night */
+.td-sky.nightfall .s-dawn, .td-sky.nightfall .s-noon { opacity: 0; }
+.td-sky.nightfall .s-night { background: linear-gradient(180deg, #14122b 0%, #1f1c42 40%, #2c2752 70%, #4a3a68 92%, #6b4a6e 100%); }
+.td-sky.nightfall .s-sun { left: 90%; }
+.td-sky.nightfall .s-hill { filter: brightness(.22) saturate(.6); }
+.td-sky.nightfall .cv { gap: 14px; flex: none; height: calc(var(--h) - 80px); margin-block: 28px 52px; }   /* its final size from the start: fillSky measures it while the cover opens */
+.td-sky.nightfall .cv > :not(.pks) { flex: none; }      /* the list shrinks and scrolls, as on the morning cover */
+.nl { display: flex; flex-wrap: wrap; gap: 12px 0; margin-top: 2px; }
+.nl-g { display: flex; flex-direction: column; gap: 2px; padding-right: 32px; }
+.nl-g + .nl-g { padding-left: 32px; border-left: 1px solid rgba(255,255,255,.2); }
+.nl-l { font-size: 13px; font-weight: 600; color: #f4c08a; }
+.nl-r { display: flex; gap: 24px; }
+.nl .f { display: inline-flex; align-items: baseline; gap: 7px; font-variant-numeric: tabular-nums; }
+.nl .f b { font-size: 40px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+.nl .f small { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: rgba(255,255,255,.86); }
+.nl .na, .nl .na b { color: rgba(255,255,255,.6); }
+.nl .wait { visibility: hidden; }
+.td-sky.nightfall .pks { align-self: stretch; max-width: 560px; }
+.td-sky.nightfall .pk { grid-template-columns: 16px minmax(0, 1fr); align-items: center; padding: 4px 10px; cursor: default; }
+.td-sky.nightfall .pk:hover { background: none; }
+.td-sky.nightfall .pk .box { margin-top: 0; background: #f4b06b; border-color: #f4b06b; color: #2a2145; }
+.td-sky.nightfall .pk .k { margin-right: 8px; font-size: 12px; color: rgba(255,255,255,.76); }
+.td-sky.nightfall .pn { font-weight: 600; }
+.td-sky.nightfall .cv.nolist .pks, .td-sky.nightfall .cv.nolist .tally.long, .td-sky.nightfall .cv:not(.nolist) .tally.short { display: none; }
+.td-sky.nightfall .start { white-space: nowrap; }
+
+/* The sunset, 2 s, picked up where it was after a re-render (--elapsed): the cover opens from the dusk's height, the
+   sun grows low on the right and sets, night falls, then the text rises. */
+.td-sky.nightfall, .td-sky.nightfall > :is(.s-night, .s-stars, .s-sun, .s-hill), .td-sky.nightfall .cv > * {
+  animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
+.td-sky.nightfall { animation-name: td-night-open; animation-duration: 1100ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+.td-sky.nightfall > .s-night { --d: 150ms; animation-name: td-fade-in; animation-duration: 1500ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+.td-sky.nightfall > .s-stars { --d: 1200ms; animation-name: td-fade-in; animation-duration: 800ms; animation-timing-function: ease-out; }
+.td-sky.nightfall > .s-sun { animation-name: td-night-sun; animation-duration: 2000ms; animation-timing-function: cubic-bezier(.45, 0, .55, 1); }
+.td-sky.nightfall > .s-hill { animation-name: td-night-hill; animation-duration: 1100ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+.td-sky.nightfall .cv > * { --d: 1500ms; animation-name: td-rise; animation-duration: 500ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+.td-sky.nightfall .cv > :nth-child(2) { --d: 1600ms; }
+.td-sky.nightfall .cv > :nth-child(3) { --d: 1700ms; }
+.td-sky.nightfall .cv > :nth-child(n + 4) { --d: 1800ms; }
+@keyframes td-night-open { from { height: var(--from); } }
+@keyframes td-night-sun { 0% { width: 26px; height: 26px; bottom: 6px; } 40% { width: 64px; height: 64px; bottom: 30px; } }
+@keyframes td-night-hill { from { height: 18px; filter: brightness(.32) saturate(.7); } }
+
+/* The constellations (sky.ts). A closed issue is a warm round star, a merged pull request a cool four-point one; this
+   week's earlier stars are small and faint. Today's come out in the order of the day (each one's --d). */
+.sky-stage { position: absolute; z-index: 2; pointer-events: none; }
+.sky-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.sky-core { fill: #fff6e6; }
+.sky-s.merged .sky-core { fill: #e6eeff; }
+.sky-s.wk .sky-core { fill: rgba(255,255,255,.45); }
+.sky-hit { fill: transparent; pointer-events: all; }
+.sky-l { stroke: rgba(255,255,255,.34); stroke-width: 1; stroke-linecap: round; stroke-dasharray: var(--len); }
+.sky-l.wk { stroke: rgba(255,255,255,.17); }
+.sky-dust { fill: rgba(235,230,255,.5); }
+.sky-c { transition: opacity .2s ease-out; }
+.sky-stage.hi .sky-c:not(.hi), .sky-stage.hi .sky-milky:not(.hi) { opacity: .28; }
+.sky-stage.hi .sky-lab:not(.hi) { filter: opacity(.28); }
+.sky-stage .sky-c.hi .sky-l { stroke: rgba(255,255,255,.72); }
+.sky-m, .sky-l, .sky-lab, .sky-milky { animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
+.sky-m { animation-name: sky-on; animation-duration: 560ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+.sky-l { animation-name: sky-draw; animation-duration: 380ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+.sky-lab { animation-name: td-fade-in; animation-duration: 420ms; animation-timing-function: ease-out; }
+.sky-milky { --d: 1300ms; animation-name: td-fade-in; animation-duration: 1000ms; animation-timing-function: ease-out; }
+@keyframes sky-on { from { opacity: 0; transform: scale(.2); } }
+@keyframes sky-draw { from { stroke-dashoffset: var(--len); } }
+/* A label: the name, then today's marks with their counts. A button, so it takes focus and lights its constellation. */
+.sky-lab { position: absolute; transform: translateX(-50%); pointer-events: auto; display: flex; flex-direction: column; align-items: center;
+  gap: 1px; padding: 2px 7px; border: 0; border-radius: 6px; background: none; color: #fff; font: inherit; line-height: 1.4;
+  cursor: default; white-space: nowrap; transition: background .12s ease-out; }
+.sky-lab:hover, .sky-lab.hi { background: rgba(255,255,255,.08); }
+.sky-n { font-size: 12px; font-weight: 600; color: rgba(255,255,255,.92); }
+.sky-lab.quiet .sky-n { font-weight: 400; color: rgba(255,255,255,.7); }
+.sky-k { display: inline-flex; gap: 8px; font-size: 12px; color: rgba(255,255,255,.8); font-variant-numeric: tabular-nums; }
+.sky-k > span { display: inline-flex; align-items: center; gap: 3px; }
+.sky-wk { color: rgba(255,255,255,.66); }
+.sky-ico { flex: none; fill: currentColor; }
+.sky-ico.closed { color: #ffe0b0; }
+.sky-ico.merged { color: #cbd9ff; }
+/* What a star was: a small night panel, like the morning cover's checklist. */
+.sky-tip { position: absolute; z-index: 3; width: max-content; max-width: 260px; display: flex; flex-direction: column; gap: 2px;
+  padding: 7px 10px; border-radius: 8px; background: rgba(16, 14, 36, .9); border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 6px 20px rgba(0,0,0,.3); color: #fff; font-size: 12px; line-height: 1.45; transform: translateY(-100%); pointer-events: none; }
+.sky-tip[hidden] { display: none; }
+.sky-tip.flip { transform: translate(-100%, -100%); }
+.sky-tip b { font-weight: 600; color: #f4c08a; font-variant-numeric: tabular-nums; }
+.sky-tip .k { margin-right: 6px; color: rgba(255,255,255,.76); font-variant-numeric: tabular-nums; }
 
 /* Claude's text: the issues it names are chips. */
 .ref { display: inline-flex; align-items: baseline; gap: 5px; padding: 0 6px; border-radius: 6px; font: inherit; font-size: 13px; line-height: 1.5;
@@ -1233,6 +1313,9 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
   .td-hint { display: none; }
   .td-bt .td-then { display: none; }
   .cv { margin: 24px 24px 52px; }
+  .nl .f b { font-size: 28px; }
+  .nl-g { padding-right: 20px; }
+  .nl-g + .nl-g { padding-left: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .td-sky, .td-sky * { animation: none !important; transition: none !important; }
@@ -1429,6 +1512,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 @container (min-width: 1000px) { .ib-why { display: block; } }
 /* The padding keeps the selected card's accent ring inside the scroll box, so its corners aren't clipped. */
 .ib-pane { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; padding: 2px; margin: -2px; }
+.bulk ~ .ib .ib-pane { top: 72px; max-height: calc(100vh - 82px); }     /* under the sticky "N selected" bar */
 .ib-pane .card { margin: 0; padding: 16px 18px; border-radius: 12px; }
 /* In the pane the fields sit on one line and the decision on the next, right-aligned. */
 .ib-pane .card-actions .spacer { flex-basis: 100%; height: 0; }
@@ -1874,3 +1958,4 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .set-repo:hover { background: var(--surface-2); }
 .set-repo-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
 .set-input.set-repo-field { width: min(320px, 100%); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.set-input.set-about { width: min(480px, 100%); }
