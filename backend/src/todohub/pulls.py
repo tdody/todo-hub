@@ -194,14 +194,19 @@ def daily(settings: Settings, env: dict | None = None, today: date | None = None
     monday = stats.week_start(today)
     # shortcut: one page of 100 a week (two busy weeks had 97 in all); page it if a week passes 100.
     week = (f'week: search(query: "{_merged(monday, (today - monday).days + 1)}", type: ISSUE, first: 100) '
-            "{ nodes { ... on PullRequest { repository { nameWithOwner } number title url mergedAt additions deletions headRefName } } }")
+            "{ nodes { ... on PullRequest { repository { nameWithOwner } number title mergedAt additions deletions headRefName } } }")
     query = f'{{ merged: search(query: "{_merged(today, 1)}", type: ISSUE, first: 0) {{ issueCount }} {week} {_reviewed(today)} }}'
     data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
-    merged_prs = [{"repo": pr["repository"]["nameWithOwner"], "number": pr["number"], "title": pr["title"], "url": pr["url"],
-                   "merged_at": pr["mergedAt"], "lines": pr["additions"] + pr["deletions"], "branch": pr["headRefName"]}
+    merged_prs = [{"repo": pr["repository"]["nameWithOwner"], "number": pr["number"], "title": pr["title"],
+                   "merged_at": pr["mergedAt"], "lines": pr["additions"] + pr["deletions"], "refs": _refs(pr)}
                   for pr in data["week"]["nodes"] if pr]
     return {"merged": data["merged"]["issueCount"], "reviewed": sum(d == today for d, _, _ in _review_days(data)),
             "merged_prs": merged_prs}
+
+
+def _refs(pr: dict) -> list[str]:
+    """The Linear issues a pull request names in its branch or its title, such as ENG-12."""
+    return list(dict.fromkeys(m.upper() for m in ISSUE_REF.findall(f"{pr['headRefName']} {pr['title']}")))
 
 
 def _link_stacks(mine: list[dict]) -> list[dict]:
@@ -236,7 +241,7 @@ def shape(pr: dict, me: str) -> dict:
         "reviewers": [{"login": w, "state": "waiting", "at": asked.get(w)} for w in waiting if w != me]
                      + [{"login": login, "state": r["state"].lower(), "at": r["submittedAt"]}
                         for login, r in others.items() if login not in waiting],
-        "refs": list(dict.fromkeys(m.upper() for m in ISSUE_REF.findall(f"{pr['headRefName']} {pr['title']}"))),
+        "refs": _refs(pr),
         # For the review tab: when you were asked (your own request, else the team's), and when you last reviewed it.
         "asked_at": asked.get(me) or max((asked[w] for w in waiting if w in asked), default=pr["createdAt"]),
         "reviewed_at": (pr["viewerLatestReview"] or {}).get("submittedAt"),   # latestReviews leaves out who is asked again

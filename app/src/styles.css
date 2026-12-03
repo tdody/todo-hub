@@ -1085,8 +1085,8 @@ main.fit { padding-bottom: 16px; }
   border-top: 1px solid rgba(255,255,255,.2); font-size: 13px; }
 .dk .tmr b { font-weight: 600; color: #f4c08a; }
 
-/* Wrap my day: the evening twin of Start my day, then nightfall in place. The sun sets behind the hills,
-   night comes in and the day's numbers join the score: 1.8 s, picked up where it was after a re-render. */
+/* Wrap my day: the evening twin of Start my day. It opens the night cover (below); Good night closes it to this dusk,
+   wrapped: night, the day's numbers and the score. */
 .wrap-go { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 12px; }
 .wrap-go .start { gap: 8px; padding: 6px 16px; font-size: 14px; white-space: nowrap; }
 .wrap-go.done { gap: 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.86); }
@@ -1109,29 +1109,19 @@ main.fit { padding-bottom: 16px; }
 .counts .wait { visibility: hidden; }
 .counts-err { margin: 0 0 2px; font-size: 12px; color: rgba(255,255,255,.78); }
 .counts.rise .f { animation: td-rise 420ms cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--arrived, 0ms) * -1); }
-.td-sky.setting :is(.s-sun, .s-night, .s-stars.wide, .s-hill, .counts em, .tmr .moved) {
-  animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
-.td-sky.setting .s-sun { animation-name: td-set; animation-duration: 1300ms; animation-timing-function: cubic-bezier(.55, 0, .7, .4); }
-.td-sky.setting .s-night { --d: 200ms; animation-name: td-fade-in; animation-duration: 1600ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
-.td-sky.setting .s-stars.wide { --d: 1100ms; animation-name: td-fade-in; animation-duration: 700ms; animation-timing-function: ease-out; }
-.td-sky.setting .s-hill { --d: 300ms; animation-name: td-hill-dark; animation-duration: 1400ms; animation-timing-function: ease-in-out; }
-.td-sky.setting .counts em { --d: 700ms; animation-name: td-rise; animation-duration: 420ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-.td-sky.setting .tmr .moved { --d: 1200ms; animation-name: td-fade-in; animation-duration: 400ms; animation-timing-function: ease-out; }
-@keyframes td-set { from { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } to { opacity: 0; transform: translate(-50%, 34px); } }
 @keyframes td-fade-in { from { opacity: 0; } }
-@keyframes td-hill-dark { from { filter: brightness(.32) saturate(.7); } }
 @keyframes td-rise { from { opacity: 0; transform: translateY(4px); } }
 
 /* The night cover: Wrap my day opens it from the dusk. The sun sets, night falls, the text rises, then this week's
    constellations come out (sky.ts). Good night closes it to the wrapped dusk. */
-.td-sky.night { background: radial-gradient(45% 80% at 90% 100%, rgba(255,190,120,.42) 0%, rgba(255,190,120,0) 70%),
+.td-sky.nightfall { height: var(--h); background: radial-gradient(45% 80% at 90% 100%, rgba(255,190,120,.42) 0%, rgba(255,190,120,0) 70%),
   linear-gradient(180deg, #232046 0%, #3d3470 50%, #7a4f86 86%, #c9787a 100%); }      /* the dusk, under the night */
-.td-sky.night .s-dawn, .td-sky.night .s-noon { opacity: 0; }
-.td-sky.night .s-night { background: linear-gradient(180deg, #14122b 0%, #1f1c42 40%, #2c2752 70%, #4a3a68 92%, #6b4a6e 100%); }
-.td-sky.night .s-sun { left: 90%; }
-.td-sky.night .s-hill { filter: brightness(.22) saturate(.6); }
-.td-sky.night .cv { gap: 14px; }
-.td-sky.night .cv > * { flex: none; }
+.td-sky.nightfall .s-dawn, .td-sky.nightfall .s-noon { opacity: 0; }
+.td-sky.nightfall .s-night { background: linear-gradient(180deg, #14122b 0%, #1f1c42 40%, #2c2752 70%, #4a3a68 92%, #6b4a6e 100%); }
+.td-sky.nightfall .s-sun { left: 90%; }
+.td-sky.nightfall .s-hill { filter: brightness(.22) saturate(.6); }
+.td-sky.nightfall .cv { gap: 14px; flex: none; height: calc(var(--h) - 80px); margin-block: 28px 52px; }   /* its final size from the start: fillSky measures it while the cover opens */
+.td-sky.nightfall .cv > :not(.pks) { flex: none; }      /* the list shrinks and scrolls, as on the morning cover */
 .nl { display: flex; flex-wrap: wrap; gap: 12px 0; margin-top: 2px; }
 .nl-g { display: flex; flex-direction: column; gap: 2px; padding-right: 32px; }
 .nl-g + .nl-g { padding-left: 32px; border-left: 1px solid rgba(255,255,255,.2); }
@@ -1142,29 +1132,29 @@ main.fit { padding-bottom: 16px; }
 .nl .f small { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: rgba(255,255,255,.86); }
 .nl .na, .nl .na b { color: rgba(255,255,255,.6); }
 .nl .wait { visibility: hidden; }
-.td-sky.night .pks { align-self: stretch; max-width: 560px; }
-.td-sky.night .pk { grid-template-columns: 16px minmax(0, 1fr); align-items: center; padding: 4px 10px; cursor: default; }
-.td-sky.night .pk:hover { background: none; }
-.td-sky.night .pk .box { margin-top: 0; background: #f4b06b; border-color: #f4b06b; color: #2a2145; }
-.td-sky.night .pk .k { margin-right: 8px; font-size: 12px; color: rgba(255,255,255,.76); }
-.td-sky.night .pn { font-weight: 600; }
-.td-sky.night .cv.nolist .pks { display: none; }
-.td-sky.night .start { white-space: nowrap; }
+.td-sky.nightfall .pks { align-self: stretch; max-width: 560px; }
+.td-sky.nightfall .pk { grid-template-columns: 16px minmax(0, 1fr); align-items: center; padding: 4px 10px; cursor: default; }
+.td-sky.nightfall .pk:hover { background: none; }
+.td-sky.nightfall .pk .box { margin-top: 0; background: #f4b06b; border-color: #f4b06b; color: #2a2145; }
+.td-sky.nightfall .pk .k { margin-right: 8px; font-size: 12px; color: rgba(255,255,255,.76); }
+.td-sky.nightfall .pn { font-weight: 600; }
+.td-sky.nightfall .cv.nolist .pks, .td-sky.nightfall .cv.nolist .tally.long, .td-sky.nightfall .cv:not(.nolist) .tally.short { display: none; }
+.td-sky.nightfall .start { white-space: nowrap; }
 
 /* The sunset, 2 s, picked up where it was after a re-render (--elapsed): the cover opens from the dusk's height, the
    sun grows low on the right and sets, night falls, then the text rises. */
-.td-sky.night, .td-sky.night > :is(.s-night, .s-stars, .s-sun, .s-hill), .td-sky.night .cv > * {
+.td-sky.nightfall, .td-sky.nightfall > :is(.s-night, .s-stars, .s-sun, .s-hill), .td-sky.nightfall .cv > * {
   animation-fill-mode: both; animation-delay: calc(var(--d, 0ms) - var(--elapsed, 0ms)); }
-.td-sky.night { animation-name: td-night-open; animation-duration: 1100ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
-.td-sky.night > .s-night { --d: 150ms; animation-name: td-fade-in; animation-duration: 1500ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
-.td-sky.night > .s-stars { --d: 1200ms; animation-name: td-fade-in; animation-duration: 800ms; animation-timing-function: ease-out; }
-.td-sky.night > .s-sun { animation-name: td-night-sun; animation-duration: 2000ms; animation-timing-function: cubic-bezier(.45, 0, .55, 1); }
-.td-sky.night > .s-hill { animation-name: td-night-hill; animation-duration: 1100ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
-.td-sky.night .cv > * { --d: 1500ms; animation-name: td-rise; animation-duration: 500ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-.td-sky.night .cv > :nth-child(2) { --d: 1600ms; }
-.td-sky.night .cv > :nth-child(3) { --d: 1700ms; }
-.td-sky.night .cv > :nth-child(n + 4) { --d: 1800ms; }
-@keyframes td-night-open { from { height: var(--from, 280px); } }
+.td-sky.nightfall { animation-name: td-night-open; animation-duration: 1100ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+.td-sky.nightfall > .s-night { --d: 150ms; animation-name: td-fade-in; animation-duration: 1500ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }
+.td-sky.nightfall > .s-stars { --d: 1200ms; animation-name: td-fade-in; animation-duration: 800ms; animation-timing-function: ease-out; }
+.td-sky.nightfall > .s-sun { animation-name: td-night-sun; animation-duration: 2000ms; animation-timing-function: cubic-bezier(.45, 0, .55, 1); }
+.td-sky.nightfall > .s-hill { animation-name: td-night-hill; animation-duration: 1100ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+.td-sky.nightfall .cv > * { --d: 1500ms; animation-name: td-rise; animation-duration: 500ms; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+.td-sky.nightfall .cv > :nth-child(2) { --d: 1600ms; }
+.td-sky.nightfall .cv > :nth-child(3) { --d: 1700ms; }
+.td-sky.nightfall .cv > :nth-child(n + 4) { --d: 1800ms; }
+@keyframes td-night-open { from { height: var(--from); } }
 @keyframes td-night-sun { 0% { width: 26px; height: 26px; bottom: 6px; } 40% { width: 64px; height: 64px; bottom: 30px; } }
 @keyframes td-night-hill { from { height: 18px; filter: brightness(.32) saturate(.7); } }
 

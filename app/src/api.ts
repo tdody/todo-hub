@@ -473,7 +473,6 @@ export interface Star {
   at: string;
   ref: string;
   title: string;
-  url: string;
   weight: number;
 }
 

@@ -249,8 +249,8 @@ def test_daily_counts(settings, tmp_path):
                                pr(7, ("raj", "2026-11-12T15:00:00Z")),
                                pr(8, (ME, "2026-11-13T03:30:00Z"))]}}}))       # still Nov 12 in ET
     assert pulls.daily(settings, today=date(2026, 11, 12)) == {"merged": 2, "reviewed": 2, "merged_prs": [
-        {"repo": "initech/platform", "number": 9, "title": "Faster rebins", "url": "https://github.com/initech/platform/pull/9",
-         "merged_at": "2026-11-10T15:00:00Z", "lines": 42, "branch": "me/eng-7-faster-rebins"}]}
+        {"repo": "initech/platform", "number": 9, "title": "Faster rebins",
+         "merged_at": "2026-11-10T15:00:00Z", "lines": 42, "refs": ["ENG-7"]}]}
     assert calls.read_text().split() == ["weekly"]                             # one call, with is:merged
     query = (tmp_path / "query.txt").read_text()
     assert "merged:2026-11-12T00:00:00-05:00..2026-11-12T23:59:59-05:00" in query

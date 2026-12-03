@@ -18,7 +18,7 @@ import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setu
 import { renderMarkdown } from "./markdown";
 import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
 import { drawSky, icon as skyIcon } from "./sky";
-import type { Box as SkyBox } from "./sky";
+import type { Box as SkyBox, SkyDay } from "./sky";
 
 applyTheme();
 import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats } from "./api";
@@ -85,11 +85,10 @@ const state = {
   updateOpen: false,
   balanceOpen: false,                 // Today: the "behind this week" popover under a section's balance line
   planRiseAt: 0,                      // when the sunrise started (ms), so a re-render mid-way doesn't restart it
-  wrapAt: 0,                          // when Wrap my day started the sunset (ms), the same way
   wrapStats: null as TodayStats | null, // Wrap my day: today's issues opened, pull requests reviewed and merged
+  wrapMoved: 0,                       // how many issues Wrap my day moved (⌘Z puts them back)
   nightAt: 0,                         // when Wrap my day opened the night cover (ms); 0 when it is closed
   nightFrom: 0,                       // the dusk's height then (px), which the cover opens from
-  nightMoved: 0,                      // how many issues that Wrap my day moved (⌘Z puts them back)
   todaySel: null as string | null,    // Today: the issue in the reading pane
   todayOffOpen: false,                // Today: the "not on Today" fold (Claude's picks and late issues left out)
   todayDoneOpen: false,               // Today: the "done today" fold
@@ -2197,7 +2196,6 @@ const WRAPUP_FROM = 17;                   // without Claude's wrap-up, the dusk 
 const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last pressed
 const RISE_MS = 2400;                     // the sunrise, from night to the band
 const WRAPPED = "todohub.wrapped";        // when Wrap my day was last pressed, local time: "2026-12-01T21:43"
-const WRAP_MS = 1800;                     // the sunset, from dusk to night
 
 type Moment = "cover" | "day" | "wrapup";
 
@@ -2562,13 +2560,10 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const bits = [firstMeeting ? `${hm12(firstMeeting.start)} ${firstMeeting.title}` : "", dueTomorrow ? `${dueTomorrow} due` : ""].filter(Boolean);
   const wrapped = wrapTime(b);
   const moving = wrapRows(ctx).length;
-  const moved = ctx.list.filter((i) => isOpen(i) && b.next_today.includes(i.id)).length;
-  const elapsed = Date.now() - state.wrapAt;
-  const setting = !!wrapped && elapsed < WRAP_MS;
+  const moved = movedRows(ctx).length;
   if (wrapped) readWrapStats();
   const [night, , , stars, sun, hill] = skyLayers();
-  return h("section", { class: `td-sky dusk${wrapped ? " wrapped" : ""}${setting ? " setting" : ""}`, "aria-label": "Wrap-up",
-    style: setting ? `--elapsed: ${elapsed}ms` : undefined },
+  return h("section", { class: `td-sky dusk${wrapped ? " wrapped" : ""}`, "aria-label": "Wrap-up" },
     night, stars, wrapped ? h("span", { class: "s-stars wide" }) : "", sun, hill,
     h("div", { class: "dk" },
       h("div", { class: "l1" }, h("time", { class: "n" }, new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
@@ -2597,6 +2592,8 @@ function duskView(ctx: TodayCtx): HTMLElement {
 
 /** The rows Wrap my day moves: open, with no step taken yet (moved, re-dated or cleared as Claude said, message copied). */
 const wrapRows = (ctx: TodayCtx) => ctx.list.filter((i) => !isDecided(i, ctx.b));
+/** The open rows already on the next working day's Today list: Wrap my day moved them, or m did. */
+const movedRows = (ctx: TodayCtx) => ctx.list.filter((i) => isOpen(i) && ctx.b.next_today.includes(i.id));
 
 /** "9:43 PM" when Wrap my day ran today, else null. */
 function wrapTime(b: Brief): string | null {
@@ -2608,11 +2605,11 @@ function wrapTime(b: Brief): string | null {
  *  and the sun sets on the day's numbers. ⌘Z puts it all back. */
 async function wrapDay(b: Brief) {
   const ids = wrapRows(todayCtx(b)).map((i) => i.id);
-  const unwrap = () => { savePref(WRAPPED, ""); state.wrapAt = 0; state.nightAt = 0; };
-  state.nightFrom = document.querySelector<HTMLElement>(".td-sky.dusk")?.offsetHeight ?? 0;
-  state.nightMoved = ids.length;
+  const unwrap = () => { savePref(WRAPPED, ""); state.nightAt = 0; };
+  state.nightFrom = document.querySelector<HTMLElement>(".td-sky.dusk")!.offsetHeight;   // w and the button live in it
+  state.wrapMoved = ids.length;
   savePref(WRAPPED, `${b.day}T${nowHM()}`);
-  state.wrapAt = state.nightAt = Date.now();   // the CSS skips the sunset when macOS's Reduce motion is on
+  state.nightAt = Date.now();           // the CSS skips the sunset when macOS's Reduce motion is on
   state.wrapStats = null;
   wrapRead = null;
   render();                             // the sun starts setting now; the rows follow the save
@@ -2676,6 +2673,7 @@ function dayCounts(b: Brief, s: TodayStats | null): Node[] {
 
 // ---- the night cover: Wrap my day opens it, Good night closes it to the wrapped dusk -------------------------------
 const STARS_AT = 2000;                    // after the sunset: today's first star comes out (ms after the cover opens)
+const HILL = 60;                          // the cover's hill (56px in styles.css) and some air: no star sits behind it
 
 /** The night cover: the sun sets, then "Good evening.", the day's numbers, what moves to the next working day and
  *  Good night; this week's constellations fill the sky around them (sky.ts). Its animations pick up where they were
@@ -2683,8 +2681,8 @@ const STARS_AT = 2000;                    // after the sunset: today's first sta
 function nightView(ctx: TodayCtx): HTMLElement {
   const { b } = ctx;
   readWrapStats();
-  const s = state.wrapStats, elapsed = Date.now() - state.nightAt;
-  const moved = ctx.list.filter((i) => isOpen(i) && b.next_today.includes(i.id));
+  const s = state.wrapStats, elapsed = Date.now() - state.nightAt, height = Math.max(560, innerHeight - 92);
+  const moved = movedRows(ctx), back = state.wrapMoved;
   const group = (name: string, ...figs: HTMLElement[]) => h("div", { class: "nl-g" }, h("span", { class: "nl-l" }, name), h("div", { class: "nl-r" }, ...figs));
   const cv = h("div", { class: "cv" },
     h("h2", {}, "Good evening."),
@@ -2697,40 +2695,49 @@ function nightView(ctx: TodayCtx): HTMLElement {
       ...moved.map((i) => h("div", { class: "pk", role: "listitem" }, h("span", { class: "box" }, checkIcon()),
         h("span", { class: "pn" }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
     h("div", { class: "cf" }, h("button", { class: "start", onclick: goodNight }, "Good night", h("kbd", {}, "↵")),
-      h("span", { class: "tally" }, !moved.length ? "Nothing was left to move. ⌘Z undoes the wrap."
-        : state.nightMoved ? `Due dates do not change. ⌘Z puts the ${state.nightMoved} back on today's list.` : "Due dates do not change.")));
+      // With the list: the long line. When the sky needs the list's room (fillSky), the short one names the move.
+      h("span", { class: "tally long" }, !moved.length ? "Nothing was left to move. ⌘Z undoes the wrap."
+        : back ? `Due dates do not change. ⌘Z puts the ${back} back on today's list.` : "Due dates do not change."),
+      moved.length ? h("span", { class: "tally short" }, `${plural(moved.length, "issue")} ${moved.length === 1 ? "moves" : "move"} to `
+        + `${weekday(b.next_day)}. Due dates do not change${back ? `; ⌘Z puts the ${back} back` : ""}.`) : ""));
   const stage = h("div", { class: "sky-stage" });
-  const section = h("section", { class: "td-sky cover night", "aria-label": "Good night",
-    style: `--elapsed: ${elapsed}ms; --from: ${state.nightFrom || 280}px` }, ...skyLayers(), cv, stage);
+  const section = h("section", { class: "td-sky cover nightfall", "aria-label": "Good night",
+    style: `--elapsed: ${elapsed}ms; --from: ${state.nightFrom}px; --h: ${height}px` }, ...skyLayers(), cv, stage);
   const stars = s?.stars;
-  if (stars) requestAnimationFrame(() => { if (section.isConnected) fillSky(section, cv, stage, stars, b, moved.length); });
+  if (stars) {                            // laid out once the cover is in the page, and again when its width changes
+    let laidW = -1;
+    const ro = new ResizeObserver(() => {
+      if (!section.isConnected) return ro.disconnect();
+      if (section.clientWidth === laidW) return;
+      laidW = section.clientWidth;
+      fillSky(section, cv, stage, stars, b, height, moved.length > 0);
+    });
+    ro.observe(section);
+  }
   return section;
 }
 
 /** Draws the constellations in the room the cover's text leaves, at the cover's full height (it may still be opening).
- *  Too little room: the list goes first and the tally names the move; then one row of constellations. */
-function fillSky(section: HTMLElement, cv: HTMLElement, stage: HTMLElement, stars: Star[], b: Brief, moved: number) {
-  const PAD = 20, TOP = 14, W = section.clientWidth - 2 * PAD, H = Math.max(560, innerHeight - 92) - 60 - TOP;
+ *  Too little room: the list goes first (the short tally shows); then one row of constellations. */
+function fillSky(section: HTMLElement, cv: HTMLElement, stage: HTMLElement, stars: Star[], b: Brief, height: number, list: boolean) {
+  const PAD = 20, TOP = 14, W = section.clientWidth - 2 * PAD, H = height - HILL - TOP;
   const textBox = (): SkyBox => {
     const kids = [...cv.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.offsetHeight > 0);
     return [cv.offsetLeft - PAD - 8, cv.offsetTop - TOP - 8, cv.offsetLeft - PAD + 8 + Math.max(...kids.map((el) => el.offsetLeft + el.offsetWidth)),
       cv.offsetTop - TOP + 8 + Math.max(...kids.map((el) => el.offsetTop + el.offsetHeight))];
   };
-  const isToday = (at: string) => isoDay(new Date(at)) === b.day;
-  const start = Math.max(STARS_AT, wrapCountsAt - state.nightAt + 300);
+  const day: SkyDay = { isToday: (at) => isoDay(new Date(at)) === b.day, start: Math.max(STARS_AT, wrapCountsAt - state.nightAt + 300),
+    priority: priorityName };
   Object.assign(stage.style, { left: `${PAD}px`, top: `${TOP}px`, width: `${W}px`, height: `${H}px` });
   stage.style.setProperty("--elapsed", `${Date.now() - state.nightAt}ms`);
-  if (drawSky(stage, W, H, textBox(), stars, isToday, start)) return;
-  if (moved) {
-    cv.classList.add("nolist");
-    cv.querySelector(".tally")!.textContent = `${plural(moved, "issue")} ${moved === 1 ? "moves" : "move"} to ${weekday(b.next_day)}. `
-      + `Due dates do not change${state.nightMoved ? "; ⌘Z puts them back" : ""}.`;
-  }
-  drawSky(stage, W, H, textBox(), stars, isToday, start, true);
+  cv.classList.remove("nolist");
+  if (drawSky(stage, W, H, textBox(), stars, day)) return;
+  if (list) cv.classList.add("nolist");
+  drawSky(stage, W, H, textBox(), stars, day, true);
 }
 
-/** The night cover is open until Good night, and only on the day it was wrapped (the app stays open overnight). */
-const nightOpen = (b: Brief) => !!state.nightAt && !!wrapTime(b);
+/** The night cover is open until Good night, and only on the evening it was wrapped (the app stays open overnight). */
+const nightOpen = (b: Brief) => !!state.nightAt && !!wrapTime(b) && todayMoment(b) === "wrapup";
 
 /** Good night: the cover closes, and the wrapped dusk shows Claude's wrap-up and the numbers. */
 function goodNight() {
@@ -3108,9 +3115,12 @@ function todayKey(e: KeyboardEvent): boolean {
     if (e.key === "x" && pk?.dataset.id) { toggleCover(pk.dataset.id); return true; }
     return false;
   }
-  if (todayMoment(b) === "wrapup" && nightOpen(b) && !e.metaKey && !e.ctrlKey && !e.altKey) {
-    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); goodNight(); return true; }
-    return ["j", "k", "ArrowDown", "ArrowUp", "m", "b", "n", "d", "a", "o", "w"].includes(e.key);   // the list is under the cover
+  if (nightOpen(b)) {
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey, el = document.activeElement;
+    const ours = !el || el === document.body || !!el.closest(".td-sky.nightfall");    // ↵ on a sidebar button presses it
+    if (plain && (e.key === "Escape" || (e.key === "Enter" && ours))) { e.preventDefault(); goodNight(); return true; }
+    // ⌘↵ and j / k would act on the selected row, which is hidden under the cover; the pane's keys find no button.
+    return (e.key === "Enter" && !plain) || (plain && ["j", "k", "ArrowDown", "ArrowUp"].includes(e.key));
   }
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
     const ctx = todayCtx(b);
@@ -3140,7 +3150,7 @@ function todayView(): HTMLElement {
   if (ctx.moment === "cover") {
     return h("div", { class: "td" }, head, coverView(b, false));
   }
-  if (ctx.moment === "wrapup" && nightOpen(b)) return h("div", { class: "td" }, head, nightView(ctx));
+  if (nightOpen(b)) return h("div", { class: "td" }, head, nightView(ctx));
   const rising = !!state.planRiseAt && Date.now() - state.planRiseAt < RISE_MS;
   const sun = sunState();
   const sky = ctx.moment === "wrapup" ? duskView(ctx)

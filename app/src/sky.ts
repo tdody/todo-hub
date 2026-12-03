@@ -5,7 +5,7 @@
 import { h, svg } from "./dom";
 import type { Star } from "./api";
 
-type Box = [number, number, number, number];          // x0, y0, x1, y1
+export type Box = [number, number, number, number];   // x0, y0, x1, y1
 type Figure = { pts: { x: number; y: number }[]; edges: [number, number][]; w: number; h: number };
 type Group = { key: string; week: Star[]; today: Star[] };
 type Item = { g: Group; fig: Figure; scale: number; x: number; y: number; lines: boolean };
@@ -143,11 +143,13 @@ function spread(bodies: { x: number; y: number; w: number; h: number }[], W: num
 
 /** The figures spread over the sky; null when they need more room than it has. */
 function constellations(groups: Group[], W: number, H: number, ex: Box): Item[] | null {
+  if (!groups.length) return [];                        // only the Milky Way
   const free = W * H - overlap([0, 0, W, H], ex);
+  const figs = groups.map((g) => figure(g.key, g.week.length + g.today.length));
   for (let f = 1; f >= 0.45; f -= 0.05) {               // a small sky: smaller figures, to a point
-    const items = groups.map((g) => {
-      const fig = figure(g.key, g.week.length + g.today.length), q = rng(`home:${g.key}`);
-      return { g, fig, scale: f, x: q() * W, y: q() * H, lines: true };
+    const items = groups.map((g, i) => {
+      const q = rng(`home:${g.key}`);
+      return { g, fig: figs[i], scale: f, x: q() * W, y: q() * H, lines: true };
     });
     const bodies = items.map((it) => { const b = boxOf(it); return { x: it.x, y: (b[1] + b[3]) / 2, w: b[2] - b[0], h: b[3] - b[1] }; });
     if (bodies.reduce((a, b) => a + (b.w + 16) * (b.h + 16), 0) > free * 0.62) continue;
@@ -157,25 +159,28 @@ function constellations(groups: Group[], W: number, H: number, ex: Box): Item[] 
   return null;
 }
 
-/** One row along the bottom of the sky, biggest first; the tail folds into "N more" (no lines), no project last. */
+/** One row along the bottom of the sky, biggest first; the tail folds into "N more", no project last. Neither of
+ *  those two is a constellation, so their stars have no lines. */
 function row(groups: Group[], loose: Group | null, W: number, top: number, H: number): Item[] {
   let cells = [...groups].sort((a, b) => b.today.length + b.week.length - a.today.length - a.week.length);
   const room = Math.max(2, Math.floor(W / 150)) - (loose ? 1 : 0);     // a label with "+N this week" takes about 150px
-  const items = (gs: Group[]) => gs.map((g, i, all) => {
-    const cw = W / all.length, fig = figure(g.key, g.week.length + g.today.length, 20);
-    const scale = Math.min(1, (Math.min(cw - 26, 130)) / Math.max(fig.w, 1), (H - 44) / Math.max(fig.h, 1));
-    return { g, fig, scale, x: cw * (i + 0.5), y: top + (H - 38) / 2 + 2, lines: !!g.key && !g.key.endsWith(" more") };
-  });
+  let fold: Group | null = null;
   if (cells.length > room) {
     const tail = cells.slice(room - 1);
-    cells = [...cells.slice(0, room - 1), { key: `${tail.length} more`, week: tail.flatMap((g) => g.week), today: tail.flatMap((g) => g.today) }];
+    fold = { key: `${tail.length} more`, week: tail.flatMap((g) => g.week), today: tail.flatMap((g) => g.today) };
+    cells = [...cells.slice(0, room - 1), fold];
   }
-  return items(loose ? [...cells, { ...loose, key: "No project" }] : cells);
+  const none = loose && { ...loose, key: "No project" };
+  if (none) cells.push(none);
+  return cells.map((g, i) => {
+    const cw = W / cells.length, fig = figure(g.key, g.week.length + g.today.length, 20);
+    const scale = Math.min(1, (Math.min(cw - 26, 130)) / Math.max(fig.w, 1), (H - 44) / Math.max(fig.h, 1));
+    return { g, fig, scale, x: cw * (i + 0.5), y: top + (H - 38) / 2 + 2, lines: g !== fold && g !== none };
+  });
 }
 
 // ---- drawing ----
 const FOUR = "M0-5.2L1.1-1.1 5.2 0 1.1 1.1 0 5.2-1.1 1.1-5.2 0-1.1-1.1Z";
-const PRIORITY = ["No", "Urgent", "High", "Medium", "Low"];
 const radius = (s: Star) => s.kind === "closed" ? [2.2, 3.8, 3.1, 2.5, 1.9][s.weight] ?? 2.2 : s.weight > 500 ? 3.6 : s.weight > 50 ? 2.9 : 2.2;
 function mark(s: Star, dim: boolean): SVGElement {
   const R = radius(s) * (dim ? 0.6 : 1);
@@ -191,14 +196,17 @@ export function icon(kind: Star["kind"]): SVGElement {
 const when = (s: Star, today: boolean) => new Date(s.at).toLocaleString([], today ? { hour: "numeric", minute: "2-digit" }
   : { weekday: "short", hour: "numeric", minute: "2-digit" });
 
+/** What the sky needs from the page: which stars are today's, when today's first one comes out (ms after the cover
+ *  opened), and a priority's name. */
+export type SkyDay = { isToday: (at: string) => boolean; start: number; priority: (value: number) => string };
+
 /**
- * Draws the night sky in `stage` (W × H), around the text box `ex` (stage coordinates), starting today's stars
- * `start` ms after the cover opened. Returns false when the constellations need more room than the sky has.
- * With `squeeze`, a sky that is too small gets one row of constellations along its bottom instead.
+ * Draws the night sky in `stage` (W × H), around the text box `ex` (stage coordinates). Returns false when the
+ * constellations need more room than the sky has. With `squeeze`, a sky that is too small gets one row of
+ * constellations along its bottom instead.
  */
-export type { Box };
-export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars: Star[], isToday: (at: string) => boolean,
-                        start: number, squeeze = false): boolean {
+export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars: Star[], day: SkyDay, squeeze = false): boolean {
+  const { isToday, start } = day;
   const byKey = new Map<string, Group>();
   for (const s of stars) {
     const key = s.group ?? "";
@@ -231,7 +239,7 @@ export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars
   const label = (g: Group, name: string, x: number, y: number, d: number) => {
     const c = g.today.filter((s) => s.kind === "closed").length, m = g.today.length - c;
     labels.push(h("button", { class: `sky-lab${g.today.length ? "" : " quiet"}`, "data-g": g.key, style: `left: ${x.toFixed(0)}px; top: ${y.toFixed(0)}px; --d: ${d}ms`,
-      "aria-label": `${name}: ${[c && `${c} closed`, m && `${m} merged`].filter(Boolean).join(", ") || "nothing today"}${g.week.length ? `, ${g.week.length} earlier this week` : ""}` },
+      "aria-label": `${name}: ${[c && `${c} closed`, m && `${m} merged`].filter(Boolean).join(", ") || "nothing today"}${g.week.length ? `, +${g.week.length} this week` : ""}` },
       h("span", { class: "sky-n" }, name),
       h("span", { class: "sky-k" }, c ? h("span", {}, icon("closed"), String(c)) : "", m ? h("span", {}, icon("merged"), String(m)) : "",
         g.week.length ? h("span", { class: "sky-wk" }, `+${g.week.length} this week`) : "")));
@@ -289,7 +297,7 @@ export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars
       svg("radialGradient", { id: "sky-band" }, svg("stop", { offset: 0, "stop-color": "#cfc6ff", "stop-opacity": 0.16 }),
         svg("stop", { offset: 0.6, "stop-color": "#cfc6ff", "stop-opacity": 0.06 }), svg("stop", { offset: 1, "stop-color": "#cfc6ff", "stop-opacity": 0 }))),
     ...parts);
-  // Hover or focus: the constellation lights up and the others dim; a star says what it was.
+  // Hover or focus a name: its constellation lights up and the others dim. Hover a star: it says what it was.
   const light = (key: string | null) => {
     stage.classList.toggle("hi", key !== null);
     stage.querySelectorAll<HTMLElement | SVGElement>("[data-g]").forEach((el) => el.classList.toggle("hi", el.dataset.g === key));
@@ -302,8 +310,8 @@ export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars
     if (!found) { if (!lab) tip.hidden = true; return; }
     const [s, key] = found;
     light(key);
-    const weight = s.kind === "closed" ? `${PRIORITY[s.weight] ?? "No"} priority` : `${s.weight} lines`;
-    tip.replaceChildren(h("b", {}, `${s.kind === "closed" ? "Closed" : "Merged"} ${when(s, isToday(s.at))} · ${weight}`),
+    const weight = s.kind === "merged" ? `${s.weight} lines` : s.weight ? `${day.priority(s.weight)} priority` : "";
+    tip.replaceChildren(h("b", {}, [`${s.kind === "closed" ? "Closed" : "Merged"} ${when(s, isToday(s.at))}`, weight].filter(Boolean).join(" · ")),
       h("span", {}, h("span", { class: "k" }, s.ref), s.title));
     const box = stage.getBoundingClientRect(), rr = st.getBoundingClientRect(), x = rr.left - box.left + rr.width / 2;
     tip.classList.toggle("flip", x > box.width - 280);
