@@ -115,6 +115,10 @@ class PromptIn(BaseModel):
     prompt: str = Field(max_length=8000)       # empty: back to the default
 
 
+class AboutMeIn(BaseModel):
+    about_me: str = Field(max_length=500)
+
+
 class RepoIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)       # a folder in a git repo; ~ is allowed
 
@@ -337,6 +341,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()
+                db.set_meta("viewer_name", cache["meta"].viewer_name)
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
                 db.set_meta("projects", [p["name"] for p in cache["meta"].projects])
             return cache["meta"]
@@ -423,6 +428,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta(refresh)
         return {
             "team_key": settings.team_key,
+            "viewer_name": m.viewer_name,          # the Linear key's owner: whose tasks the sweep looks for
             "states": m.states,
             "client_labels": [l["name"] for l in m.client_labels],
             "projects": [p["name"] for p in m.projects],
@@ -475,6 +481,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
+            "about_me": settings.about_me,
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
@@ -523,6 +530,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if (body.latitude is None) != (body.longitude is None):
             raise HTTPException(400, "Give both latitude and longitude, or neither")
         save_override("daylight", body.model_dump())
+        return settings_body()
+
+    @app.put("/api/settings/about-me", dependencies=auth)
+    def set_about_me(body: AboutMeIn) -> dict:
+        """What you do, which each Claude run reads after your name. It replaces about_me in config.toml."""
+        save_override("about_me", " ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)

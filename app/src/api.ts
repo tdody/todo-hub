@@ -242,6 +242,7 @@ export interface PullWeeks {
 
 export interface Meta {
   team_key: string;
+  viewer_name: string;            // the Linear key's owner: whose tasks the sweep looks for
   states: State[];
   client_labels: string[];
   projects: string[];
@@ -320,6 +321,7 @@ export interface AppSettings {
   sources: SettingsSource[];
   schedule: Schedule;
   daylight: { place: string; latitude: number | null; longitude: number | null };
+  about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   start: StartSettings;
 }
 
@@ -688,6 +690,7 @@ export const api = {
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),
   installSchedule: () => call<AppSettings>("POST", "/api/settings/schedule/install"),
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),
+  setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),

@@ -183,6 +183,20 @@ def test_settings_api_prompts():
     assert client.put("/api/settings/prompts/other", json={"prompt": "x"}).status_code == 422
 
 
+def test_settings_api_about_you(tmp_home):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text('[sweep]\nabout_me = "a data scientist"\n')
+    client, settings, _ = client_for()
+    assert client.get("/api/meta").json()["viewer_name"] == "Ada Lovelace"     # the app reads Linear on start
+    assert DB(settings.db_path).get_meta("viewer_name") == "Ada Lovelace"       # for a sweep before the first one
+    assert client.get("/api/settings").json()["about_me"] == "a data scientist"
+    r = client.put("/api/settings/about-me", json={"about_me": " a staff\nengineer "})
+    assert r.status_code == 200 and r.json()["about_me"] == "a staff engineer"   # one line
+    assert load_settings().about_me == "a staff engineer"                      # each sweep reads it when it starts
+    assert client.put("/api/settings/about-me", json={"about_me": ""}).json()["about_me"] == ""
+    assert load_settings().about_me == ""                                      # empty in Settings: none, not config.toml's
+
+
 def test_a_chat_prompt_that_starts_with_a_slash_is_refused():
     client, _, _ = client_for()
     r = client.put("/api/settings/prompts/chat", json={"prompt": " /review {identifier}"})

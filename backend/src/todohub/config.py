@@ -377,6 +377,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.daylight_place = str(day.get("place") or "")[:80]
         s.daylight_latitude = _coord(day.get("latitude"), 90)
         s.daylight_longitude = _coord(day.get("longitude"), 180)
+    if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty
+        s.about_me = data["about_me"].strip()
     start = data.get("start")
     if isinstance(start, dict):
         if isinstance(start.get("repos"), list):
