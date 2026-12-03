@@ -428,6 +428,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta(refresh)
         return {
             "team_key": settings.team_key,
+            "viewer_name": m.viewer_name,          # the Linear key's owner: whose tasks the sweep looks for
             "states": m.states,
             "client_labels": [l["name"] for l in m.client_labels],
             "projects": [p["name"] for p in m.projects],
@@ -480,7 +481,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
-            "you": {"name": db.get_meta("viewer_name", ""), "about_me": settings.about_me},
+            "about_me": settings.about_me,
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
@@ -534,7 +535,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.put("/api/settings/about-me", dependencies=auth)
     def set_about_me(body: AboutMeIn) -> dict:
         """What you do, which each Claude run reads after your name. It replaces about_me in config.toml."""
-        save_override("about_me", body.about_me.strip())
+        save_override("about_me", " ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)

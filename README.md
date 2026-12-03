@@ -306,7 +306,7 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 | `sweep.about_me` | empty | What you do, in a few words. It follows your name in the prompts: "Ada Lovelace, a staff engineer (about half client work, half development)". Your name comes from your Linear account. **Settings → You → About you** replaces this value |
 | `sweep.slack_tools` / `gmail_tools` / `grain_tools` / `calendar_tools` / `hubspot_tools` | read-only lists | `[]` turns that source off |
 | `sweep.linear_mentions` / `github_reviews` | `true` | The two sources read without Claude's connectors |
-| `settings.json` (same folder) | none | Written by the Settings page: sources added, paused or removed; the schedule; the Daylight place; the repos and prompts. Wins over config.toml for those. Delete it to go back to config.toml |
+| `settings.json` (same folder) | none | Written by the Settings page: About you; sources added, paused or removed; the schedule; the Daylight place; the repos and prompts. Wins over config.toml for those. Delete it to go back to config.toml |
 | `sweep.gmail_account` | empty | Your Gmail address, used in "Open in Gmail" links. Empty: the links open the first Google account signed in to the browser |
 | `sweep.extra_denied_servers` | `[]` | Your own MCP servers that no Claude run of TodoHub may use: sweeps, captures, the plan, the midday note, the wrap-up, Block time and Save as Gmail draft |
 | `sweep.gh_path` | `gh` | GitHub CLI |

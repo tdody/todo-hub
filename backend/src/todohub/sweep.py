@@ -96,7 +96,7 @@ UNNAMED = "the user"          # in the prompts until Linear has answered once on
 @dataclass(frozen=True)
 class User:
     """Whose tasks a run looks for: the name on the Linear account ("" until Linear has answered once on
-    this Mac), and ``about_me`` from config.toml."""
+    this Mac), and ``about_me`` (Settings → You, else config.toml)."""
     name: str
     about_me: str = ""
 

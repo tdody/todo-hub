@@ -242,6 +242,7 @@ export interface PullWeeks {
 
 export interface Meta {
   team_key: string;
+  viewer_name: string;            // the Linear key's owner: whose tasks the sweep looks for
   states: State[];
   client_labels: string[];
   projects: string[];
@@ -320,7 +321,7 @@ export interface AppSettings {
   sources: SettingsSource[];
   schedule: Schedule;
   daylight: { place: string; latitude: number | null; longitude: number | null };
-  you: { name: string; about_me: string };      // name: from the Linear account, "" until Linear has answered
+  about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   start: StartSettings;
 }
 
