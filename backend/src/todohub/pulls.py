@@ -188,11 +188,20 @@ def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: d
 
 def daily(settings: Settings, env: dict | None = None, today: date | None = None) -> dict:
     """Today (the Mac's time zone): your pull requests that GitHub merged, and the pull requests of others
-    you reviewed. Raises sources.SourceError."""
+    you reviewed. Also each pull request you merged this week, from Monday, for the night sky of Wrap my day.
+    Raises sources.SourceError."""
     today = today or datetime.now(stats.local_tz()).date()
-    query = f'{{ merged: search(query: "{_merged(today, 1)}", type: ISSUE, first: 0) {{ issueCount }} {_reviewed(today)} }}'
+    monday = stats.week_start(today)
+    # shortcut: one page of 100 a week (two busy weeks had 97 in all); page it if a week passes 100.
+    week = (f'week: search(query: "{_merged(monday, (today - monday).days + 1)}", type: ISSUE, first: 100) '
+            "{ nodes { ... on PullRequest { repository { nameWithOwner } number title url mergedAt additions deletions headRefName } } }")
+    query = f'{{ merged: search(query: "{_merged(today, 1)}", type: ISSUE, first: 0) {{ issueCount }} {week} {_reviewed(today)} }}'
     data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
-    return {"merged": data["merged"]["issueCount"], "reviewed": sum(d == today for d, _, _ in _review_days(data))}
+    merged_prs = [{"repo": pr["repository"]["nameWithOwner"], "number": pr["number"], "title": pr["title"], "url": pr["url"],
+                   "merged_at": pr["mergedAt"], "lines": pr["additions"] + pr["deletions"], "branch": pr["headRefName"]}
+                  for pr in data["week"]["nodes"] if pr]
+    return {"merged": data["merged"]["issueCount"], "reviewed": sum(d == today for d, _, _ in _review_days(data)),
+            "merged_prs": merged_prs}
 
 
 def _link_stacks(mine: list[dict]) -> list[dict]:

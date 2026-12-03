@@ -931,21 +931,32 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/stats/today", dependencies=auth)
     def today_stats() -> dict:
-        """For Wrap my day: the issues opened today (as Insights counts them), and the pull requests reviewed and
-        merged today. A source that cannot be read gives None for its counts, and its error."""
+        """For Wrap my day: the issues opened today (as Insights counts them), the pull requests reviewed and
+        merged today, and this week's stars for the night sky (``stats.sky``). A source that cannot be read gives
+        None for its counts, no stars, and its error; with neither source, the stars are None."""
         today = date.fromisoformat(today_str())
         since = stats.midnight(today).astimezone(timezone.utc).isoformat()
-        out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None}
+        out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None, "stars": None}
+        closed = prs = None
         with ThreadPoolExecutor(2) as pool:          # GitHub takes 1 to 3 s; read Linear at the same time
             github = pool.submit(pulls.daily, settings, _env(), today)
             try:
                 out["opened"] = stats.opened(linear_call(lambda l: l.my_issue_dates(since)), today, today + timedelta(days=1))
+                closed = completed_since_weeks(1)
             except HTTPException as exc:
                 out["linear_error"] = exc.detail
             try:
-                out.update(github.result())
+                counts = github.result()
+                prs = counts.pop("merged_prs")
+                out.update(counts)
             except SourceError as exc:
                 out["github_error"] = str(exc)
+        if closed is not None or prs is not None:
+            try:
+                projects = [p["name"] for p in team_meta().projects]
+            except HTTPException:
+                projects = []
+            out["stars"] = stats.sky(closed or [], prs or [], projects)
         return out
 
     @app.get("/api/clients/{client}/summary", dependencies=auth)

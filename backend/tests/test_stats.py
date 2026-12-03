@@ -143,3 +143,26 @@ def test_weeks_follow_the_macs_time_zone(monkeypatch):
     monkeypatch.setenv("TZ", "America/Los_Angeles")
     assert stats.local_date("2026-11-30T07:00:00Z") == date(2026, 11, 29)    # Sunday 11 PM in LA, Monday in New York
     assert stats.week_start(stats.local_date("2026-11-30T07:00:00Z")) == date(2026, 11, 23)
+
+
+def test_sky_groups_issues_and_pull_requests():
+    def issue(ident, client=None, project=None, at="2026-11-12T15:00:00Z", priority=2):
+        return {"identifier": ident, "title": f"Title {ident}", "url": f"https://linear.app/x/issue/{ident}", "client": client,
+                "project": project, "completed_at": at, "priority": priority}
+    def pr(repo, number, branch, at="2026-11-12T16:00:00Z", lines=120):
+        return {"repo": repo, "number": number, "title": f"PR {number}", "url": f"https://github.com/{repo}/pull/{number}",
+                "merged_at": at, "lines": lines, "branch": branch}
+    closed = [issue("ENG-1", client="Globex", project="Globex"), issue("ENG-2", project="Forecast models", at="2026-11-12T14:00:00Z"),
+              issue("ENG-3")]
+    prs = [pr("acme/models", 81, "me/eng-2-rank-scopes"),       # names a closed issue: its group
+           pr("acme/models", 82, "me/eng-3-split-log"),         # names an issue with no project: no group
+           pr("acme/todo-hub", 140, "night-sky"),               # the repo's name matches a project
+           pr("acme/periscope", 7, "fix-tabs", at="2026-11-12T13:00:00Z")]   # else the repo is the group
+    stars = stats.sky(closed, prs, ["Forecast models", "TodoHub"])
+    assert [(s["kind"], s["ref"], s["group"]) for s in stars] == [
+        ("merged", "periscope #7", "periscope"), ("closed", "ENG-2", "Forecast models"), ("closed", "ENG-1", "Globex"),
+        ("closed", "ENG-3", None), ("merged", "models #81", "Forecast models"), ("merged", "models #82", None),
+        ("merged", "todo-hub #140", "TodoHub")]
+    assert stars[1] == {"kind": "closed", "group": "Forecast models", "at": "2026-11-12T14:00:00Z", "ref": "ENG-2",
+                        "title": "Title ENG-2", "url": "https://linear.app/x/issue/ENG-2", "weight": 2}
+    assert stars[0]["weight"] == 120 and stars[0]["url"] == "https://github.com/acme/periscope/pull/7"

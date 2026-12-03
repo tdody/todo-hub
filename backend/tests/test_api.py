@@ -427,6 +427,7 @@ def test_issue_stats(env):
 def test_today_stats(env, monkeypatch):
     from datetime import datetime, timedelta, timezone
     from zoneinfo import ZoneInfo
+    from conftest import make_issue
     from todohub import pulls
     from todohub.sources import SourceError
     client, _, fake, _ = env
@@ -434,24 +435,37 @@ def test_today_stats(env, monkeypatch):
     def issue(created, state="unstarted"):
         return {"createdAt": created.isoformat(), "completedAt": None, "canceledAt": None, "state": {"type": state}}
     fake.issue_dates = [issue(now), issue(now, "completed"), issue(now, "canceled"), issue(now - timedelta(days=2))]
+    fake.completed = [make_issue("ENG-5", "Ship Globex grade cut-lines", client="Globex", state="Done", completed=now.isoformat())]
+    pr = {"repo": "acme/api", "number": 3, "title": "Retry exports", "url": "https://github.com/acme/api/pull/3",
+          "merged_at": now.isoformat(), "lines": 12, "branch": "me/eng-5-cut-lines"}
     seen = {}
-    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: seen.update(today=today) or {"merged": 1, "reviewed": 3})
-    assert client.get("/api/stats/today").json() == {"opened": 2, "linear_error": None, "reviewed": 3, "merged": 1, "github_error": None}
+    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: seen.update(today=today) or {"merged": 1, "reviewed": 3, "merged_prs": [pr]})
+    body = client.get("/api/stats/today").json()
+    assert {k: v for k, v in body.items() if k != "stars"} == {"opened": 2, "linear_error": None, "reviewed": 3, "merged": 1, "github_error": None}
+    assert [(s["kind"], s["ref"], s["group"]) for s in body["stars"]] == [("closed", "ENG-5", "Globex"), ("merged", "api #3", "Globex")]
     assert seen["today"] == datetime.now(ZoneInfo("America/New_York")).date()
     assert fake.issue_dates_since[:10] == seen["today"].isoformat()          # midnight in New York, as UTC
 
     def gh_fails(*args):
         raise SourceError("gh is not signed in. Run gh auth login in a terminal.")
     monkeypatch.setattr(pulls, "daily", gh_fails)
-    assert client.get("/api/stats/today").json() == {"opened": 2, "linear_error": None, "reviewed": None, "merged": None,
-                                                     "github_error": "gh is not signed in. Run gh auth login in a terminal."}
+    body = client.get("/api/stats/today").json()
+    assert {k: v for k, v in body.items() if k != "stars"} == {"opened": 2, "linear_error": None, "reviewed": None, "merged": None,
+                                                              "github_error": "gh is not signed in. Run gh auth login in a terminal."}
+    assert [s["kind"] for s in body["stars"]] == ["closed"]                  # the issues still shine
 
     def no_key(*args):
         raise RuntimeError("No Linear API key.")
-    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: {"merged": 1, "reviewed": 3})
+    monkeypatch.setattr(pulls, "daily", lambda settings, env, today: {"merged": 1, "reviewed": 3, "merged_prs": [pr]})
     monkeypatch.setattr(fake, "my_issue_dates", no_key)
-    assert client.get("/api/stats/today").json() == {"opened": None, "linear_error": "No Linear API key.", "reviewed": 3,
-                                                     "merged": 1, "github_error": None}
+    monkeypatch.setattr(fake, "my_completed_issues", no_key)
+    body = client.get("/api/stats/today").json()
+    assert {k: v for k, v in body.items() if k != "stars"} == {"opened": None, "linear_error": "No Linear API key.", "reviewed": 3,
+                                                              "merged": 1, "github_error": None}
+    assert [(s["kind"], s["group"]) for s in body["stars"]] == [("merged", "api")]   # no issue to link it to: its repo
+
+    monkeypatch.setattr(pulls, "daily", gh_fails)
+    assert client.get("/api/stats/today").json()["stars"] is None
 
 
 def test_balance_summary_runs_and_logs(env):

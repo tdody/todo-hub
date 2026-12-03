@@ -239,16 +239,22 @@ def test_daily_counts(settings, tmp_path):
     def pr(number, *reviews):
         return {"repository": {"nameWithOwner": "initech/platform"}, "number": number,
                 "reviews": {"nodes": [{"author": {"login": who}, "submittedAt": at} for who, at in reviews]}}
+    week = [{"repository": {"nameWithOwner": "initech/platform"}, "number": 9, "title": "Faster rebins",
+             "url": "https://github.com/initech/platform/pull/9", "mergedAt": "2026-11-10T15:00:00Z", "additions": 40,
+             "deletions": 2, "headRefName": "me/eng-7-faster-rebins"}, None]
     (tmp_path / "weekly.json").write_text(json.dumps({"data": {
-        "viewer": {"login": ME}, "merged": {"issueCount": 2},
+        "viewer": {"login": ME}, "merged": {"issueCount": 2}, "week": {"nodes": week},
         "reviewed": {"nodes": [pr(5, (ME, "2026-11-12T15:00:00Z"), (ME, "2026-11-12T18:00:00Z")),
                                pr(6, (ME, "2026-11-11T15:00:00Z")),
                                pr(7, ("raj", "2026-11-12T15:00:00Z")),
                                pr(8, (ME, "2026-11-13T03:30:00Z"))]}}}))       # still Nov 12 in ET
-    assert pulls.daily(settings, today=date(2026, 11, 12)) == {"merged": 2, "reviewed": 2}
+    assert pulls.daily(settings, today=date(2026, 11, 12)) == {"merged": 2, "reviewed": 2, "merged_prs": [
+        {"repo": "initech/platform", "number": 9, "title": "Faster rebins", "url": "https://github.com/initech/platform/pull/9",
+         "merged_at": "2026-11-10T15:00:00Z", "lines": 42, "branch": "me/eng-7-faster-rebins"}]}
     assert calls.read_text().split() == ["weekly"]                             # one call, with is:merged
     query = (tmp_path / "query.txt").read_text()
     assert "merged:2026-11-12T00:00:00-05:00..2026-11-12T23:59:59-05:00" in query
+    assert "merged:2026-11-09T00:00:00-05:00..2026-11-12T23:59:59-05:00" in query    # this week, from Monday
     assert "updated:>=2026-11-12T00:00:00-05:00" in query and "viewer { login }" in query
 
 

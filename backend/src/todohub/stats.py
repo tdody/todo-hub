@@ -21,9 +21,12 @@ counting the issues assigned to you now.
 from __future__ import annotations
 
 import os
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from .linear import name_key
 
 LOCALTIME = "/etc/localtime"
 
@@ -150,3 +153,23 @@ def issue_counts(issues: list[dict], weeks: int = 8, today: date | None = None) 
             "still_open": sum(not (closed := i["completedAt"] or i["canceledAt"]) or local_date(closed) >= end for i in created),
         })
     return {"weeks": rows}
+
+
+def sky(closed: list[dict], prs: list[dict], projects: list[str]) -> list[dict]:
+    """The night sky of Wrap my day: a star for each issue closed (shaped issues) and each pull request merged
+    (``pulls.daily``'s ``merged_prs``), in the order they happened. An issue's group is its client, else its project,
+    else None. A pull request takes the group of the closed issue its branch names, else a project with the repo's
+    name, else the repo's name. The weight is the issue's priority, or the lines the pull request changed."""
+    groups = {i["identifier"].lower(): i["client"] or i["project"] for i in closed}
+    by_name = {name_key(p): p for p in projects}
+
+    def pr_group(pr: dict) -> str | None:
+        named = [ident for ident in re.findall(r"[a-z]+-\d+", pr["branch"].lower()) if ident in groups]
+        repo = pr["repo"].split("/")[-1]
+        return groups[named[0]] if named else by_name.get(name_key(repo), repo)
+
+    stars = [{"kind": "closed", "group": i["client"] or i["project"], "at": i["completed_at"], "ref": i["identifier"],
+              "title": i["title"], "url": i["url"], "weight": i["priority"]} for i in closed if i.get("completed_at")]
+    stars += [{"kind": "merged", "group": pr_group(pr), "at": pr["merged_at"], "ref": f"{pr['repo'].split('/')[-1]} #{pr['number']}",
+               "title": pr["title"], "url": pr["url"], "weight": pr["lines"]} for pr in prs]
+    return sorted(stars, key=lambda s: datetime.fromisoformat(s["at"].replace("Z", "+00:00")))
