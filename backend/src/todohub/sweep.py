@@ -90,35 +90,30 @@ class AlreadyRunning(RuntimeError):
     pass
 
 
+UNNAMED = "the user"          # in the prompts until Linear has answered once on this Mac
+
+
 @dataclass(frozen=True)
 class User:
-    """Whose tasks a run looks for: the name on the Linear account, and ``about_me`` from config.toml."""
+    """Whose tasks a run looks for: the name on the Linear account ("" until Linear has answered once on
+    this Mac), and ``about_me`` from config.toml."""
     name: str
-    about: str = ""
+    about_me: str = ""
 
     @property
     def first_name(self) -> str:
-        return self.name.split()[0]
-
-    @property
-    def described(self) -> str:
-        return f"{self.name}, {self.about}" if self.about else self.name
+        return self.name.split()[0] if self.name else UNNAMED
 
     def template_vars(self) -> dict[str, str]:
-        return {"user": self.described, "name": self.name, "first_name": self.first_name}
+        name = self.name or UNNAMED
+        return {"user": f"{name}, {self.about_me}" if self.about_me else name, "first_name": self.first_name}
 
 
-NO_USER = ("Linear hasn't been read on this Mac yet, so there's no name to look for tasks for. "
-           "`todohub check` says what's wrong with Linear.")
-
-
-def run_user(settings: Settings, db: DB, run_id: int) -> User | None:
-    """The user, from the name ``refresh_linear_context`` last read. Until Linear has answered once
-    there is none, and the run is finished as an error."""
-    name = db.get_meta("user_name", "").strip()
+def run_user(settings: Settings, db: DB) -> User:
+    """The user, by the name ``refresh_linear_context`` saved last."""
+    name = db.get_meta("viewer_name", "").strip()
     if not name:
-        db.finish_run(run_id, "error", error=NO_USER)
-        return None
+        log.warning("No name from Linear yet, so the prompts say %r. `todohub check` says what's wrong with Linear.", UNNAMED)
     return User(name, settings.about_me)
 
 
@@ -482,7 +477,7 @@ def refresh_linear_context(settings: Settings, db: DB) -> list[dict]:
             issues = client.my_open_issues()
         finally:
             client.close()
-        db.set_meta("user_name", meta.viewer_name)
+        db.set_meta("viewer_name", meta.viewer_name)
         db.set_meta("client_labels", [l["name"] for l in meta.client_labels])
         db.set_meta("projects", [p["name"] for p in meta.projects])
         slim = [
@@ -632,9 +627,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         if only == "github":                # no Claude needed: GitHub was read above
             db.finish_run(run_id, "ok", cost_usd=0.0, num_turns=0)
             return db.get_run(run_id, with_sources=True) or {}
-        user = run_user(settings, db, run_id)
-        if user is None:
-            return db.get_run(run_id, with_sources=True) or {}
+        user = run_user(settings, db)
         prep = meeting_prep_due(db) or only == "calendar"   # asked for: read the calendar again
         if settings.calendar_tools and not prep:
             db.report_source_status(run_id, "calendar", True, "Meeting prep already done today", 0)
@@ -713,9 +706,7 @@ def run_plan(settings: Settings) -> dict:
         log_path = _log_path(settings, "plan")
         run_id = db.start_run("plan", now_iso(), str(log_path))
         refresh_linear_context(settings, db)          # the identifiers report_plan checks against
-        user = run_user(settings, db, run_id)
-        if user is None:
-            return db.get_run(run_id) or {}
+        user = run_user(settings, db)
         ctx = plan.gather(settings, db)
         if ctx is None:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to plan from.")
@@ -744,9 +735,7 @@ def run_note(settings: Settings) -> dict:
         log_path = _log_path(settings, "note")
         run_id = db.start_run("note", now_iso(), str(log_path))
         refresh_linear_context(settings, db)          # the identifiers report_note checks refs against
-        user = run_user(settings, db, run_id)
-        if user is None:
-            return db.get_run(run_id) or {}
+        user = run_user(settings, db)
         ctx = note.gather(settings, db)
         if ctx is None:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to write the note from.")
@@ -773,9 +762,7 @@ def run_wrapup(settings: Settings) -> dict:
         log_path = _log_path(settings, "wrapup")
         run_id = db.start_run("wrapup", now_iso(), str(log_path))
         refresh_linear_context(settings, db)          # the identifiers report_wrapup checks against
-        user = run_user(settings, db, run_id)
-        if user is None:
-            return db.get_run(run_id) or {}
+        user = run_user(settings, db)
         ctx = wrapup.gather(settings, db)
         if ctx is None:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to wrap up.")
@@ -811,9 +798,7 @@ def run_capture(settings: Settings, text: str) -> dict:
         log_path = _log_path(settings, "capture")
         run_id = db.start_run("capture", now_iso(), str(log_path))
         open_issues = refresh_linear_context(settings, db)
-        user = run_user(settings, db, run_id)
-        if user is None:
-            return db.get_run(run_id) or {}
+        user = run_user(settings, db)
         prompt = build_capture_prompt(settings, user, text, db.get_meta("client_labels", []), open_issues,
                                       db.get_meta("projects", []))
         out = _invoke_claude(settings, run_id, prompt, log_path, f"capture {run_id}")

@@ -51,6 +51,12 @@ def test_overrides_turn_sources_off_and_back_on(tmp_home):
     assert set(s.enabled_sources()) == {"gmail", "grain", "calendar", "hubspot", "github"}
 
 
+def test_about_me_comes_from_config(tmp_home):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text('[sweep]\nabout_me = "  a staff engineer  "\n')
+    assert load_settings().about_me == "a staff engineer"
+
+
 def test_schedule_overrides_and_hours():
     s = load_settings()
     assert s.schedule_hours() == [8, 10, 12, 14, 16]

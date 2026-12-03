@@ -601,7 +601,6 @@ def test_a_failed_start_up_check_keeps_the_built_in_deny_list(settings, monkeypa
 
 def test_prompts_are_about_the_linear_account_holder(settings):
     settings.about_me = "a staff engineer (mostly development)"
-    settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
     sweep.run_sweep(settings)
     argv = json.loads((settings.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
@@ -609,20 +608,25 @@ def test_prompts_are_about_the_linear_account_holder(settings):
                              "a staff engineer (mostly development). Your job is to find **tasks for Ada**")
     assert "Ada's open Linear issues" in prompt
 
-    settings.about_me = ""
     now = datetime.now(timezone.utc)
     assert sweep.build_prompt(settings, ADA, now, [], [], []).startswith(
         "You are running an unattended, read-only sweep for Ada Lovelace. Your job")
 
 
-def test_no_run_starts_claude_before_linear_has_named_the_user(settings, monkeypatch):
+def test_runs_use_the_last_linear_name_and_go_on_without_one(settings, monkeypatch, caplog):
     class Down:
         def __init__(self, key):
             raise LinearError("Linear is down")
 
+    def prompt():
+        argv = json.loads((settings.home / "argv.json").read_text())
+        return argv[argv.index("-p") + 1]
+
+    sweep.run_sweep(settings)                                             # Linear answers: its name is saved
     monkeypatch.setattr(sweep, "Linear", Down)
-    for run in (sweep.run_sweep(settings), sweep.run_capture(settings, "https://example.slack.com/archives/C9/p20"),
-                sweep.run_plan(settings), sweep.run_note(settings), sweep.run_wrapup(settings)):
-        assert run["status"] == "error" and run["error"] == sweep.NO_USER
-    assert not (settings.home / "argv.json").exists()            # Claude never ran
-    assert sweep.run_sweep(settings, only="github")["status"] == "ok"   # reads GitHub without Claude, or a name
+    assert sweep.run_sweep(settings)["status"] == "ok" and "**tasks for Ada**" in prompt()   # the saved name
+    DB(settings.db_path).set_meta("viewer_name", "")                      # Linear has never answered on this Mac
+    assert sweep.run_sweep(settings)["status"] == "ok" and "**tasks for the user**" in prompt()
+    sweep.run_capture(settings, "https://example.slack.com/archives/C9/p20")
+    assert prompt().startswith("You are capturing a task for the user. He asked you")
+    assert "No name from Linear yet" in caplog.text

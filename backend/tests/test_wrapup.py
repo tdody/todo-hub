@@ -191,6 +191,7 @@ def _claude(tmp_path, monkeypatch, save=True):
 
 def test_run_wrapup(tmp_path, monkeypatch):
     s = _claude(tmp_path, monkeypatch)
+    s.about_me = "a staff engineer"
     run = sweep.run_wrapup(s)
     assert run["status"] == "ok" and run["trigger"] == "wrapup", run
     db = DB(s.db_path)
@@ -199,6 +200,7 @@ def test_run_wrapup(tmp_path, monkeypatch):
     assert db.latest_run("wrapup")["id"] == run["id"] and db.latest_run() is None
     argv = json.loads((s.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
+    assert prompt.startswith("You are wrapping up the day for Ada Lovelace, a staff engineer. He asked")
     assert "### Wrap up the day" in prompt and "$" not in prompt
     assert "mcp__todo-db__report_wrapup" in argv[argv.index("--allowedTools") + 1].split(",")
 
