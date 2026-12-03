@@ -2,6 +2,14 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.11.0
+
+- **Wrap my day, under the night sky:** **Wrap my day** now opens a night cover. The sun sets, then "Good evening." shows the day's numbers, the issues that move to the next working day, and **Good night**. This week's constellations fill the sky around the text: one for each client, project or repo, with a star for each issue that you closed and each pull request that you merged. Today's stars come out in the order of the day, and this week's earlier stars are faint. Issues with no project make the Milky Way. Hover a star to see what it was. **Good night** (↵ or Esc) goes back to the wrapped dusk with Claude's wrap-up, and **⌘Z** still undoes the wrap.
+- **The sweep looks for your tasks:** each Claude run now looks for tasks for the person the Linear key belongs to, by the name on that Linear account. **Settings** opens with a new section, **You**, that shows this name. Under **About you**, write what you do in a few words: each run reads it after your name. Until Linear has answered once on a Mac, the prompts say "the user".
+- **Linear down in the evening:** when TodoHub cannot read Linear, the wrap-up's headline says "Couldn't read today's closed issues from Linear." Before, it said "0 of N planned done". The line under it gives the reason, also before you wrap the day.
+- **Message copied:** when you copy a message for an issue on **Today**, the row shows "Message copied" for the rest of the day, also after a restart.
+- **Inbox:** the list keeps its place when you click a task or come back to the window. Before, it jumped to the top. The "N selected" bar no longer covers the reading pane. Shift-click ticks every task between two clicks. A task that Claude links to an open issue now has its **Drop** menu too.
+
 ## v0.10.0
 
 - **Wrap my day:** the evening wrap-up on **Today** has a **Wrap my day** button, or press **w**. One click puts each open issue that has no step yet on the next working day's Today list. Due dates in Linear do not change. Then the sun sets, and a line under the score shows the issues that you closed and opened today and the pull requests that you reviewed and merged. **⌘Z** puts the issues back. A number that TodoHub cannot read shows "–", and a line under it says why. When macOS's Reduce motion is on, the night comes at once.
