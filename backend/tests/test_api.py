@@ -72,6 +72,17 @@ def test_approve_attaches_links_and_creates_subtasks(env):
     assert body["subtasks"][0]["parent"]["id"] == "id-ENG-99"
 
 
+def test_approve_puts_the_steps_in_the_description_as_a_checklist(env):
+    client, db, fake, _ = env
+    cid = seed(db, steps=["Outline the deck", "Add the Q1 numbers"], subtasks=[{"title": "Book the review call"}])
+    # edit the steps before approving: drop one, add one
+    r = client.post(f"/api/candidates/{cid}/approve", json={"steps": ["Outline the deck", "Add the churn chart"]})
+    assert r.status_code == 200, r.text
+    parent, child = fake.created
+    assert "**Steps**\n- [ ] Outline the deck\n- [ ] Add the churn chart\n" in parent["description"]
+    assert child["title"] == "Book the review call"         # only the subtask becomes a sub-issue
+
+
 def test_subtask_failure_is_a_warning_not_a_retry(env):
     client, db, fake, _ = env
     fake.fail_titles = {"Send to Sam"}

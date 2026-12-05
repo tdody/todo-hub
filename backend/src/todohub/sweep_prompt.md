@@ -56,7 +56,10 @@ $watched
   - Email: pass an empty string; the link is built from the message id.
   If `add_candidate` rejects the call for a missing link, get the link and call it again. Don't skip the task.
 - `links`: every https link in the item (or its thread) that the task needs: Google Docs, Sheets and Slides, Drive files, decks, PRs, dashboards, Linear issues, client portals. Give each one a short title that says what it is ("Q1 review deck (Slides)", "api PR #812"). Leave out the source link itself, unsubscribe links, signatures and tracking links.
-- `subtasks`: only when the source spells out distinct steps (a numbered list, "first… then…", several asks in one message, or a meeting action item with parts). Use 2 to 10 short imperative steps, in order, each with its own `due_date` only if stated. Don't invent steps, and don't split a single action into parts.
+- `steps` and `subtasks`: only when the source spells out distinct parts (a numbered list, "first… then…", several asks in one message, or a meeting action item with parts). Use 2 to 10 short imperative parts in all, in order. Don't invent parts, don't split a single action into parts, and never repeat the task itself as a part.
+  - `steps`: the parts of one deliverable, such as the contents of a deck. They become a checklist in the issue.
+  - `subtasks`: only a part with its own deliverable or its own stated `due_date`. Each one becomes a sub-issue.
+  - The parts that one of his open issues below already covers are not in this task. Put them in one candidate for that issue: those parts as its `steps`, `possible_duplicate` set to that issue, and `duplicate_advice` `merge`.
 - `sender` and `channel`: who it came from (the email address for email, the Slack display name for Slack) and, for Slack, the channel name like "#data-team" or "DM". If `add_candidate` answers "muted", skip that sender or channel for the rest of the sweep.
 - `reply_draft`: for an ask from Slack or email (`signal` "ask"), write the reply $first_name could send now.
   - Answer it when the source or its thread has what's needed; otherwise acknowledge it and say when he'll get to it (use the due date).
@@ -67,7 +70,7 @@ $watched
   - Then also set `duplicate_advice` and a one-sentence `duplicate_reason`:
     - `drop` when the issue already covers this exact task and nothing new was said;
     - `merge` when it's the same piece of work but the source adds something (a new ask, a date, a step, a link);
-    - `new` when it's related but a separate deliverable.
+    - `new` when it's related but a separate deliverable. The same client and the same deliverable is `merge`, not `new`.
 
 $first_name's open Linear issues (identifier, title):
 $open_issues

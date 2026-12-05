@@ -31,7 +31,7 @@ class Link(BaseModel):
 
 
 class Subtask(BaseModel):
-    title: str = Field(description="Short imperative step, e.g. 'Pull the new-customer list from BigQuery'")
+    title: str = Field(description="Short imperative title, e.g. 'Pull the new-customer list from BigQuery'")
     due_date: str | None = Field(default=None, description="YYYY-MM-DD, only when the source states one")
 
 
@@ -83,6 +83,7 @@ def add_candidate(
     excerpt: str,
     source_url: str,
     links: list[Link] | None = None,
+    steps: list[str] | None = None,
     subtasks: list[Subtask] | None = None,
     who: str | None = None,
     client_label: str | None = None,
@@ -113,7 +114,11 @@ def add_candidate(
         and the link is built from source_id.
     links: every https link in the source that the task needs (docs, sheets, decks, files, PRs,
         dashboards, Linear issues), with a short title. Don't repeat source_url.
-    subtasks: the distinct steps, only when the source spells them out (2 to 10). Omit otherwise.
+    steps: the parts of one deliverable, only when the source spells them out (2 to 10 parts in all,
+        counting subtasks), each short and imperative. They become a checklist in the issue. Never repeat
+        the title as a step.
+    subtasks: only the parts that have their own deliverable or their own due date. Each one becomes
+        a sub-issue. Omit otherwise.
     who: the person who asked, or the meeting's other participants.
     client_label: one of the client label names given in the prompt; for a customer with no label, the
         company's name (the prompt says how to find it); omit for development or internal work.
@@ -123,6 +128,7 @@ def add_candidate(
     duplicate_advice: with possible_duplicate only. drop = the open issue already covers this exact
         task; merge = same piece of work, but this adds something (a new ask, a date, a step, a link)
         worth adding to that issue; new = related but a separate deliverable, so it needs its own issue.
+        The same client and the same deliverable is merge, not new.
     sender: who sent it: the sender's email address for email, the person's Slack display name for
         Slack, the commenter's name for Linear, the note's author for HubSpot. Used for mute rules.
     channel: Slack only: the channel name, e.g. "#data-team", or "DM".
@@ -142,7 +148,7 @@ def add_candidate(
         source=source, source_id=source_id, title=title, signal=signal, why=why, excerpt=excerpt,
         source_url=source_url, who=who, client_label=client_label, due_date=due_date,
         priority=priority, possible_duplicate=possible_duplicate,
-        links=[l.model_dump() for l in links or []],
+        links=[l.model_dump() for l in links or []], steps=steps,
         subtasks=[s.model_dump() for s in subtasks or []],
         gmail_account=load_settings().gmail_account, asked_on=asked_on,
         followup_days=load_settings().followup_days, project=project, category=category,
