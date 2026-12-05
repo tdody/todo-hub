@@ -530,9 +530,10 @@ button.theme {
 }
 button.theme:hover { color: var(--ink); }
 
-/* An issue the digest pointed to ("Show ENG-123"): tinted, with a brief pulse when you land. */
-@keyframes hl-pulse { 0% { box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 4px color-mix(in srgb, var(--warn-ink) 35%, transparent); }
-                      100% { box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 0 transparent; } }
+/* An issue a "Show ENG-123" button points to: one pulse that fades to the row's own look,
+   picked up where it was if the page re-renders mid-way (--elapsed). */
+@keyframes hl-pulse { 0% { background-color: var(--warn-bg);
+                           box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 4px color-mix(in srgb, var(--warn-ink) 35%, transparent); } }
 
 /* The theme menu: the button above, opening a list of the four themes. */
 .sweep-actions { position: relative; }
@@ -1547,7 +1548,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .sdot.s-done { background: var(--s-done-ink); }
 .sdot.s-backlog { background: transparent; border: 1.5px dashed var(--muted); box-sizing: border-box; }
 .tl-meta .pill { font-size: 11px; padding: 0 7px; vertical-align: 1px; }
-.ll-item.hl { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn-ink); animation: hl-pulse 1.6s ease-out 1; }
+.ll-item.hl { animation: hl-pulse 1.6s ease-out 1; animation-delay: calc(var(--elapsed, 0ms) * -1); }
 .ll-list .backlog-toggle { margin: 12px 0 0 12px; }
 
 /* ---- Settings page ------------------------------------------------------------------------- */
