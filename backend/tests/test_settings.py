@@ -181,6 +181,8 @@ def test_settings_api_prompts():
     r = client.put("/api/settings/prompts/chat", json={"prompt": ""})
     assert r.json()["start"]["chat_prompt"] == config.DEFAULT_CHAT_PROMPT
     assert client.put("/api/settings/prompts/other", json={"prompt": "x"}).status_code == 422
+    client.put("/api/settings/prompts/code", json={"prompt": config.DEFAULT_CODE_PROMPT})
+    assert config.read_overrides()["start"]["code_prompt"] == ""      # a later default still reaches this user
 
 
 def test_settings_api_about_you(tmp_home):

@@ -1,16 +1,16 @@
 import subprocess
 
 import pytest
-from conftest import FakeLinear
+from conftest import FakeLinear, make_issue
 from fastapi.testclient import TestClient
 
 from todohub import claude_desktop, start
 from todohub.api import create_app
-from todohub.config import load_settings
+from todohub.config import DEFAULT_CHAT_PROMPT, load_settings
 from todohub.db import DB
 # Bound at import, before conftest's no_claude_desktop_or_cursor replaces the module's is_installed for each test.
 from todohub.claude_desktop import is_installed
-from todohub.start import StartError
+from todohub.start import StartError, fill_prompt
 
 
 def test_open_chat_opens_the_encoded_link(monkeypatch):
@@ -72,8 +72,7 @@ def test_the_route_opens_a_chat_with_the_chat_prompt(monkeypatch):
     c.get("/api/meta")
     r = c.post("/api/issues/id-ENG-1/claude-desktop")
     assert r.status_code == 200 and r.json() == {"ok": True}
-    assert chats == ["Read Linear ticket ENG-1 (https://linear.app/x/issue/ENG-1) and its comments with the Linear "
-                     "connector. Sum up the ask, then help me with it."]
+    assert chats == [fill_prompt(DEFAULT_CHAT_PROMPT, make_issue("ENG-1", ""))]
 
 
 def test_the_route_answers_404_when_claude_desktop_is_not_installed(monkeypatch):
