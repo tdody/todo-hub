@@ -31,6 +31,7 @@ REPLY_SIGNALS = ("ask", "mention")
 MAX_TEXT = 1000
 MAX_LINKS = 10
 MAX_SUBTASKS = 10
+MAX_STEPS = 10
 _URL_RE = re.compile(r"^https://[^\s<>\"]+$")
 MISSING_URL_HELP = {
     "slack": "Use the message permalink from the search result, or open the thread with slack_read_thread to get it.",
@@ -109,6 +110,13 @@ def clean_subtasks(raw: list | None, notes: list[str]) -> list[dict]:
     return subtasks[:MAX_SUBTASKS]
 
 
+def clean_steps(raw: list | None, notes: list[str]) -> list[str]:
+    steps = [step for step in (_clip(str(item), MAX_TITLE) for item in raw or []) if step]
+    if len(steps) > MAX_STEPS:
+        notes.append(f"kept the first {MAX_STEPS} steps")
+    return steps[:MAX_STEPS]
+
+
 class ToolError(ValueError):
     pass
 
@@ -156,6 +164,7 @@ def add_candidate(
     priority: int = 0,
     possible_duplicate: str | None = None,
     links: list | None = None,
+    steps: list | None = None,
     subtasks: list | None = None,
     gmail_account: str = "",
     asked_on: str | None = None,
@@ -278,7 +287,8 @@ def add_candidate(
         source=src, source_id=sid, source_url=url, title=clean_title, signal=sig,
         why=_clip(why, MAX_TEXT), excerpt=_clip(excerpt, MAX_TEXT), who=_clip(who, MAX_TITLE),
         client_label=label, new_client_label=new_label, due_date=due, priority=prio, possible_duplicate=dup,
-        links=clean_links(links, url, notes), subtasks=clean_subtasks(subtasks, notes), kind=kind,
+        links=clean_links(links, url, notes), steps=clean_steps(steps, notes),
+        subtasks=clean_subtasks(subtasks, notes), kind=kind,
         project=proj, duplicate_advice=advice, duplicate_reason=reason,
         sender=clean_sender, channel=clean_channel,
         reply_draft=_clip(reply_draft, MAX_REPLY) if src in REPLY_SOURCES and sig in REPLY_SIGNALS else None,

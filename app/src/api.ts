@@ -81,6 +81,9 @@ export interface Candidate {
   /** What this card could be muted by: its sender, Slack channel or GitHub repo. */
   mute_keys: MuteKey[];
   links: Link[];
+  /** The parts of one deliverable: a checklist in the issue's description. */
+  steps: string[];
+  /** The steps with their own deliverable or due date: sub-issues. */
   subtasks: Subtask[];
   status: "pending" | "approved" | "dropped";
   drop_reason: DropReason | null;
@@ -487,6 +490,7 @@ export interface CandidateEdit {
   client_label?: string | null;
   due_date?: string | null;
   priority?: number;
+  steps?: string[];
   subtasks?: Subtask[];
   comment?: string;
   project?: string | null;

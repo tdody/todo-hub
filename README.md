@@ -23,18 +23,18 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - **Signals:** asks of you, your commitments, Grain action items, deadlines, "waiting on" (you asked someone), Google Docs comments assigned to you (via Gmail), HubSpot tickets assigned to you, notes teammates write in HubSpot that mention you, Linear @-mentions, GitHub review requests, and prep for tomorrow's client meetings.
 - **Each candidate carries:**
   - a required link back to its source, plus the links mentioned in it;
-  - subtasks when the source spells out steps;
+  - steps when the source spells them out: a checklist in the issue's description, or a sub-issue (subtask) for a step with its own deliverable or due date. A step that one of your open issues already covers gets its own card, linked to that issue;
   - a suggested client label (or, for a customer with no label yet, a new one that Approve creates), project, priority and due date;
   - a link to one of your open issues when that issue may already cover it (see below).
 
 **Linked issues**
 - When one of your open issues may already cover a card, the sweep links them and recommends one of three picks, with a one-line reason:
-  - **Merge:** same work, but this adds something (a new ask, a date, a step, a link).
+  - **Merge:** same work (the same client and deliverable), but this adds something (a new ask, a date, a step, a link).
   - **Create new:** related, but a separate deliverable.
   - **Drop:** the issue already covers this exact task.
 - The card shows the linked issue (status, priority, due date; **Show description and comments** for the rest) and a switch with the three picks. Claude's recommendation is selected at first and has a dot. The card below the switch changes with the pick, and one button does it (**a** or ⌘↩):
   - **Merge into ENG-…** shows what it will change on the issue. No new issue is made.
-    - The comment it posts. **Edit** changes it. The source link goes under it.
+    - The comment it posts, with the card's steps as a checklist. **Edit** changes it. The source link goes under it.
     - **Move the due date**: shown when the card has a due date and the issue has a later one or none.
     - **Raise the priority**: shown when the card has a priority and the issue has a lower one or none.
     - Both boxes start ticked. Untick a box to skip that change.
@@ -57,7 +57,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - Issues from a HubSpot ticket are proposed for closing once the ticket is closed.
 
 **Review**
-- **List and pane:** the Inbox lists the candidates on the left, two lines each: the title, then the source, who, and chips for what's set (client, High/Urgent, due date, red when late; "Same as ENG-123", "Adds to ENG-123" or "Related to ENG-123" for a linked issue, "Looks handled" when Linear already covers it). The selected one opens in full on the right: why, the excerpt, the linked issue and its plan, the draft reply, links, subtasks, the fields to edit, and its decision. ↑↓ or **j**/**k** move through the list; after a decision the next one is selected. Hover a row for its checkbox (bulk select).
+- **List and pane:** the Inbox lists the candidates on the left, two lines each: the title, then the source, who, and chips for what's set (client, High/Urgent, due date, red when late; "Same as ENG-123", "Adds to ENG-123" or "Related to ENG-123" for a linked issue, "Looks handled" when Linear already covers it). The selected one opens in full on the right: why, the excerpt, the linked issue and its plan, the draft reply, links, steps and subtasks, the fields to edit, and its decision. ↑↓ or **j**/**k** move through the list; after a decision the next one is selected. Hover a row for its checkbox (bulk select).
 - Approve (⌘↩ or **a**), drop with a reason (**d**, 1–5), snooze (**s**, 1–3), bulk approve (linked cards left out) or drop, and full keyboard navigation (**?** lists the shortcuts).
 - Dropped reasons and recent decisions are fed back into the next sweep.
 - **Mute rules:** after you drop several items from the same sender, Slack channel or GitHub repo (3 in 30 days, none approved, not counting "already done" or "duplicate"), TodoHub offers to stop proposing them. "Not now" is remembered. The Drop menu also has **Drop and mute …** (linked cards have no Drop menu).
@@ -318,7 +318,7 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 
 - **Window:** each source restarts from the last sweep where *it* worked, minus a 2-hour overlap, so a source that failed (for example, an expired sign-in) gets its missed window back. Meetings get a 24-hour lookback, because Grain notes take time. `is_seen` and `mark_seen` stop anything from being proposed twice.
 - **HubSpot:** tickets count from when they were assigned to you, notes from when they were created. Only notes with an owner are read: Grain copies its meeting notes into HubSpot without one, and the Grain source already reads those meetings. HubSpot tasks aren't read, because they're Grain's action items too.
-- **Meeting prep:** for the next working day (Friday looks at Monday), every event with people outside your own email domain gets a "Prep for the <client> call" task. Its subtasks check that client's open issues and review the last call's notes. To save cost, this runs once a day, in the first sweep that completes it (normally 8am), and that sweep also saves today's agenda for the morning brief.
+- **Meeting prep:** for the next working day (Friday looks at Monday), every event with people outside your own email domain gets a "Prep for the <client> call" task. Its steps check that client's open issues and review the last call's notes. To save cost, this runs once a day, in the first sweep that completes it (normally 8am), and that sweep also saves today's agenda for the morning brief.
 - **Your open issues** are shown to the sweep for duplicate checks and meeting prep. Backlog issues untouched for 30 days, with no client and no due date, are left out to keep the prompt short.
 - **Learning:** your last 15 kept and 15 dropped candidates, with drop reasons, are part of every sweep prompt.
 

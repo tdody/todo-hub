@@ -326,6 +326,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
   render();
   try {
     const edit = { ...(state.drafts.get(c.id) ?? {}) };
+    if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const { candidate, issue, subtasks, warnings, created_label } = await api.approve(c.id, edit);
     state.drafts.delete(c.id);
@@ -365,7 +366,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
   return null;
 }
 
-/** Merge a linked card into its open issue: the comment, the links, the subtasks as sub-issues,
+/** Merge a linked card into its open issue: the comment with the steps, the links, the subtasks as sub-issues,
  *  and the due date and priority when their boxes are ticked. */
 async function merge(c: Candidate) {
   const key = `c${c.id}`;
@@ -376,6 +377,7 @@ async function merge(c: Candidate) {
     const d = state.drafts.get(c.id) ?? {};
     const edit = { ...d, comment: commentToPost(c, d) };
     if (!edit.title?.trim()) delete edit.title;     // an emptied title box keeps the card's title
+    if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const ch = linkChoice(c);
     const before = linkedIssue(c.possible_duplicate!);
@@ -790,6 +792,40 @@ function linksRow(c: Candidate): HTMLElement | null {
       h("span", { class: "res" }, link(l.title, l.url, "link"), h("span", { class: "muted small" }, host(l.url))),
     ),
   );
+}
+
+/** Editable steps, a checklist in the new issue's description. Edits live in the card's draft until Approve. */
+function stepEditor(c: Candidate, d: CandidateEdit): HTMLElement {
+  const box = h("div", { class: "subtasks" });
+  const items = (): string[] => (d.steps ??= [...c.steps]);
+  const draw = () => {
+    const list = d.steps ?? c.steps;
+    box.replaceChildren(
+      list.length ? h("div", { class: "sub-head muted small" }, `Steps (${list.length}), a checklist in the issue`) : "",
+      ...list.map((s, idx) =>
+        h("div", { class: "sub-row" },
+          h("span", { class: "sub-bullet step" }),
+          h("input", {
+            class: "sub-title", value: s, placeholder: "Step", "aria-label": `Step ${idx + 1}`,
+            oninput: (e: Event) => { items()[idx] = (e.target as HTMLInputElement).value; },
+          }),
+          h("button", {
+            class: "icon", title: "Remove step", "aria-label": "Remove step",
+            onclick: () => { items().splice(idx, 1); draw(); },
+          }, "×"),
+        ),
+      ),
+      h("button", {
+        class: "add-sub", onclick: () => {
+          items().push("");
+          draw();
+          (box.querySelectorAll<HTMLInputElement>(".sub-title")[items().length - 1])?.focus();
+        },
+      }, "+ Add step"),
+    );
+  };
+  draw();
+  return box;
 }
 
 /** Editable subtask list. Edits live in the card's draft until Approve. */
@@ -1359,10 +1395,12 @@ function mergeChanges(c: Candidate, issue: Issue): { due: string | null; priorit
 function mergeComment(c: Candidate, d: CandidateEdit): string {
   const title = ("title" in d ? d.title : c.title) || c.title;
   const due = "due_date" in d ? d.due_date : c.due_date;
+  const steps = (d.steps ?? c.steps).filter((s) => s.trim());
   return [
     `**More from ${c.source === "manual" ? "a capture" : SOURCE_NAME[c.source]}${c.who ? ` · ${c.who}` : ""}:** ${title}`,
     c.why ?? "",
     c.excerpt ? c.excerpt.split("\n").map((line) => `> ${line}`).join("\n") : "",
+    steps.length ? ["**Steps**", ...steps.map((s) => `- [ ] ${s}`)].join("\n") : "",
     due ? `**Due:** ${due}` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -1541,6 +1579,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
       oninput: (e: Event) => { d.comment = (e.target as HTMLTextAreaElement).value; },
     }),
     linksRow(c),
+    showFields && (d.steps ?? c.steps).length ? stepEditor(c, d) : "",
     showFields && subtaskEditor(c, d),
     newClient && newClientBox(newClient, label),
     h(
