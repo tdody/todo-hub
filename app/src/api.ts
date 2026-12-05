@@ -83,7 +83,7 @@ export interface Candidate {
   links: Link[];
   /** The parts of one deliverable: a checklist in the issue's description. */
   steps: string[];
-  /** The steps with their own deliverable or due date: sub-issues. */
+  /** The parts with their own deliverable or due date: sub-issues. */
   subtasks: Subtask[];
   status: "pending" | "approved" | "dropped";
   drop_reason: DropReason | null;

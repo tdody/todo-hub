@@ -26,6 +26,17 @@ def test_schema_requires_source_url_and_types_links():
     assert {"links", "steps", "subtasks"} <= set(schema["properties"])
 
 
+def test_add_candidate_stores_the_steps(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_db", None)        # open this test's TODOHUB_HOME
+    asyncio.run(mcp_server.server.call_tool("add_candidate", {
+        "source": "slack", "source_id": "C1:1.0", "title": "Send Sam the Q1 review deck", "signal": "ask",
+        "why": "w", "excerpt": "e", "source_url": "https://example.slack.com/archives/C1/p10",
+        "steps": ["Outline the deck", "Add the Q1 numbers"],
+    }))
+    [c] = mcp_server._get_db().list_candidates()
+    assert c["steps"] == ["Outline the deck", "Add the Q1 numbers"]
+
+
 def test_hubspot_is_a_source_for_every_tool():
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     for name in ("is_seen", "mark_seen", "add_candidate", "propose_close", "propose_update", "report_source_status"):

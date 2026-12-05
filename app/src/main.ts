@@ -794,73 +794,60 @@ function linksRow(c: Candidate): HTMLElement | null {
   );
 }
 
-/** Editable steps, a checklist in the new issue's description. Edits live in the card's draft until Approve. */
-function stepEditor(c: Candidate, d: CandidateEdit): HTMLElement {
+/** An editable list in the card's draft. Edits live in the draft until Approve. */
+function listEditor<T>(o: {
+  noun: string; head: (n: number) => string; bullet: string; list: () => T[]; items: () => T[];
+  title: (t: T) => string; setTitle: (idx: number, v: string) => void; blank: () => T; extra?: (t: T, idx: number) => Child;
+}): HTMLElement {
   const box = h("div", { class: "subtasks" });
-  const items = (): string[] => (d.steps ??= [...c.steps]);
   const draw = () => {
-    const list = d.steps ?? c.steps;
+    const list = o.list();
     box.replaceChildren(
-      list.length ? h("div", { class: "sub-head muted small" }, `Steps (${list.length}), a checklist in the issue`) : "",
-      ...list.map((s, idx) =>
+      list.length ? h("div", { class: "sub-head muted small" }, o.head(list.length)) : "",
+      ...list.map((t, idx) =>
         h("div", { class: "sub-row" },
-          h("span", { class: "sub-bullet step" }),
+          h("span", { class: o.bullet }),
           h("input", {
-            class: "sub-title", value: s, placeholder: "Step", "aria-label": `Step ${idx + 1}`,
-            oninput: (e: Event) => { items()[idx] = (e.target as HTMLInputElement).value; },
+            class: "sub-title", value: o.title(t), placeholder: o.noun, "aria-label": `${o.noun} ${idx + 1}`,
+            oninput: (e: Event) => o.setTitle(idx, (e.target as HTMLInputElement).value),
           }),
+          o.extra?.(t, idx),
           h("button", {
-            class: "icon", title: "Remove step", "aria-label": "Remove step",
-            onclick: () => { items().splice(idx, 1); draw(); },
+            class: "icon", title: `Remove ${o.noun.toLowerCase()}`, "aria-label": `Remove ${o.noun.toLowerCase()}`,
+            onclick: () => { o.items().splice(idx, 1); draw(); },
           }, "×"),
         ),
       ),
       h("button", {
         class: "add-sub", onclick: () => {
-          items().push("");
+          o.items().push(o.blank());
           draw();
-          (box.querySelectorAll<HTMLInputElement>(".sub-title")[items().length - 1])?.focus();
+          (box.querySelectorAll<HTMLInputElement>(".sub-title")[o.items().length - 1])?.focus();
         },
-      }, "+ Add step"),
+      }, `+ Add ${o.noun.toLowerCase()}`),
     );
   };
   draw();
   return box;
 }
 
-/** Editable subtask list. Edits live in the card's draft until Approve. */
+/** Editable steps, a checklist in the new issue's description. */
+function stepEditor(c: Candidate, d: CandidateEdit): HTMLElement {
+  const items = (): string[] => (d.steps ??= [...c.steps]);
+  return listEditor({
+    noun: "Step", head: (n) => `Steps (${n}), a checklist in the issue`, bullet: "sub-bullet step",
+    list: () => d.steps ?? c.steps, items, title: (s) => s, setTitle: (i, v) => { items()[i] = v; }, blank: () => "",
+  });
+}
+
+/** Editable subtask list. */
 function subtaskEditor(c: Candidate, d: CandidateEdit): HTMLElement {
-  const box = h("div", { class: "subtasks" });
   const items = (): Subtask[] => (d.subtasks ??= c.subtasks.map((s) => ({ ...s })));
-  const draw = () => {
-    const list = d.subtasks ?? c.subtasks;
-    box.replaceChildren(
-      list.length ? h("div", { class: "sub-head muted small" }, `Subtasks (${list.length}), created as sub-issues`) : "",
-      ...list.map((s, idx) =>
-        h("div", { class: "sub-row" },
-          h("span", { class: "sub-bullet" }),
-          h("input", {
-            class: "sub-title", value: s.title, placeholder: "Subtask", "aria-label": `Subtask ${idx + 1}`,
-            oninput: (e: Event) => { items()[idx].title = (e.target as HTMLInputElement).value; },
-          }),
-          dateInput(s.due_date, (v) => { items()[idx].due_date = v; }),
-          h("button", {
-            class: "icon", title: "Remove subtask", "aria-label": "Remove subtask",
-            onclick: () => { items().splice(idx, 1); draw(); },
-          }, "×"),
-        ),
-      ),
-      h("button", {
-        class: "add-sub", onclick: () => {
-          items().push({ title: "", due_date: null });
-          draw();
-          (box.querySelectorAll<HTMLInputElement>(".sub-title")[items().length - 1])?.focus();
-        },
-      }, "+ Add subtask"),
-    );
-  };
-  draw();
-  return box;
+  return listEditor({
+    noun: "Subtask", head: (n) => `Subtasks (${n}), created as sub-issues`, bullet: "sub-bullet",
+    list: () => d.subtasks ?? c.subtasks, items, title: (s) => s.title, setTitle: (i, v) => { items()[i].title = v; },
+    blank: () => ({ title: "", due_date: null }), extra: (s, i) => dateInput(s.due_date, (v) => { items()[i].due_date = v; }),
+  });
 }
 
 // ---- snooze, selection, bulk -------------------------------------------------------------------
@@ -1579,7 +1566,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
       oninput: (e: Event) => { d.comment = (e.target as HTMLTextAreaElement).value; },
     }),
     linksRow(c),
-    showFields && (d.steps ?? c.steps).length ? stepEditor(c, d) : "",
+    showFields && c.steps.length ? stepEditor(c, d) : "",
     showFields && subtaskEditor(c, d),
     newClient && newClientBox(newClient, label),
     h(

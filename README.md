@@ -23,7 +23,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - **Signals:** asks of you, your commitments, Grain action items, deadlines, "waiting on" (you asked someone), Google Docs comments assigned to you (via Gmail), HubSpot tickets assigned to you, notes teammates write in HubSpot that mention you, Linear @-mentions, GitHub review requests, and prep for tomorrow's client meetings.
 - **Each candidate carries:**
   - a required link back to its source, plus the links mentioned in it;
-  - steps when the source spells them out: a checklist in the issue's description, or a sub-issue (subtask) for a step with its own deliverable or due date. A step that one of your open issues already covers gets its own card, linked to that issue;
+  - steps when the source spells out the parts: a checklist in the issue's description, or a sub-issue (subtask) for a part with its own deliverable or due date. The parts that one of your open issues already covers go in one card, linked to that issue;
   - a suggested client label (or, for a customer with no label yet, a new one that Approve creates), project, priority and due date;
   - a link to one of your open issues when that issue may already cover it (see below).
 
