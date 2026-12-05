@@ -3954,7 +3954,7 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["v", "Client / Dev: group by client or project ↔ by status"],
   ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all"],
   ["g", "Pull requests (Mine): group by client or project"],
-  ["x", "Pull requests (To review): hide the selected pull request from To review (GitHub still asks for your review)"],
+  ["x", "Pull requests (Mine, To review): hide the selected pull request from its list (nothing changes on GitHub)"],
   ["t", "Theme: follow the Mac → light → dark → daylight (follows the time of day)"],
   ["r", "Sources: each one's status, ↻ to check one, Run all"],
   ["?", "This list"],

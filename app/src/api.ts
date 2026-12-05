@@ -579,7 +579,7 @@ export interface Pulls {
   mine: PullRequest[];
   review: PullRequest[];
   reviewed: PullRequest[];         // you reviewed them, and they do not ask for your review now
-  hidden: PullRequest[];           // they ask for your review, and you hid them from To review
+  hidden: Record<"mine" | "review", PullRequest[]>;   // the ones you hid from each list
   mine_total: number;              // GitHub's count; more than mine.length when some were not read
   review_total: number;
   reviewed_total: number;
