@@ -1,7 +1,7 @@
 """Sources the sweep reads directly, without Claude's connectors.
 
-- GitHub review requests: `gh search prs --review-requested=@me`. Each open PR becomes a
-  "Review …" candidate. When an approved review issue's PR no longer asks for your review
+- GitHub review requests: `gh search prs --review-requested=@me`. Each open PR that is not hidden from
+  To review becomes a "Review …" candidate. When an approved review issue's PR no longer asks for your review
   (you reviewed it, or it was merged or closed), a "close" candidate is proposed.
 - Linear mentions: notifications where someone @-mentions you. They're handed to Claude as
   data in the sweep prompt, because deciding whether a mention is a task needs judgment.
@@ -65,11 +65,12 @@ def sync_github(settings: Settings, db: DB, run_id: int, env: dict | None = None
         db.report_source_status(run_id, "github", False, str(exc), None)
         return
     added = 0
+    hidden = db.hidden_pulls()           # hidden from To review: no Inbox card either
     for pr in prs:
         url = pr["url"]
-        if db.is_seen("github", url):
-            continue
         repo = (pr.get("repository") or {}).get("nameWithOwner") or (pr.get("repository") or {}).get("name", "")
+        if db.is_seen("github", url) or (repo, pr["number"]) in hidden:
+            continue
         short = repo.split("/")[-1]
         tools.add_candidate(
             db, run_id, source="github", source_id=url, source_url=url, signal="review_request",

@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 
 from todohub import periscope, tools
 from todohub.api import create_app
-from todohub.config import load_settings
+from todohub.config import DEFAULT_CODE_PROMPT, load_settings
 from todohub.db import DB
 from todohub.linear import LinearError
 from todohub.periscope import Periscope, PeriscopeError, claudes, pr_links, pr_repos, review_prs
-from todohub.start import LAST_REPO_KEY, REPOS_KEY
+from todohub.start import LAST_REPO_KEY, REPOS_KEY, fill_prompt
 from conftest import FakeLinear, git, make_issue
 
 URL = "http://127.0.0.1:17374"
@@ -246,8 +246,7 @@ def test_options_fill_the_popover(env):
         "hint": "Remembered for Globex.",
         "branch": "me/eng-1",
         "branch_worktrees": ["/dev/web"],
-        "prompt": "Read Linear ticket ENG-1 (https://linear.app/x/issue/ENG-1) and its comments with the Linear "
-                  "tools. Sum up the ask, then propose a plan. Do not change code until I agree.",
+        "prompt": fill_prompt(DEFAULT_CODE_PROMPT, make_issue("ENG-1", "")),
         "prs": [],
         "pr_hint": "",
         "session": None,
@@ -655,8 +654,7 @@ def test_pull_options_for_your_own_branch(env, peri):
     client, _, _ = env
     peri.catalog = SLUGGED
     o = client.get("/api/pulls/acme/web/9/start?ident=ENG-1&branch=me/eng-1").json()
-    assert o["prompt"] == ("Read Linear ticket ENG-1 (https://linear.app/x/issue/ENG-1) and its comments with the Linear "
-                           "tools. Sum up the ask, then propose a plan. Do not change code until I agree.")
+    assert o["prompt"] == fill_prompt(DEFAULT_CODE_PROMPT, make_issue("ENG-1", ""))
     assert o["targets"] == {"periscope": {"repos": [{"repo": "/dev/web", "label": "web"}], "branch_worktrees": ["/dev/web"],
                                           "error": ""}}
     assert client.get("/api/pulls/acme/web/9/start?branch=me/eng-1").json()["prompt"] == ""

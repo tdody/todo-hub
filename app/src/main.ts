@@ -21,7 +21,7 @@ import { drawSky, icon as skyIcon } from "./sky";
 import type { Box as SkyBox, SkyDay } from "./sky";
 
 applyTheme();
-import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats } from "./api";
+import type { AgendaEvent, ApproveIn, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "pulls" | "insights" | "settings";
 
@@ -65,7 +65,7 @@ const state = {
   selected: new Set<number>(),
   focus: null as number | null,
   run: {} as Run,
-  drafts: new Map<number, CandidateEdit>(),
+  drafts: new Map<number, ApproveIn>(),
   busy: new Set<string>(),
   error: null as string | null,
   brief: null as Brief | null,
@@ -80,7 +80,8 @@ const state = {
   } as Record<"client" | "dev", "group" | "status">,
   showBacklog: false,
   listSel: { client: null, dev: null } as Record<"client" | "dev", string | null>,   // Client/Dev: the issue in the reading pane
-  highlight: new Set<string>(),       // identifiers to point out on the Client/Dev tab (from the digest)
+  highlight: new Set<string>(),       // identifiers to pulse on the Client/Dev tab (goTab)
+  highlightAt: 0,                     // when goTab set them (ms), so a re-render mid-way doesn't restart the pulse
   sourcesOpen: false,
   updateOpen: false,
   balanceOpen: false,                 // Today: the "behind this week" popover under a section's balance line
@@ -198,6 +199,7 @@ async function undo(entry?: UndoEntry) {
 
 /** Undo approvals and drops: each candidate goes back to the Inbox. */
 async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<string | null> {
+  const wasOnToday = state.today.map((t) => t.issue_id);
   const problems: string[] = [];
   const kept: string[] = [];
   for (const id of ids) {
@@ -211,6 +213,11 @@ async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<stri
   }
   await loadCandidates();
   if (reloadIssues && state.issuesLoaded) await loadIssues().catch(() => undefined);
+  if (reloadIssues) {
+    // Undo takes an issue off Today if For today put it there, and the morning cover unchecks it.
+    await loadToday().catch(() => undefined);
+    for (const id of wasOnToday) if (!state.today.some((t) => t.issue_id === id)) state.coverChecked?.delete(id);
+  }
   for (const w of problems) toast(w, undefined, true);
   return kept.length ? `The client label${kept.length === 1 ? "" : "s"} ${kept.join(", ")} stay${kept.length === 1 ? "s" : ""} in Linear.` : null;
 }
@@ -241,6 +248,14 @@ async function loadIssues() {
 
 async function loadToday() {
   state.today = (await api.today()).items;
+}
+
+/** Returns whether the issue is on Today (it is not when Today is full). */
+async function loadTodayAndCheckOnCover(issueId: string): Promise<boolean> {
+  await loadToday().catch(() => undefined);
+  const onToday = state.today.some((t) => t.issue_id === issueId);
+  if (onToday) state.coverChecked?.add(issueId);
+  return onToday;
 }
 
 async function loadRun() {
@@ -314,7 +329,7 @@ function pollWhileRunning() {
 }
 
 // ---- actions --------------------------------------------------------------------------------
-function draft(c: Candidate): CandidateEdit {
+function draft(c: Candidate): ApproveIn {
   if (!state.drafts.has(c.id)) state.drafts.set(c.id, {});
   return state.drafts.get(c.id)!;
 }
@@ -329,7 +344,8 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const { candidate, issue, subtasks, warnings, created_label } = await api.approve(c.id, edit);
-    state.drafts.delete(c.id);
+    // Undo brings the card back with no date: keep a cleared date cleared, not today.
+    if (edit.due_date === null) state.drafts.set(c.id, { due_date: null }); else state.drafts.delete(c.id);
     state.candidates = state.candidates.filter((x) => x.id !== c.id);
     // Bulk approvals skip the swipe so a batch doesn't take seconds.
     if (!opts.quiet) await swipeAway(c.id);
@@ -339,10 +355,11 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     }
     const added = new Set([issue.id, ...subtasks.map((s) => s.id)]);
     state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
+    const onToday = !!edit.for_today && await loadTodayAndCheckOnCover(issue.id);
     // The cover and "Recently decided" read this list; a batch reloads it at the end.
     if (!opts.quiet) void api.decided().then((d) => { state.decided = d; if (!editing()) render(); }, () => undefined);
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
-      + (created_label ? ` and the client label ${created_label}` : "");
+      + (created_label ? ` and the client label ${created_label}` : "") + (onToday ? ", on Today" : "");
     const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : "Created";
     if (c.kind === "close") state.issues = state.issues.filter((i) => i.id !== issue.id);
     const ident = candidate.linear_identifier;
@@ -390,11 +407,13 @@ async function merge(c: Candidate) {
     const added = new Set(subtasks.map((s) => s.id));
     state.issues = [...subtasks, ...state.issues.filter((i) => !added.has(i.id)).map((i) => (i.id === issue.id ? issue : i))];
     previews.delete(issue.identifier);     // it has a new comment now
+    const onToday = !!edit.for_today && await loadTodayAndCheckOnCover(issue.id);
     const did = [
       "comment",
       subtasks.length ? `${subtasks.length} sub-issue${subtasks.length === 1 ? "" : "s"}` : "",
       flags.move_due_date && issue.due_date === change.due ? `due ${dateText(issue.due_date)}` : "",
       flags.raise_priority && issue.priority === change.priority ? `${priorityName(issue.priority)} priority` : "",
+      onToday ? "on Today" : "",
     ].filter(Boolean).join(", ");
     offerUndo(`Merged into ${issue.identifier}: ${did}`,
       `merge into ${issue.identifier} removed, task back in the Inbox`, () => undoDecisions([c.id], true),
@@ -1579,7 +1598,13 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && projectSelect(val("project") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
-      showFields && dateInput(val("due_date") ?? null, (v) => { d.due_date = v; }),
+      // A task with no date shows the date approve gives it: today. A cleared field stays empty.
+      showFields && dateInput("due_date" in d ? d.due_date ?? null : c.due_date ?? (c.kind === "task" ? localToday() : null),
+        (v) => { d.due_date = v; }),
+      !acting && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
+        h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
+          onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
+        "For today"),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
@@ -1685,6 +1710,7 @@ function listItem(kind: "client" | "dev", i: Issue, showGroupField: "client" | "
   bits.filter((x) => x !== "").forEach((b, n) => { if (n) meta.append(" · "); meta.append(b); });
   return h("div", {
     class: `tl-item ll-item${on ? " sel" : ""}${nested ? " child" : ""}${i.priority === 1 || i.priority === 2 ? ` prio-${i.priority}` : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
+    style: state.highlight.has(i.identifier) ? `--elapsed: ${Date.now() - state.highlightAt}ms` : undefined,
     tabindex: "0", "data-id": i.id, role: "option", "aria-selected": String(on),
     onclick: (e: Event) => {
       if ((e.target as HTMLElement).closest("a, button")) return;
@@ -3429,7 +3455,7 @@ function navIcon(tab: Tab): SVGElement {
     ...NAV_ICON[tab].map((d) => svg("path", { d })));
 }
 
-/** ``highlight``: issue identifiers to point out and scroll to (the digest's "Show ENG-123"). */
+/** ``highlight``: issue identifiers to select, pulse once and scroll to ("Show ENG-123" in the digest and Pull requests). */
 function goTab(id: Tab, highlight: string[] = []) {
   // Leaving a client the sidebar picked drops that filter, so the next tab starts unfiltered.
   if (state.pickedClient && state.filter === state.pickedClient) state.filter = "";
@@ -3439,6 +3465,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   forgetStart();
   state.tab = id;
   state.highlight = new Set(highlight);
+  state.highlightAt = Date.now();
   if (highlight.length) {
     state.filter = "";        // a filter could hide them
     if (state.issues.some((i) => state.highlight.has(i.identifier) && i.state.type === "backlog")) state.showBacklog = true;
@@ -3448,8 +3475,13 @@ function goTab(id: Tab, highlight: string[] = []) {
     if (first) state.listSel[id] = first.id;
   }
   render();
-  if (highlight.length) requestAnimationFrame(() =>
-    document.querySelector(".ll-item.hl")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  // Not smooth: the pane's load re-renders the page, and render() keeps the scroll it finds, which stops a smooth one.
+  if (highlight.length) requestAnimationFrame(() => {
+    // In one column the pane is under the whole list, so show the pane instead of the row.
+    const grid = document.querySelector(".ll-grid");
+    const oneColumn = grid !== null && getComputedStyle(grid).gridTemplateColumns.split(" ").length === 1;
+    document.querySelector(oneColumn ? ".tl-pane" : ".ll-item.hl")?.scrollIntoView({ block: oneColumn ? "start" : "center" });
+  });
   if (id !== "inbox" && !state.issuesLoaded) void refresh(true);
 }
 
@@ -3763,8 +3795,10 @@ setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   
 setupPulls({
   rerender: () => { if (state.tab === "pulls" && !editing()) render(); else renderHeader(); },
   toast: (m) => void toast(m),
+  offerUndo,
   issues: () => state.issues,
   meta: () => state.meta,
+  goTab,
 });
 
 const settingsCtx: SettingsCtx = {
@@ -3899,7 +3933,7 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["s, then 1–3", "Snooze: tomorrow / next Monday / in a week"],
   ["m", "Linked card: select Merge; with Merge selected, merge"],
   ["x", "Select for bulk actions"],
-  ["⌘Z", "Undo the last action (approve, drop, snooze, issue edit)"],
+  ["⌘Z", "Undo the last action (approve, drop, snooze, issue edit, hide a pull request)"],
   ["⌘R", "Reload from Linear now (it also reloads every minute)"],
   ["⇧⌘R", "Reload: restart the backend and the window after a code change"],
   ["e", "Edit the title (an Inbox card, or the issue in Today, Client and Dev)"],
@@ -3920,6 +3954,7 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["v", "Client / Dev: group by client or project ↔ by status"],
   ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all"],
   ["g", "Pull requests (Mine): group by client or project"],
+  ["x", "Pull requests (To review): hide the selected pull request from To review (GitHub still asks for your review)"],
   ["t", "Theme: follow the Mac → light → dark → daylight (follows the time of day)"],
   ["r", "Sources: each one's status, ↻ to check one, Run all"],
   ["?", "This list"],

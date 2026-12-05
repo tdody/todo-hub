@@ -138,6 +138,17 @@ def updated(d: dict, repo: str, number: int, pr: dict | None) -> dict:
     return out
 
 
+def without_hidden(d: dict, hidden: set[tuple[str, int]]) -> dict:
+    """The read ``d`` with the pull requests you hid out of the review list and in ``hidden``."""
+    def is_hidden(p: dict) -> bool:
+        return (p["repo"], p["number"]) in hidden
+
+    hidden_prs = [p for p in d["review"] if is_hidden(p)]
+    # shortcut: a hidden pull request past the first MAX_PRS still counts in review_total; read more if hides pile up.
+    return {**d, "review": [p for p in d["review"] if not is_hidden(p)],
+            "review_total": d["review_total"] - len(hidden_prs), "hidden": hidden_prs}
+
+
 def _merged(start: date, days: int) -> str:
     """The search for your pull requests that GitHub merged (into any branch) in the ``days`` days from ``start``."""
     end = stats.midnight(start + timedelta(days=days)) - timedelta(seconds=1)

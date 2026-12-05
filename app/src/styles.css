@@ -343,6 +343,8 @@ blockquote {
 }
 .card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .card-decide { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }   /* a wrapped button stays at the right edge */
+.for-today { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.for-today input { margin: 0; accent-color: var(--accent); cursor: pointer; }
 
 .links { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; margin: 0 0 10px; font-size: 13px; }
 .links .source-link { font-weight: 600; }
@@ -531,9 +533,10 @@ button.theme {
 }
 button.theme:hover { color: var(--ink); }
 
-/* An issue the digest pointed to ("Show ENG-123"): tinted, with a brief pulse when you land. */
-@keyframes hl-pulse { 0% { box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 4px color-mix(in srgb, var(--warn-ink) 35%, transparent); }
-                      100% { box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 0 transparent; } }
+/* An issue a "Show ENG-123" button points to: one pulse that fades to the row's own look,
+   picked up where it was if the page re-renders mid-way (--elapsed). */
+@keyframes hl-pulse { 0% { background-color: var(--warn-bg);
+                           box-shadow: inset 3px 0 0 var(--warn-ink), 0 0 0 4px color-mix(in srgb, var(--warn-ink) 35%, transparent); } }
 
 /* The theme menu: the button above, opening a list of the four themes. */
 .sweep-actions { position: relative; }
@@ -1548,7 +1551,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .sdot.s-done { background: var(--s-done-ink); }
 .sdot.s-backlog { background: transparent; border: 1.5px dashed var(--muted); box-sizing: border-box; }
 .tl-meta .pill { font-size: 11px; padding: 0 7px; vertical-align: 1px; }
-.ll-item.hl { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn-ink); animation: hl-pulse 1.6s ease-out 1; }
+.ll-item.hl { animation: hl-pulse 1.6s ease-out 1; animation-delay: calc(var(--elapsed, 0ms) * -1); }
 .ll-list .backlog-toggle { margin: 12px 0 0 12px; }
 
 /* ---- Settings page ------------------------------------------------------------------------- */
@@ -1840,6 +1843,12 @@ tr.pr-row.open > td:not(.rail), .pr-table tr.detail > td:not(.rail) { background
 .prs .rv-btn { margin: -3px 0 -4px; border-radius: 6px; padding: 0 10px; font-size: 12px; font-weight: 600; line-height: 24px;
   background: var(--surface); border: 1px solid var(--border); color: var(--ink); cursor: pointer; opacity: 0; }
 tr.pr-row:hover .rv-btn, tr.pr-row.sel .rv-btn { opacity: 1; }
+/* To review: × after the row's age hides it. Like Review, it keeps its space. */
+.prs .pr-hide { margin: -2px -4px -2px 4px; padding: 2px; border: 0; border-radius: 4px; background: none; color: var(--muted);
+  line-height: 0; vertical-align: -1px; cursor: pointer; opacity: 0; }
+.prs .pr-hide .i { margin: 0; vertical-align: 0; }
+.prs .pr-hide:hover { color: var(--ink); background: var(--surface-2); }
+tr.pr-row:hover .pr-hide, tr.pr-row.sel .pr-hide { opacity: 1; }
 .pr-wrap > .start-pop { top: 0; right: 148px; }
 @container (max-width: 920px) { .pr-wrap > .start-pop { right: 30px; } }
 @container (max-width: 720px) { .pr-wrap > .start-pop { right: 0; } }

@@ -498,6 +498,10 @@ export interface CandidateEdit {
   category?: string | null;
 }
 
+export interface ApproveIn extends CandidateEdit {
+  for_today?: boolean;     // also put the issue on today's Today list
+}
+
 export interface ApproveResult {
   candidate: Candidate;
   issue: Issue;
@@ -575,6 +579,7 @@ export interface Pulls {
   mine: PullRequest[];
   review: PullRequest[];
   reviewed: PullRequest[];         // you reviewed them, and they do not ask for your review now
+  hidden: PullRequest[];           // they ask for your review, and you hid them from To review
   mine_total: number;              // GitHub's count; more than mine.length when some were not read
   review_total: number;
   reviewed_total: number;
@@ -655,11 +660,11 @@ export const api = {
   candidates: (status: "pending" | "snoozed" = "pending") => call<Candidate[]>("GET", `/api/candidates?status=${status}`),
   snooze: (id: number, until: string | null) => call<Candidate>("POST", `/api/candidates/${id}/snooze`, { until }),
   editCandidate: (id: number, edit: CandidateEdit) => call<Candidate>("PATCH", `/api/candidates/${id}`, edit),
-  approve: (id: number, edit: CandidateEdit) =>
+  approve: (id: number, edit: ApproveIn) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/approve`, edit),
   /** Merge a linked card into its open issue. ``edit.comment`` is the text to post; the flags set
    *  the issue's due date and priority to the card's. */
-  merge: (id: number, edit: CandidateEdit, fields: { move_due_date: boolean; raise_priority: boolean }) =>
+  merge: (id: number, edit: ApproveIn, fields: { move_due_date: boolean; raise_priority: boolean }) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/merge`, { ...edit, ...fields }),
   /** Save a reply as a Gmail draft in the email's thread (nothing is sent). */
   replyDraft: (id: number, body: string) => call<{ url: string | null }>("POST", `/api/candidates/${id}/reply-draft`, { body }),
@@ -712,6 +717,8 @@ export const api = {
   slips: (refresh = false) => call<Slips>("GET", `/api/slips${refresh ? "?refresh=true" : ""}`),
   pulls: (refresh = false) => call<Pulls>("GET", `/api/pulls${refresh ? "?refresh=true" : ""}`),
   pull: (repo: string, number: number) => call<Pulls>("POST", `/api/pulls/${repo}/${number}`),
+  hidePull: (p: PullRequest) => call<Pulls>("POST", `/api/pulls/${p.repo}/${p.number}/hidden`),
+  restorePull: (p: PullRequest) => call<Pulls>("DELETE", `/api/pulls/${p.repo}/${p.number}/hidden`),
   /** ``branch``: your PR's, to start on it; "": a review. */
   pullStartOptions: (p: PullRequest, ident: string, branch: string) =>
     call<PullStartOptions>("GET", `/api/pulls/${p.repo}/${p.number}/start?ident=${encodeURIComponent(ident)}&branch=${encodeURIComponent(branch)}`),

@@ -9,22 +9,30 @@ import { groupMark } from "./avatars";
 import type { Group } from "./avatars";
 import { h, loadPref, pageHead, savePref, svg } from "./dom";
 import { rebuildKeepingPane } from "./pane";
+import { DAY, groupCell, groupKey, groupName, groupOf, HOUR, isReady, keyOf, linearOf, linearRef, membersOf, MIN, needsYou,
+  plural, rootOf, setupStacks, since, stepOf, waitDays } from "./stacks";
+import type { Tone } from "./stacks";
 import { forgetStart, openReview, popoverPull, reviewPopover, reviewTargets } from "./start";
 
 export interface PullsCtx {
   /** Render the page again when this tab shows, else only the sidebar (for its count). */
   rerender: () => void;
   toast: (message: string) => void;
+  /** A toast with Undo (and ⌘Z); ``done`` says what Undo did. */
+  offerUndo: (message: string, done: string, run: () => Promise<void>) => void;
   /** Your open Linear issues: the one a branch or title names shows with its status and due date. */
   issues: () => Issue[];
   meta: () => Meta | null;
+  /** Open Client or Dev with the ``highlight`` issue selected in the reading pane. */
+  goTab: (tab: Issue["list"], highlight: string[]) => void;
 }
 let ctx: PullsCtx;
-export function setupPulls(c: PullsCtx) { ctx = c; }
+export function setupPulls(c: PullsCtx) {
+  ctx = c;
+  setupStacks({ data: () => st.data, issues: c.issues });
+}
 
 type Side = "mine" | "review";
-type Tone = "red" | "amb" | "ok" | "mute";
-interface Step { label: string; tone: Tone; rank: number; needs: boolean }
 interface View {
   id: string; label: string; has: (p: PullRequest) => boolean; none: () => string;
   /** The list it shows, when it is not its side's. */
@@ -41,7 +49,6 @@ interface Col {
   unit: "base" | "min" | "max" | "sum"; cls?: string; tip?: string;
 }
 
-const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const GROUPS_PREF = "todohub.pullsGroups";   // "on": Mine shows one section for each client or project
 const READ_EVERY = 5 * MIN;          // the tab asks for a new read this long after the last one
 const STAGE: Record<PullRequest["stage"], [string, string]> = {
@@ -67,17 +74,15 @@ const st = {
   sel: null as string | null,
   filter: "",
   fold: false,                          // drafts in no stack
+  showHidden: false,                    // To review: the list of the pull requests you hid
   claudes: new Map<string, string>(),   // the pid of the Claude in periscope on each branch, by claudeKey
 };
 
 // ---- small helpers ------------------------------------------------------------------------------
-const keyOf = (p: PullRequest) => `${p.repo}#${p.number}`;
 // GitHub ignores the case of owner/name, and git's origin can spell it in another case.
 const claudeKey = (repo: string, branch: string) => `${repo.toLowerCase()} ${branch}`;
 const claudeOf = (p: PullRequest) => st.claudes.get(claudeKey(p.repo, p.head));
 const domId = (key: string) => `pr-${key.replace(/[^A-Za-z0-9]/g, "-")}`;
-const since = (iso: string | null) => (iso ? Math.max(0, Date.now() - Date.parse(iso)) : 0);
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const num = (x: number) => x.toLocaleString("en-US");
 const ago = (ms: number) => (ms < HOUR ? `${Math.max(1, Math.round(ms / MIN))}m` : ms < DAY ? `${Math.round(ms / HOUR)}h` : `${Math.round(ms / DAY)}d`);
 const long = (ms: number) => (ms < HOUR ? plural(Math.max(1, Math.round(ms / MIN)), "minute")
@@ -101,97 +106,6 @@ function icon(name: string, cls = "i"): SVGElement {
   g.append(name === "run" ? svg("circle", { cx: 8, cy: 8, r: 5.5, "stroke-dasharray": "3 2.4" }) : svg("path", { d: PATHS[name] }));
   return g;
 }
-
-// ---- stacks: a pull request whose base branch is another one of yours is built on it ------------
-let index = { data: null as Pulls | null, byKey: new Map<string, PullRequest>(), kids: new Map<string, PullRequest[]>() };
-function stacks() {
-  if (index.data !== st.data) {
-    const mine = st.data?.mine ?? [];
-    const byKey = new Map(mine.map((p) => [keyOf(p), p]));
-    const kids = new Map<string, PullRequest[]>();
-    for (const p of mine) {
-      const up = p.stacked_on ? byKey.get(`${p.repo}#${p.stacked_on}`) : undefined;
-      if (up && up !== p) kids.set(keyOf(up), [...(kids.get(keyOf(up)) ?? []), p].sort((a, b) => a.number - b.number));
-    }
-    index = { data: st.data, byKey, kids };
-  }
-  return index;
-}
-const under = (p: PullRequest) => (p.stacked_on ? stacks().byKey.get(`${p.repo}#${p.stacked_on}`) : undefined);
-function rootOf(p: PullRequest): PullRequest {
-  const seen = new Set<PullRequest>();
-  let r = p;
-  for (let up = under(r); up && !seen.has(up); up = under(r)) { seen.add(r); r = up; }
-  return r;
-}
-/** The stack from its base: each pull request, then the ones built on it. */
-function membersOf(root: PullRequest): PullRequest[] {
-  const out: PullRequest[] = [];
-  const walk = (p: PullRequest) => {
-    if (out.includes(p)) return;
-    out.push(p);
-    for (const k of stacks().kids.get(keyOf(p)) ?? []) walk(k);
-  };
-  walk(root);
-  return out;
-}
-const isFolded = (u: Unit) => u.all.length > 1 && st.foldedStacks.has(u.id);
-
-// ---- the next step: one per pull request, from GitHub data only --------------------------------
-const STEP = (label: string, tone: Tone, rank: number, needs: boolean): Step => ({ label, tone, rank, needs });
-const waiting = (p: PullRequest) => p.reviewers.filter((r) => r.state === "waiting");
-const waitDays = (p: PullRequest) => Math.floor(Math.max(0, ...waiting(p).map((r) => since(r.at))) / DAY);
-/** Rank orders the Next step column; ``needs`` puts the pull request under Needs you. */
-function stepOf(p: PullRequest): Step {
-  const ci = p.ci.state;
-  if (p.stage === "draft") {
-    return STEP(ci === "running" ? "Waiting for CI" : ci === "failing" ? "Fix CI" : "Mark ready for review", "mute", 10, false);
-  }
-  if (ci === "failing") return STEP("Fix CI", "red", 0, true);
-  if (p.conflicts) return STEP("Resolve conflicts", "red", 1, true);
-  if (p.open_threads) return STEP(`Resolve ${plural(p.open_threads, "thread")}`, "amb", 2, true);
-  const asked = waiting(p);
-  if (p.stage === "changes_requested" && !asked.length) return STEP("Re-request review", "amb", 3, true);
-  if (p.stage === "approved") {
-    const base = under(p);
-    return base ? STEP(`Merge after #${base.number}`, "mute", 7, false) : STEP("Merge", "ok", 6, true);
-  }
-  if (ci === "running") return STEP("Waiting for CI", "mute", 8, false);
-  if (!asked.length) return p.reviewers.length ? STEP("Re-request review", "amb", 3, true) : STEP("Find a reviewer", "amb", 4, true);
-  const who = asked.map((r) => r.login).join(", "), days = waitDays(p);
-  return days >= 2 ? STEP(`Waiting on ${who} · ${days} days`, "amb", 5, true) : STEP(`Waiting on ${who}`, "mute", 9, false);
-}
-const needsYou = (p: PullRequest) => stepOf(p).needs;
-const isReady = (p: PullRequest) => p.stage === "approved" && p.ci.state === "passing" && !p.conflicts && !under(p);
-
-/** The Linear issue a branch or title names, when its team key is one your issues use. */
-function linearOf(p: PullRequest): { ident: string; issue?: Issue; url: string | null } | null {
-  const issues = ctx.issues();
-  const teams = new Set(issues.map((i) => i.identifier.split("-")[0]));
-  const ident = p.refs.find((r) => teams.has(r.split("-")[0]));
-  if (!ident) return null;
-  const issue = issues.find((i) => i.identifier === ident);
-  const workspace = issues[0]?.url.match(/^https:\/\/linear\.app\/[^/]+\/issue\//)?.[0];
-  return { ident, issue, url: issue?.url ?? (workspace ? workspace + ident : null) };
-}
-/** The Linear issue's ID as a chip that opens it in Linear. The l key does the same from the keyboard. */
-const linearRef = (ident: string) =>
-  h("button", { class: "ref", "data-act": "lin", tabindex: "-1", title: `Open ${ident} in Linear` }, h("span", { class: "k" }, ident));
-
-// ---- groups: the client label, else the project, of the pull request's Linear issue ------------
-/** The one way to ask which client or project a pull request belongs to: null ("No client or
- *  project") when it names no Linear issue, or one that is not one of your open issues. A stack's
- *  is its base's. */
-function groupOf(p: PullRequest): Group {
-  const issue = linearOf(p)?.issue;
-  if (issue?.client) return { kind: "client", name: issue.client };
-  return issue?.project ? { kind: "project", name: issue.project } : null;
-}
-const groupKey = (g: Group) => (g ? `${g.kind}:${g.name}` : "none");
-const groupName = (g: Group) => g?.name ?? "No client or project";
-/** The Client / project cell. ``named`` false leaves it empty, under a row in the same group. */
-const groupCell = (g: Group, named = true) => h("td", { class: "grp" },
-  named && h("span", { class: `gi${g ? "" : " none"}`, title: groupName(g) }, groupMark(g), h("span", {}, groupName(g))));
 
 // ---- views and columns --------------------------------------------------------------------------
 const mine = () => st.data?.mine ?? [];
@@ -276,6 +190,8 @@ function units(shown: PullRequest[]): Unit[] {
     .sort((a, b) => cmp(a.v, b.v) * sort.dir || cmp(a.step, b.step)).map((x) => x.u);
 }
 
+const isFolded = (u: Unit) => u.all.length > 1 && st.foldedStacks.has(u.id);
+
 // ---- cells and rows -------------------------------------------------------------------------------
 function ciCell(p: PullRequest): Node {
   const c = p.ci;
@@ -294,6 +210,8 @@ function commentsCell(comments: number, open: number): Node {
 const showsReview = () => st.side === "review" && reviewTargets(ctx.meta()).length > 0;
 /** Open in periscope and the Claude chip show in Mine when periscope is on. */
 const showsPeriscope = () => st.side === "mine" && !!ctx.meta()?.periscope;
+/** × (hide) shows on the rows that ask for your review; Reviewed lists the ones you reviewed. */
+const showsHide = () => shownList() === "review";
 
 function stepCell(p: PullRequest): Node {
   if (st.side === "review") {
@@ -397,7 +315,10 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
     h("td", { class: "ci" }, ciCell(p)),
     h("td", { class: "cm" }, commentsCell(p.comments, p.open_threads)),
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
-    h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at))));
+    h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at)),
+      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: "-1", "aria-keyshortcuts": "x",
+        "aria-label": `Hide #${p.number} from To review`, title: "Hide from To review (x). GitHub still asks for your review." },
+        icon("no"))));
   return open ? [row, detailRow(p, u)] : [row];
 }
 
@@ -449,6 +370,7 @@ function sideBox(p: PullRequest): Node[] {
     lin ? li("", linearRef(lin.ident),
       h("span", {}, lin.issue ? lin.issue.state.name : "", h("span", { class: "m" }, lin.issue ? due : "not one of your open issues")))
       : note("No Linear issue in the branch name or title."),
+    ...(lin?.issue ? [h("button", { class: "link-btn", "data-act": "show" }, `Show ${lin.ident}`)] : []),
     lbl("Reviews"),
     ...(p.reviewers.length
       ? p.reviewers.map((r) => li("", h("span", {}, h("b", {}, r.login), " ",
@@ -660,11 +582,25 @@ function panel(): HTMLElement {
     strip(baseOf, !!d),
     rows ? h("div", { class: "pr-wrap" }, table(us, folded, secs), reviewing && order.includes(keyOf(reviewing)) && reviewPopover())
       : h("div", { class: "empty pr-empty" }, ...empty),
+    hiddenList(),
     rows && h("p", { class: "pr-hint" }, kbd("j"), kbd("k"), " move · ", kbd("Space"), " opens or closes · ",
-      showsReview() && kbd("p"), showsReview() && " review · ", kbd("o"), " GitHub · ",
+      showsReview() && kbd("p"), showsReview() && " review · ", showsHide() && kbd("x"), showsHide() && " hide · ", kbd("o"), " GitHub · ",
       showsPeriscope() && kbd("p"), showsPeriscope() && " periscope · ",
       kbd("l"), " Linear · ", side === "mine" && kbd("g"), side === "mine" && " groups · ",
       kbd("1"), "–", kbd(String(VIEWS[side].length)), " pick a view · ", kbd("?"), " all keys"));
+}
+
+/** "N hidden" after the review list opens the pull requests you hid, each with Restore, like the Inbox's snoozed list. */
+function hiddenList(): HTMLElement | "" {
+  const hidden = st.data?.hidden ?? [];
+  if (!showsHide() || !hidden.length) return "";
+  return h("div", { class: "snoozed" },
+    h("button", { class: "link-btn", "data-act": "hidden", "aria-expanded": String(st.showHidden) }, `${hidden.length} hidden`),
+    st.showHidden && h("div", { class: "snoozed-list" }, ...hidden.map((p) =>
+      h("div", { class: "snoozed-row" },
+        h("span", {}, p.title),
+        h("span", { class: "muted small" }, `${p.repo.split("/")[1]} #${p.number}`),
+        h("button", { class: "ghost small-btn", "data-act": "restore", "data-key": keyOf(p) }, "Restore")))));
 }
 
 type Focus = { on: "filter"; from: number | null; to: number | null }
@@ -809,6 +745,43 @@ async function refreshOne(p: PullRequest): Promise<void> {
   }
 }
 
+/** Show a read that the backend sent back, here and in the sidebar's count. */
+function showRead(d: Pulls) {
+  st.data = d;
+  paint();
+  ctx.rerender();
+}
+
+/** Hide a pull request from To review, in TodoHub only. The selection moves to the next row. */
+async function hide(p: PullRequest): Promise<void> {
+  try {
+    const d = await api.hidePull(p);
+    moveSelOut((r) => r.dataset.key === keyOf(p));
+    showRead(d);
+    ctx.offerUndo(`Hid #${p.number} from To review. GitHub still asks for your review.`, `#${p.number} is back in To review`,
+      async () => showRead(await api.restorePull(p)));
+  } catch (e) {
+    ctx.toast(`Could not hide #${p.number}: ${e instanceof ApiError ? e.message : String(e)}`);
+  }
+}
+
+/** Bring a hidden pull request back to To review. The focus moves to the next Restore, else to its row. */
+async function restore(p: PullRequest): Promise<void> {
+  const at = st.data?.hidden.findIndex((x) => keyOf(x) === keyOf(p)) ?? 0;
+  try {
+    showRead(await api.restorePull(p));
+    ctx.toast(`#${p.number} is back in To review`);
+    queueMicrotask(() => {                     // after the refocus that the page's new draw queued
+      const left = root?.querySelectorAll<HTMLElement>('[data-act="restore"]') ?? [];
+      if (left.length) return left[Math.min(at, left.length - 1)].focus();
+      if (rowKeys().includes(keyOf(p))) { st.sel = keyOf(p); markSel(); }
+      focusSel();                              // "N hidden" goes away with the last one
+    });
+  } catch (e) {
+    ctx.toast(`Could not restore #${p.number}: ${e instanceof ApiError ? e.message : String(e)}`);
+  }
+}
+
 // ---- selection, actions and keys ------------------------------------------------------------------
 /** Move the selection without drawing the table again, so focus and scroll stay where they are. */
 function markSel() {
@@ -879,10 +852,14 @@ function act(kind: string, p: PullRequest | undefined) {
     const lin = linearOf(p);
     if (lin?.url) void openUrl(lin.url);
     else ctx.toast("No Linear issue in the branch name or title.");
+  } else if (kind === "show") {
+    const issue = linearOf(p)?.issue;
+    if (issue) ctx.goTab(issue.list, [issue.identifier]);
   } else if (kind === "review") {
     st.sel = keyOf(p);
     void openReview(p, linearOf(p)?.ident ?? "");
   } else if (kind === "periscope") void openInPeriscope(p); else if (kind === "refresh") void refreshOne(p);
+  else if (kind === "hide") void hide(p);
   else if (kind === "copy") {
     navigator.clipboard.writeText(p.head).then(() => ctx.toast(`Copied ${p.head}`), () => ctx.toast("Could not copy the branch name."));
   }
@@ -930,6 +907,12 @@ function onClick(e: MouseEvent) {
   if (d.act === "group-on" || d.act === "group-off") return setGrouped(d.act === "group-on");
   if (d.act === "reread") return void loadPulls(true);
   if (d.act === "run" && d.url) return void openUrl(d.url);
+  if (d.act === "hidden") { st.showHidden = !st.showHidden; return paint(); }
+  if (d.act === "restore") {
+    const p = st.data?.hidden.find((x) => keyOf(x) === d.key);
+    if (p) void restore(p);
+    return;
+  }
   if (d.act) return act(d.act, prOf(t.closest<HTMLElement>("tr")?.dataset.key));
   if (String(getSelection())) return;        // the click ended a text selection
   toggle(d.key!);
@@ -991,6 +974,10 @@ export function pullsKey(e: KeyboardEvent): boolean {
       if (showsPeriscope()) { act("periscope", prOf(st.sel)); return true; }
       if (!showsReview()) return false;
       act("review", prOf(st.sel));
+      return true;
+    case "x":
+      if (!showsHide()) return false;
+      if (!e.repeat) act("hide", prOf(st.sel));      // holding the key must not hide the next rows too
       return true;
     case "o": act("gh", prOf(st.sel)); return true;
     case "l": act("lin", prOf(st.sel)); return true;

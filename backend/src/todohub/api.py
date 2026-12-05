@@ -47,6 +47,7 @@ from .tools import ToolError
 TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 META_TTL_SECONDS = 600
 PULLS_TTL_SECONDS = 300       # a read takes GitHub about 20 points and 5 to 8 seconds
+TODAY_MAX = 30                # issues on a day's Today list at most
 SOURCE_NAMES = {"slack": "Slack message", "gmail": "Email", "grain": "Grain meeting", "calendar": "Calendar event",
                 "hubspot": "HubSpot", "manual": "Link"}
 
@@ -69,7 +70,11 @@ class CandidateEdit(BaseModel):
     reply_draft: str | None = Field(default=None, max_length=4000)
 
 
-class MergeIn(CandidateEdit):
+class ApproveIn(CandidateEdit):
+    for_today: bool = False          # also put the issue on today's Today list
+
+
+class MergeIn(ApproveIn):
     """A merge: the card's edits (``comment`` is the text to post) and the issue fields to change."""
     move_due_date: bool = False      # set the issue's due date to the card's
     raise_priority: bool = False     # set the issue's priority to the card's
@@ -92,7 +97,7 @@ class ReplyDraftIn(BaseModel):
 
 
 class TodayIn(BaseModel):
-    issue_ids: list[str] = Field(max_length=30)
+    issue_ids: list[str] = Field(max_length=TODAY_MAX)
 
 
 class SourceStateIn(BaseModel):
@@ -544,11 +549,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)
     def set_prompt(kind: Literal["code", "review", "chat"], body: PromptIn) -> dict:
         """Save the code prompt (periscope and Claude Code), the review prompt (Review in To review, and periscope for
-        a review ticket's PR) or the chat prompt (Claude Desktop). An empty prompt goes back to the default."""
+        a review ticket's PR) or the chat prompt (Claude Desktop). An empty prompt, or the default's text, follows the
+        default."""
         prompt = body.prompt.strip()
         if kind == "chat" and prompt.startswith("/"):
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
-        save_override("start", {f"{kind}_prompt": prompt})
+        default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
+        save_override("start", {f"{kind}_prompt": "" if prompt == default else prompt})
         return settings_body()
 
     @app.post("/api/settings/repos", dependencies=auth)
@@ -674,23 +681,35 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": updated, "issue": shape_issues([issue])[0],
                 "subtasks": [], "warnings": warnings, "created_label": None}
 
+    def add_to_today(issue_id: str, warnings: list[str]) -> dict | None:
+        """Put an issue at the end of today's Today list. Returns what undo needs to take it off again, or None
+        when it is on the list already or the list is full."""
+        day = today_str()
+        ids = [i["issue_id"] for i in db.get_today(day)]
+        if issue_id in ids:
+            return None
+        if len(ids) >= TODAY_MAX:
+            warnings.append(f"Today is full ({TODAY_MAX} issues), so the issue is not on it.")
+            return None
+        db.set_today(day, [*ids, issue_id])
+        return {"day": day, "issue_id": issue_id}
+
     @app.post("/api/candidates/{cid}/approve", dependencies=auth)
-    def approve(cid: int, edit: CandidateEdit | None = None) -> dict:
+    def approve(cid: int, edit: ApproveIn | None = None) -> dict:
         c = candidate_or_404(cid)
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
-        if edit and edit.model_fields_set:
+        edit = edit or ApproveIn()
+        if edit.model_fields_set:
             c = edit_candidate(cid, edit)
-        # A priority picked in the card wins, even "No priority" (0).
-        chosen_priority = edit.priority if edit and "priority" in edit.model_fields_set else None
         if not db.claim(cid):
             raise HTTPException(409, "Already being approved")
         try:
-            return approve_claimed(c, chosen_priority)
+            return approve_claimed(c, edit)
         finally:
             db.release(cid)      # no-op once the candidate is marked approved
 
-    def approve_claimed(c: dict, chosen_priority: int | None) -> dict:
+    def approve_claimed(c: dict, edit: ApproveIn) -> dict:
         cid = c["id"]
         m = team_meta()
         if c["kind"] in ("close", "comment"):
@@ -714,11 +733,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                         and matching_client_labels(other["new_client_label"], names) == [label["name"]]:
                     db.update_candidate(other["id"], client_label=label["name"])
         project_id = next((p["id"] for p in m.projects if p["name"] == c.get("project")), None)
+        # A priority picked in the card wins, even "No priority" (0).
+        chosen_priority = edit.priority if "priority" in edit.model_fields_set else None
         priority = chosen_priority if chosen_priority is not None else (c["priority"] or settings.default_priority)
+        # A task with no date is due the day it is approved, unless the card cleared the date.
+        due_date = c["due_date"]
+        if not due_date and c["kind"] == "task" and "due_date" not in edit.model_fields_set:
+            due_date = today_str()
         issue = linear_call(lambda l: l.create_issue(
             team_id=m.team_id, title=c["title"], description=issue_description(c),
             assignee_id=m.viewer_id, state_id=state["id"], priority=priority,
-            due_date=c["due_date"], label_ids=label_ids, project_id=project_id,
+            due_date=due_date, label_ids=label_ids, project_id=project_id,
         ))
         # The parent issue exists now, so mark the candidate approved before the extras:
         # a failure below must not lead to a second issue on retry.
@@ -726,8 +751,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         undo = {"issues": [issue["id"]]}     # newest last; undo deletes them in reverse
         if created_label:
             undo["created_label"] = created_label     # undo keeps the label and says so
-        db.set_undo(cid, undo)
         warnings: list[str] = []
+        if edit.for_today and (added := add_to_today(issue["id"], warnings)):
+            undo["today"] = added
+        db.set_undo(cid, undo)
         created: list[dict] = []
 
         client = linear_factory()
@@ -805,6 +832,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             updated = db.decide(cid, "approved", target["identifier"], target["url"])
             undo: dict = {"issue": target["id"], "comments": [comment_id] if comment_id else [],
                           "attachments": [], "issues": []}
+            if body.for_today and (added := add_to_today(target["id"], warnings)):
+                undo["today"] = added
             db.set_undo(cid, undo)
 
             # The app's copy of the issue can be old: change a field only if the card's value is still
@@ -1010,8 +1039,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def undo(cid: int) -> dict:
         """Put an approved or dropped candidate back in the Inbox, reversing what it did in Linear:
         created issues go to Linear's trash, a closed or merged-into issue gets its old fields back,
-        and posted comments are deleted. A client label it created stays. If Linear fails part-way,
-        what's left is kept for a retry."""
+        and posted comments are deleted. An issue it put on Today comes off that day's list. A client label
+        it created stays. If Linear fails part-way, what's left is kept for a retry."""
         c = candidate_or_404(cid)
         if c["status"] == "pending":
             raise HTTPException(409, "Nothing to undo: it's already in the Inbox")
@@ -1055,6 +1084,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 raise HTTPException(502, f"Couldn't undo in Linear: {exc}. Try again.")
             finally:
                 client.close()
+            if record.get("today"):          # the Today list that approve put the issue on
+                day, issue_id = record["today"]["day"], record["today"]["issue_id"]
+                db.set_today(day, [i["issue_id"] for i in db.get_today(day) if i["issue_id"] != issue_id])
             db.set_undo(cid, None)
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 
@@ -1420,9 +1452,22 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             pull_week_cache.update(at=time.time(), data={**weekly, "error": None})
         return pull_week_cache["data"]
 
+    @app.post("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=auth)
+    def hide_pull(owner: str, name: str, number: int) -> dict:
+        """Hide a pull request from To review, in TodoHub only; GitHub still asks for the review. The answer is the
+        last read without it, so it goes at once."""
+        db.hide_pull(f"{owner}/{name}", number)
+        return pulls_payload()
+
+    @app.delete("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=auth)
+    def restore_pull(owner: str, name: str, number: int) -> dict:
+        db.restore_pull(f"{owner}/{name}", number)
+        return pulls_payload()
+
     def pulls_payload() -> dict:
+        """The last read, with the hidden pull requests out of the review list (see pulls.without_hidden)."""
         empty = {"login": None, "mine": [], "review": [], "reviewed": [], "mine_total": 0, "review_total": 0, "reviewed_total": 0}
-        return {**(pull_cache["data"] or empty), "read_at": pull_cache["read_at"],
+        return {**pulls.without_hidden(pull_cache["data"] or empty, db.hidden_pulls()), "read_at": pull_cache["read_at"],
                 "error": pull_cache["error"], "error_at": pull_cache["error_at"]}
 
     @app.get("/api/digest", dependencies=auth)
