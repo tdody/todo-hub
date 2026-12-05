@@ -73,7 +73,8 @@ def test_the_route_opens_a_chat_with_the_chat_prompt(monkeypatch):
     r = c.post("/api/issues/id-ENG-1/claude-desktop")
     assert r.status_code == 200 and r.json() == {"ok": True}
     assert chats == ["Read Linear ticket ENG-1 (https://linear.app/x/issue/ENG-1) and its comments with the Linear "
-                     "connector. Sum up the ask, then help me with it."]
+                     "connector. Sum up the ask, then help me with it. Set the ticket to In Progress when we "
+                     "start the work. Do not set it to Done."]
 
 
 def test_the_route_answers_404_when_claude_desktop_is_not_installed(monkeypatch):
