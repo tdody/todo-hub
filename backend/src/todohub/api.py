@@ -1419,9 +1419,22 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             pull_week_cache.update(at=time.time(), data={**weekly, "error": None})
         return pull_week_cache["data"]
 
+    @app.post("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=auth)
+    def hide_pull(owner: str, name: str, number: int) -> dict:
+        """Hide a pull request from To review, in TodoHub only; GitHub still asks for the review. The answer is the
+        last read without it, so it goes at once."""
+        db.hide_pull(f"{owner}/{name}", number)
+        return pulls_payload()
+
+    @app.delete("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=auth)
+    def restore_pull(owner: str, name: str, number: int) -> dict:
+        db.restore_pull(f"{owner}/{name}", number)
+        return pulls_payload()
+
     def pulls_payload() -> dict:
+        """The last read, with the hidden pull requests out of the review list (see pulls.without_hidden)."""
         empty = {"login": None, "mine": [], "review": [], "reviewed": [], "mine_total": 0, "review_total": 0, "reviewed_total": 0}
-        return {**(pull_cache["data"] or empty), "read_at": pull_cache["read_at"],
+        return {**pulls.without_hidden(pull_cache["data"] or empty, db.hidden_pulls()), "read_at": pull_cache["read_at"],
                 "error": pull_cache["error"], "error_at": pull_cache["error_at"]}
 
     @app.get("/api/digest", dependencies=auth)
