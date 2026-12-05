@@ -33,6 +33,7 @@ export function setupPulls(c: PullsCtx) {
 }
 
 type Side = "mine" | "review";
+const SIDE_NAME: Record<Side, string> = { mine: "Mine", review: "To review" };
 interface View {
   id: string; label: string; has: (p: PullRequest) => boolean; none: () => string;
   /** The list it shows, when it is not its side's. */
@@ -74,7 +75,7 @@ const st = {
   sel: null as string | null,
   filter: "",
   fold: false,                          // drafts in no stack
-  showHidden: false,                    // To review: the list of the pull requests you hid
+  showHidden: false,                    // the list of the pull requests you hid
   claudes: new Map<string, string>(),   // the pid of the Claude in periscope on each branch, by claudeKey
 };
 
@@ -210,8 +211,8 @@ function commentsCell(comments: number, open: number): Node {
 const showsReview = () => st.side === "review" && reviewTargets(ctx.meta()).length > 0;
 /** Open in periscope and the Claude chip show in Mine when periscope is on. */
 const showsPeriscope = () => st.side === "mine" && !!ctx.meta()?.periscope;
-/** × (hide) shows on the rows that ask for your review; Reviewed lists the ones you reviewed. */
-const showsHide = () => shownList() === "review";
+/** × (hide) shows in Mine and To review; Reviewed lists the ones you reviewed. */
+const showsHide = () => shownList() !== "reviewed";
 
 function stepCell(p: PullRequest): Node {
   if (st.side === "review") {
@@ -317,7 +318,7 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
     h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at)),
       showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: "-1", "aria-keyshortcuts": "x",
-        "aria-label": `Hide #${p.number} from To review`, title: "Hide from To review (x). GitHub still asks for your review." },
+        "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (x). Nothing changes on GitHub.` },
         icon("no"))));
   return open ? [row, detailRow(p, u)] : [row];
 }
@@ -446,8 +447,8 @@ function head(): HTMLElement {
   return pageHead("Pull requests", {
     sub: subtitle(), label: "Pull requests", right,
     tabs: [
-      { id: "mine", label: "Mine", count: d?.mine.length, controls: "pr-panel", on: st.side === "mine", select: () => switchSide("mine") },
-      { id: "review", label: "To review", count: d?.review.length, controls: "pr-panel", on: st.side === "review", select: () => switchSide("review") },
+      { id: "mine", label: SIDE_NAME.mine, count: d?.mine.length, controls: "pr-panel", on: st.side === "mine", select: () => switchSide("mine") },
+      { id: "review", label: SIDE_NAME.review, count: d?.review.length, controls: "pr-panel", on: st.side === "review", select: () => switchSide("review") },
     ],
   });
 }
@@ -590,9 +591,9 @@ function panel(): HTMLElement {
       kbd("1"), "–", kbd(String(VIEWS[side].length)), " pick a view · ", kbd("?"), " all keys"));
 }
 
-/** "N hidden" after the review list opens the pull requests you hid, each with Restore, like the Inbox's snoozed list. */
+/** "N hidden" after the list opens the pull requests you hid from it, each with Restore, like the Inbox's snoozed list. */
 function hiddenList(): HTMLElement | "" {
-  const hidden = st.data?.hidden ?? [];
+  const hidden = st.data?.hidden[st.side] ?? [];
   if (!showsHide() || !hidden.length) return "";
   return h("div", { class: "snoozed" },
     h("button", { class: "link-btn", "data-act": "hidden", "aria-expanded": String(st.showHidden) }, `${hidden.length} hidden`),
@@ -752,25 +753,26 @@ function showRead(d: Pulls) {
   ctx.rerender();
 }
 
-/** Hide a pull request from To review, in TodoHub only. The selection moves to the next row. */
+/** Hide a pull request from Mine or To review, in TodoHub only. The selection moves to the next row. */
 async function hide(p: PullRequest): Promise<void> {
+  const from = SIDE_NAME[st.side];
   try {
     const d = await api.hidePull(p);
     moveSelOut((r) => r.dataset.key === keyOf(p));
     showRead(d);
-    ctx.offerUndo(`Hid #${p.number} from To review. GitHub still asks for your review.`, `#${p.number} is back in To review`,
+    ctx.offerUndo(`Hid #${p.number} from ${from}. Nothing changes on GitHub.`, `#${p.number} is back in ${from}`,
       async () => showRead(await api.restorePull(p)));
   } catch (e) {
     ctx.toast(`Could not hide #${p.number}: ${e instanceof ApiError ? e.message : String(e)}`);
   }
 }
 
-/** Bring a hidden pull request back to To review. The focus moves to the next Restore, else to its row. */
+/** Bring a hidden pull request back to its list. The focus moves to the next Restore, else to its row. */
 async function restore(p: PullRequest): Promise<void> {
-  const at = st.data?.hidden.findIndex((x) => keyOf(x) === keyOf(p)) ?? 0;
+  const at = st.data?.hidden[st.side].findIndex((x) => keyOf(x) === keyOf(p)) ?? 0;
   try {
     showRead(await api.restorePull(p));
-    ctx.toast(`#${p.number} is back in To review`);
+    ctx.toast(`#${p.number} is back in ${SIDE_NAME[st.side]}`);
     queueMicrotask(() => {                     // after the refocus that the page's new draw queued
       const left = root?.querySelectorAll<HTMLElement>('[data-act="restore"]') ?? [];
       if (left.length) return left[Math.min(at, left.length - 1)].focus();
@@ -909,7 +911,7 @@ function onClick(e: MouseEvent) {
   if (d.act === "run" && d.url) return void openUrl(d.url);
   if (d.act === "hidden") { st.showHidden = !st.showHidden; return paint(); }
   if (d.act === "restore") {
-    const p = st.data?.hidden.find((x) => keyOf(x) === d.key);
+    const p = st.data?.hidden[st.side].find((x) => keyOf(x) === d.key);
     if (p) void restore(p);
     return;
   }

@@ -201,32 +201,38 @@ def test_refresh_one_pull_request(settings, tmp_path):
     assert [p["number"] for p in client.get("/api/pulls").json()["mine"]] == [2]    # the last read stays
 
 
-def test_hide_a_pull_request_from_to_review(settings, tmp_path):
-    calls = fake_gh(tmp_path, settings, review=[pr(5), pr(6)], reviewed=[pr(8, reviewed_at="2026-11-12T10:00:00Z")])
+def test_hide_a_pull_request_from_mine_and_to_review(settings, tmp_path):
+    calls = fake_gh(tmp_path, settings, mine=[pr(2), pr(3)], review=[pr(5), pr(6)],
+                    reviewed=[pr(8, reviewed_at="2026-11-12T10:00:00Z")])
     client = TestClient(create_app(settings, DB(settings.db_path)))
-    assert client.get("/api/pulls").json()["hidden"] == []
+    assert client.get("/api/pulls").json()["hidden"] == {"mine": [], "review": []}
 
+    client.post("/api/pulls/initech/platform/2/hidden")
     body = client.post("/api/pulls/initech/platform/5/hidden").json()
+    assert [p["number"] for p in body["mine"]] == [3] and body["mine_total"] == 1
     assert [p["number"] for p in body["review"]] == [6] and body["review_total"] == 1
-    assert [p["number"] for p in body["hidden"]] == [5]
-    body = client.get("/api/pulls?refresh=true").json()       # a new read from GitHub does not bring it back
-    assert [p["number"] for p in body["review"]] == [6] and [p["number"] for p in body["hidden"]] == [5]
-    # only the review list hides: Reviewed lists what you reviewed
+    assert {k: [p["number"] for p in v] for k, v in body["hidden"].items()} == {"mine": [2], "review": [5]}
+    body = client.get("/api/pulls?refresh=true").json()       # a new read from GitHub does not bring them back
+    assert [p["number"] for p in body["mine"]] == [3] and [p["number"] for p in body["review"]] == [6]
+    # Reviewed lists what you reviewed, so it hides nothing
     assert [p["number"] for p in client.post("/api/pulls/initech/platform/8/hidden").json()["reviewed"]] == [8]
 
+    client.delete("/api/pulls/initech/platform/2/hidden")
     body = client.delete("/api/pulls/initech/platform/5/hidden").json()
-    assert [p["number"] for p in body["review"]] == [5, 6] and body["review_total"] == 2 and body["hidden"] == []
-    assert calls.read_text().split() == ["search", "nodes=3", "search", "nodes=3"]   # a hide and a restore read nothing
+    assert [p["number"] for p in body["mine"]] == [2, 3] and body["mine_total"] == 2
+    assert [p["number"] for p in body["review"]] == [5, 6] and body["review_total"] == 2
+    assert body["hidden"] == {"mine": [], "review": []}
+    assert calls.read_text().split() == ["search", "nodes=5", "search", "nodes=5"]   # a hide and a restore read nothing
 
 
 def test_hide_before_the_first_read(settings, tmp_path):
     calls = fake_gh(tmp_path, settings, review=[pr(5), pr(6)])
     client = TestClient(create_app(settings, DB(settings.db_path)))
     body = client.post("/api/pulls/initech/platform/5/hidden").json()       # after a restart: nothing read yet
-    assert body["read_at"] is None and body["review"] == [] and body["hidden"] == []
+    assert body["read_at"] is None and body["review"] == [] and body["hidden"] == {"mine": [], "review": []}
     assert not calls.exists()
     body = client.get("/api/pulls").json()
-    assert [p["number"] for p in body["review"]] == [6] and [p["number"] for p in body["hidden"]] == [5]
+    assert [p["number"] for p in body["review"]] == [6] and [p["number"] for p in body["hidden"]["review"]] == [5]
 
 
 def weekly_json(tmp_path, merged, *reviewed):

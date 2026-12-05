@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS mute_rules (          -- senders, channels and repos 
     UNIQUE (kind, source, value)
 );
 
-CREATE TABLE IF NOT EXISTS hidden_pulls (        -- pull requests that To review does not show; GitHub still asks for the review
+CREATE TABLE IF NOT EXISTS hidden_pulls (        -- pull requests that Mine and To review do not show; nothing changes on GitHub
     repo    TEXT NOT NULL,                       -- owner/name
     number  INTEGER NOT NULL,
     PRIMARY KEY (repo, number)
@@ -504,7 +504,7 @@ class DB:
         with self.connect() as c:
             c.execute("UPDATE mute_rules SET blocked = blocked + 1, last_blocked_at = ? WHERE id = ?", (now_iso(), rule_id))
 
-    # ---- pull requests hidden from To review --------------------------------------------
+    # ---- pull requests hidden from Mine and To review -----------------------------------
     def hidden_pulls(self) -> set[tuple[str, int]]:
         with self.connect() as c:
             return {(r["repo"], r["number"]) for r in c.execute("SELECT repo, number FROM hidden_pulls")}
