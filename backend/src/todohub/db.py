@@ -110,13 +110,13 @@ WRAPUP_TRIGGERS = ("wrapup",)
 NOTE_TRIGGERS = ("note",)
 CANDIDATE_FIELDS = (
     "id", "run_id", "source", "source_id", "source_url", "title", "signal", "why", "excerpt", "who",
-    "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "subtasks", "status", "drop_reason", "kind", "target_issue", "comment", "project", "snooze_until", "category",
+    "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "kind", "target_issue", "comment", "project", "snooze_until", "category",
     "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled",
     "linear_identifier", "linear_url", "created_at", "decided_at",
 )
-EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "subtasks", "comment", "project",
+EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "steps", "subtasks", "comment", "project",
                    "category", "reply_draft")
-JSON_FIELDS = ("links", "subtasks")
+JSON_FIELDS = ("links", "steps", "subtasks")
 # Columns added after the first release, so an existing queue is upgraded in place.
 MIGRATIONS = {
     "links": "ALTER TABLE candidates ADD COLUMN links TEXT NOT NULL DEFAULT '[]'",
@@ -142,6 +142,8 @@ MIGRATIONS = {
     "handled": "ALTER TABLE candidates ADD COLUMN handled TEXT",
     # A client label to create on approve, for a customer that has none yet; see tools.add_candidate.
     "new_client_label": "ALTER TABLE candidates ADD COLUMN new_client_label TEXT",
+    # The parts of one deliverable, a checklist in the issue's description (JSON [title]).
+    "steps": "ALTER TABLE candidates ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'",
 }
 KINDS = ("task", "waiting", "close", "comment")
 DROP_REASONS = ("not_mine", "already_done", "noise", "duplicate", "other")
@@ -340,16 +342,17 @@ class DB:
         with self.connect() as c:
             cur = c.execute(
                 "INSERT OR IGNORE INTO candidates (run_id, source, source_id, source_url, title, title_key, signal, "
-                "why, excerpt, who, client_label, new_client_label, due_date, priority, possible_duplicate, links, subtasks, "
-                "kind, target_issue, comment, project, category, duplicate_advice, duplicate_reason, reply_draft, "
+                "why, excerpt, who, client_label, new_client_label, due_date, priority, possible_duplicate, links, steps, "
+                "subtasks, kind, target_issue, comment, project, category, duplicate_advice, duplicate_reason, reply_draft, "
                 "sender, channel, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id, f["source"], f["source_id"], f.get("source_url"), f["title"], key, f["signal"],
                     f.get("why"), f.get("excerpt"), f.get("who"), f.get("client_label"),
                     f.get("new_client_label"), f.get("due_date"),
                     int(f.get("priority") or 0), f.get("possible_duplicate"),
-                    json.dumps(f.get("links") or []), json.dumps(f.get("subtasks") or []),
+                    json.dumps(f.get("links") or []), json.dumps(f.get("steps") or []),
+                    json.dumps(f.get("subtasks") or []),
                     f.get("kind") or "task", f.get("target_issue"), f.get("comment"), f.get("project"),
                     f.get("category"), f.get("duplicate_advice"), f.get("duplicate_reason"),
                     f.get("reply_draft"), f.get("sender"), f.get("channel"), now_iso(),

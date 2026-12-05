@@ -23,7 +23,7 @@ def test_schema_requires_source_url_and_types_links():
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     schema = tools["add_candidate"].input_schema
     assert "source_url" in schema["required"]
-    assert {"links", "subtasks"} <= set(schema["properties"])
+    assert {"links", "steps", "subtasks"} <= set(schema["properties"])
 
 
 def test_hubspot_is_a_source_for_every_tool():

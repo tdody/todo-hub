@@ -18,7 +18,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Annotated, Callable, Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -61,6 +61,7 @@ class CandidateEdit(BaseModel):
     client_label: str | None = None
     due_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     priority: int | None = Field(default=None, ge=0, le=4)
+    steps: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None, max_length=10)
     subtasks: list[SubtaskIn] | None = Field(default=None, max_length=10)
     comment: str | None = Field(default=None, min_length=1, max_length=4000)
     project: str | None = None
@@ -232,6 +233,8 @@ def issue_description(c: dict) -> str:
         lines += [c["why"], ""]
     if c.get("excerpt"):
         lines += ["> " + line for line in c["excerpt"].splitlines()] + [""]
+    if c.get("steps"):
+        lines += ["**Steps**", *(f"- [ ] {step}" for step in c["steps"]), ""]
     source = SOURCE_NAMES.get(c["source"], c["source"])
     link = f"[{source}]({c['source_url']})" if c.get("source_url") else source
     who = f" · {c['who']}" if c.get("who") else ""

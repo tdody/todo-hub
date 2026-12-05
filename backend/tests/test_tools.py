@@ -139,6 +139,13 @@ def test_subtasks_cleaned(db):
     assert len(db.get_candidate(many["id"])["subtasks"]) == 10
 
 
+def test_steps_cleaned(db):
+    r = add(db, steps=[" Outline the deck ", "", "Add the Q1 numbers"])
+    assert db.get_candidate(r["id"])["steps"] == ["Outline the deck", "Add the Q1 numbers"]
+    many = add(db, title="Big", steps=[f"step {i}" for i in range(14)])
+    assert len(db.get_candidate(many["id"])["steps"]) == 10 and "kept the first 10 steps" in many["notes"]
+
+
 def test_old_database_is_upgraded(tmp_path):
     import sqlite3
     path = tmp_path / "old.db"
@@ -152,7 +159,7 @@ def test_old_database_is_upgraded(tmp_path):
         c.execute("INSERT INTO candidates (source, source_id, title, title_key, signal, created_at) "
                   "VALUES ('slack', 'a', 'Old task', 'old task', 'ask', '2026-11-01T00:00:00+00:00')")
     old = DB(path).list_candidates()[0]
-    assert old["links"] == [] and old["subtasks"] == []
+    assert old["links"] == [] and old["steps"] == [] and old["subtasks"] == []
 
 
 def test_waiting_on_gets_a_followup_date(db):
