@@ -431,7 +431,9 @@ def test_options_fill_the_popover(env, monkeypatch):
         "branch": "me/eng-1",
         "branch_worktrees": [str(env.repo)],
         "prompt": "Read Linear ticket ENG-1 (https://linear.app/x/issue/ENG-1) and its comments with the Linear "
-                  "tools. Sum up the ask, then propose a plan. Do not change code until I agree.",
+                  "tools. Sum up the ask, then propose a plan. Do not change code until I agree. "
+                  "Set the ticket to In Progress when you start to change code, and to In Review when you open a "
+                  "pull request. Do not set it to Done.",
     }
 
 
