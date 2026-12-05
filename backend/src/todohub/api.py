@@ -541,11 +541,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)
     def set_prompt(kind: Literal["code", "review", "chat"], body: PromptIn) -> dict:
         """Save the code prompt (periscope and Claude Code), the review prompt (Review in To review, and periscope for
-        a review ticket's PR) or the chat prompt (Claude Desktop). An empty prompt goes back to the default."""
+        a review ticket's PR) or the chat prompt (Claude Desktop). An empty prompt, or the default's text, follows the
+        default."""
         prompt = body.prompt.strip()
         if kind == "chat" and prompt.startswith("/"):
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
-        save_override("start", {f"{kind}_prompt": prompt})
+        default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
+        save_override("start", {f"{kind}_prompt": "" if prompt == default else prompt})
         return settings_body()
 
     @app.post("/api/settings/repos", dependencies=auth)

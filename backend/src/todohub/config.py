@@ -131,8 +131,8 @@ def home() -> Path:
 DEFAULT_CODE_PROMPT = (
     "Read Linear ticket {identifier} ({url}) and its comments with the Linear tools. "
     "Sum up the ask, then propose a plan. Do not change code until I agree. "
-    "Set the ticket to In Progress when you start to change code, and to In Review when you open a pull request. "
-    "Do not set it to Done."
+    "Set the ticket to In Progress when you start to change code, and to In Review when its pull request is ready for "
+    "review. Do not close it."
 )
 DEFAULT_REVIEW_PROMPT = (
     "Read Linear ticket {identifier} ({url}) and its comments with the Linear tools. "
@@ -141,8 +141,7 @@ DEFAULT_REVIEW_PROMPT = (
 )
 DEFAULT_CHAT_PROMPT = (
     "Read Linear ticket {identifier} ({url}) and its comments with the Linear connector. "
-    "Sum up the ask, then help me with it. Set the ticket to In Progress when we start the work. "
-    "Do not set it to Done."
+    "Sum up the ask, then help me with it. Set the ticket to In Progress when we start the work. Do not close it."
 )
 
 

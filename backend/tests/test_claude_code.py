@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 
 from todohub import claude_code
 from todohub.api import create_app
-from todohub.config import load_settings
+from todohub.config import DEFAULT_CODE_PROMPT, load_settings
 from todohub.db import DB
 from todohub.linear import LinearError
-from todohub.start import LAST_REPO_KEY, REPOS_KEY, StartError
-from conftest import FakeLinear, git
+from todohub.start import LAST_REPO_KEY, REPOS_KEY, StartError, fill_prompt
+from conftest import FakeLinear, git, make_issue
 
 
 def upstream(path: str) -> str | None:
@@ -430,10 +430,7 @@ def test_options_fill_the_popover(env, monkeypatch):
         "hint": "Remembered for Globex.",
         "branch": "me/eng-1",
         "branch_worktrees": [str(env.repo)],
-        "prompt": "Read Linear ticket ENG-1 (https://linear.app/x/issue/ENG-1) and its comments with the Linear "
-                  "tools. Sum up the ask, then propose a plan. Do not change code until I agree. "
-                  "Set the ticket to In Progress when you start to change code, and to In Review when you open a "
-                  "pull request. Do not set it to Done.",
+        "prompt": fill_prompt(DEFAULT_CODE_PROMPT, make_issue("ENG-1", "")),
     }
 
 
