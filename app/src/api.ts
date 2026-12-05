@@ -571,6 +571,7 @@ export interface Pulls {
   mine: PullRequest[];
   review: PullRequest[];
   reviewed: PullRequest[];         // you reviewed them, and they do not ask for your review now
+  hidden: PullRequest[];           // they ask for your review, and you hid them from To review
   mine_total: number;              // GitHub's count; more than mine.length when some were not read
   review_total: number;
   reviewed_total: number;
@@ -708,6 +709,8 @@ export const api = {
   slips: (refresh = false) => call<Slips>("GET", `/api/slips${refresh ? "?refresh=true" : ""}`),
   pulls: (refresh = false) => call<Pulls>("GET", `/api/pulls${refresh ? "?refresh=true" : ""}`),
   pull: (repo: string, number: number) => call<Pulls>("POST", `/api/pulls/${repo}/${number}`),
+  hidePull: (p: PullRequest) => call<Pulls>("POST", `/api/pulls/${p.repo}/${p.number}/hidden`),
+  restorePull: (p: PullRequest) => call<Pulls>("DELETE", `/api/pulls/${p.repo}/${p.number}/hidden`),
   /** ``branch``: your PR's, to start on it; "": a review. */
   pullStartOptions: (p: PullRequest, ident: string, branch: string) =>
     call<PullStartOptions>("GET", `/api/pulls/${p.repo}/${p.number}/start?ident=${encodeURIComponent(ident)}&branch=${encodeURIComponent(branch)}`),

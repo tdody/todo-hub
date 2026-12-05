@@ -15,6 +15,8 @@ export interface PullsCtx {
   /** Render the page again when this tab shows, else only the sidebar (for its count). */
   rerender: () => void;
   toast: (message: string) => void;
+  /** A toast with Undo (and ⌘Z); ``done`` says what Undo did. */
+  offerUndo: (message: string, done: string, run: () => Promise<void>) => void;
   /** Your open Linear issues: the one a branch or title names shows with its status and due date. */
   issues: () => Issue[];
   meta: () => Meta | null;
@@ -67,6 +69,7 @@ const st = {
   sel: null as string | null,
   filter: "",
   fold: false,                          // drafts in no stack
+  showHidden: false,                    // To review: the list of the pull requests you hid
   claudes: new Map<string, string>(),   // the pid of the Claude in periscope on each branch, by claudeKey
 };
 
@@ -294,6 +297,8 @@ function commentsCell(comments: number, open: number): Node {
 const showsReview = () => st.side === "review" && reviewTargets(ctx.meta()).length > 0;
 /** Open in periscope and the Claude chip show in Mine when periscope is on. */
 const showsPeriscope = () => st.side === "mine" && !!ctx.meta()?.periscope;
+/** × (hide) shows on the rows that ask for your review; Reviewed lists the ones you reviewed. */
+const showsHide = () => shownList() === "review";
 
 function stepCell(p: PullRequest): Node {
   if (st.side === "review") {
@@ -397,7 +402,10 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
     h("td", { class: "ci" }, ciCell(p)),
     h("td", { class: "cm" }, commentsCell(p.comments, p.open_threads)),
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
-    h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at))));
+    h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at)),
+      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: "-1", "aria-keyshortcuts": "x",
+        "aria-label": `Hide #${p.number} from To review`, title: "Hide from To review (x). GitHub still asks for your review." },
+        icon("no"))));
   return open ? [row, detailRow(p, u)] : [row];
 }
 
@@ -660,11 +668,25 @@ function panel(): HTMLElement {
     strip(baseOf, !!d),
     rows ? h("div", { class: "pr-wrap" }, table(us, folded, secs), reviewing && order.includes(keyOf(reviewing)) && reviewPopover())
       : h("div", { class: "empty pr-empty" }, ...empty),
+    hiddenList(),
     rows && h("p", { class: "pr-hint" }, kbd("j"), kbd("k"), " move · ", kbd("Space"), " opens or closes · ",
-      showsReview() && kbd("p"), showsReview() && " review · ", kbd("o"), " GitHub · ",
+      showsReview() && kbd("p"), showsReview() && " review · ", showsHide() && kbd("x"), showsHide() && " hide · ", kbd("o"), " GitHub · ",
       showsPeriscope() && kbd("p"), showsPeriscope() && " periscope · ",
       kbd("l"), " Linear · ", side === "mine" && kbd("g"), side === "mine" && " groups · ",
       kbd("1"), "–", kbd(String(VIEWS[side].length)), " pick a view · ", kbd("?"), " all keys"));
+}
+
+/** "N hidden" after the review list opens the pull requests you hid, each with Restore, like the Inbox's snoozed list. */
+function hiddenList(): HTMLElement | "" {
+  const hidden = st.data?.hidden ?? [];
+  if (!showsHide() || !hidden.length) return "";
+  return h("div", { class: "snoozed" },
+    h("button", { class: "link-btn", "data-act": "hidden", "aria-expanded": String(st.showHidden) }, `${hidden.length} hidden`),
+    st.showHidden && h("div", { class: "snoozed-list" }, ...hidden.map((p) =>
+      h("div", { class: "snoozed-row" },
+        h("span", {}, p.title),
+        h("span", { class: "muted small" }, `${p.repo.split("/")[1]} #${p.number}`),
+        h("button", { class: "ghost small-btn", "data-act": "restore", "data-key": keyOf(p) }, "Restore")))));
 }
 
 type Focus = { on: "filter"; from: number | null; to: number | null }
@@ -809,6 +831,34 @@ async function refreshOne(p: PullRequest): Promise<void> {
   }
 }
 
+/** Show a read that the backend sent back, here and in the sidebar's count. */
+function showRead(d: Pulls) {
+  st.data = d;
+  paint();
+  ctx.rerender();
+}
+
+/** Hide a pull request from To review, in TodoHub only. The selection moves to the next row. */
+async function hide(p: PullRequest): Promise<void> {
+  try {
+    const d = await api.hidePull(p);
+    moveSelOut((r) => r.dataset.key === keyOf(p));
+    showRead(d);
+    ctx.offerUndo(`Hid #${p.number} from To review. GitHub still asks for your review.`, `#${p.number} is back in To review`,
+      async () => showRead(await api.restorePull(p)));
+  } catch (e) {
+    ctx.toast(`Could not hide #${p.number}: ${e instanceof ApiError ? e.message : String(e)}`);
+  }
+}
+
+async function restore(p: PullRequest): Promise<void> {
+  try {
+    showRead(await api.restorePull(p));
+  } catch (e) {
+    ctx.toast(`Could not restore #${p.number}: ${e instanceof ApiError ? e.message : String(e)}`);
+  }
+}
+
 // ---- selection, actions and keys ------------------------------------------------------------------
 /** Move the selection without drawing the table again, so focus and scroll stay where they are. */
 function markSel() {
@@ -883,6 +933,7 @@ function act(kind: string, p: PullRequest | undefined) {
     st.sel = keyOf(p);
     void openReview(p, linearOf(p)?.ident ?? "");
   } else if (kind === "periscope") void openInPeriscope(p); else if (kind === "refresh") void refreshOne(p);
+  else if (kind === "hide") void hide(p);
   else if (kind === "copy") {
     navigator.clipboard.writeText(p.head).then(() => ctx.toast(`Copied ${p.head}`), () => ctx.toast("Could not copy the branch name."));
   }
@@ -930,6 +981,12 @@ function onClick(e: MouseEvent) {
   if (d.act === "group-on" || d.act === "group-off") return setGrouped(d.act === "group-on");
   if (d.act === "reread") return void loadPulls(true);
   if (d.act === "run" && d.url) return void openUrl(d.url);
+  if (d.act === "hidden") { st.showHidden = !st.showHidden; return paint(); }
+  if (d.act === "restore") {
+    const p = st.data?.hidden.find((x) => keyOf(x) === d.key);
+    if (p) void restore(p);
+    return;
+  }
   if (d.act) return act(d.act, prOf(t.closest<HTMLElement>("tr")?.dataset.key));
   if (String(getSelection())) return;        // the click ended a text selection
   toggle(d.key!);
@@ -991,6 +1048,10 @@ export function pullsKey(e: KeyboardEvent): boolean {
       if (showsPeriscope()) { act("periscope", prOf(st.sel)); return true; }
       if (!showsReview()) return false;
       act("review", prOf(st.sel));
+      return true;
+    case "x":
+      if (!showsHide()) return false;
+      if (!e.repeat) act("hide", prOf(st.sel));      // holding the key must not hide the next rows too
       return true;
     case "o": act("gh", prOf(st.sel)); return true;
     case "l": act("lin", prOf(st.sel)); return true;

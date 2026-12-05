@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS mute_rules (          -- senders, channels and repos 
     UNIQUE (kind, source, value)
 );
 
+CREATE TABLE IF NOT EXISTS hidden_pulls (        -- pull requests that To review does not show; GitHub still asks for the review
+    repo    TEXT NOT NULL,                       -- owner/name
+    number  INTEGER NOT NULL,
+    PRIMARY KEY (repo, number)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -494,6 +500,19 @@ class DB:
     def bump_mute(self, rule_id: int) -> None:
         with self.connect() as c:
             c.execute("UPDATE mute_rules SET blocked = blocked + 1, last_blocked_at = ? WHERE id = ?", (now_iso(), rule_id))
+
+    # ---- pull requests hidden from To review --------------------------------------------
+    def hidden_pulls(self) -> set[tuple[str, int]]:
+        with self.connect() as c:
+            return {(r["repo"], r["number"]) for r in c.execute("SELECT repo, number FROM hidden_pulls")}
+
+    def hide_pull(self, repo: str, number: int) -> None:
+        with self.connect() as c:
+            c.execute("INSERT OR IGNORE INTO hidden_pulls (repo, number) VALUES (?, ?)", (repo, number))
+
+    def restore_pull(self, repo: str, number: int) -> None:
+        with self.connect() as c:
+            c.execute("DELETE FROM hidden_pulls WHERE repo = ? AND number = ?", (repo, number))
 
     def list_decided(self, since_iso: str, limit: int = 300) -> list[dict]:
         """Approved and dropped candidates decided since ``since_iso``, latest decision first."""

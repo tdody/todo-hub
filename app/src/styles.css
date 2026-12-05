@@ -1839,6 +1839,12 @@ tr.pr-row.open > td:not(.rail), .pr-table tr.detail > td:not(.rail) { background
 .prs .rv-btn { margin: -3px 0 -4px; border-radius: 6px; padding: 0 10px; font-size: 12px; font-weight: 600; line-height: 24px;
   background: var(--surface); border: 1px solid var(--border); color: var(--ink); cursor: pointer; opacity: 0; }
 tr.pr-row:hover .rv-btn, tr.pr-row.sel .rv-btn { opacity: 1; }
+/* To review: × after the row's age hides it. Like Review, it keeps its space. */
+.prs .pr-hide { margin: -2px -4px -2px 4px; padding: 2px; border: 0; border-radius: 4px; background: none; color: var(--muted);
+  line-height: 0; vertical-align: -1px; cursor: pointer; opacity: 0; }
+.prs .pr-hide .i { margin: 0; vertical-align: 0; }
+.prs .pr-hide:hover { color: var(--ink); background: var(--surface-2); }
+tr.pr-row:hover .pr-hide, tr.pr-row.sel .pr-hide { opacity: 1; }
 .pr-wrap > .start-pop { top: 0; right: 148px; }
 @container (max-width: 920px) { .pr-wrap > .start-pop { right: 30px; } }
 @container (max-width: 720px) { .pr-wrap > .start-pop { right: 0; } }
