@@ -3739,6 +3739,7 @@ setupPulls({
   toast: (m) => void toast(m),
   issues: () => state.issues,
   meta: () => state.meta,
+  goTab,
 });
 
 const settingsCtx: SettingsCtx = {
