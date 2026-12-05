@@ -451,7 +451,7 @@ function sideBox(p: PullRequest): Node[] {
     lin ? li("", linearRef(lin.ident),
       h("span", {}, lin.issue ? lin.issue.state.name : "", h("span", { class: "m" }, lin.issue ? due : "not one of your open issues")))
       : note("No Linear issue in the branch name or title."),
-    ...(lin?.issue ? [h("button", { class: "link-btn", "data-act": "todohub" }, "Open in TodoHub")] : []),
+    ...(lin?.issue ? [h("button", { class: "link-btn", "data-act": "show" }, `Show ${lin.ident}`)] : []),
     lbl("Reviews"),
     ...(p.reviewers.length
       ? p.reviewers.map((r) => li("", h("span", {}, h("b", {}, r.login), " ",
@@ -882,7 +882,7 @@ function act(kind: string, p: PullRequest | undefined) {
     const lin = linearOf(p);
     if (lin?.url) void openUrl(lin.url);
     else ctx.toast("No Linear issue in the branch name or title.");
-  } else if (kind === "todohub") {
+  } else if (kind === "show") {
     const issue = linearOf(p)?.issue;
     if (issue) ctx.goTab(issue.list, [issue.identifier]);
   } else if (kind === "review") {

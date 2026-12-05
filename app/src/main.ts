@@ -80,7 +80,8 @@ const state = {
   } as Record<"client" | "dev", "group" | "status">,
   showBacklog: false,
   listSel: { client: null, dev: null } as Record<"client" | "dev", string | null>,   // Client/Dev: the issue in the reading pane
-  highlight: new Set<string>(),       // identifiers to point out on the Client/Dev tab (from the digest)
+  highlight: new Set<string>(),       // identifiers to pulse on the Client/Dev tab (goTab)
+  highlightAt: 0,                     // when goTab set them (ms), so a re-render mid-way doesn't restart the pulse
   sourcesOpen: false,
   updateOpen: false,
   balanceOpen: false,                 // Today: the "behind this week" popover under a section's balance line
@@ -1659,6 +1660,7 @@ function listItem(kind: "client" | "dev", i: Issue, showGroupField: "client" | "
   bits.filter((x) => x !== "").forEach((b, n) => { if (n) meta.append(" · "); meta.append(b); });
   return h("div", {
     class: `tl-item ll-item${on ? " sel" : ""}${nested ? " child" : ""}${i.priority === 1 || i.priority === 2 ? ` prio-${i.priority}` : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
+    style: state.highlight.has(i.identifier) ? `--elapsed: ${Date.now() - state.highlightAt}ms` : undefined,
     tabindex: "0", "data-id": i.id, role: "option", "aria-selected": String(on),
     onclick: (e: Event) => {
       if ((e.target as HTMLElement).closest("a, button")) return;
@@ -3403,7 +3405,7 @@ function navIcon(tab: Tab): SVGElement {
     ...NAV_ICON[tab].map((d) => svg("path", { d })));
 }
 
-/** ``highlight``: issue identifiers to point out and scroll to (the digest's "Show ENG-123"). */
+/** ``highlight``: issue identifiers to select, pulse once and scroll to ("Show ENG-123" in the digest and Pull requests). */
 function goTab(id: Tab, highlight: string[] = []) {
   // Leaving a client the sidebar picked drops that filter, so the next tab starts unfiltered.
   if (state.pickedClient && state.filter === state.pickedClient) state.filter = "";
@@ -3413,6 +3415,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   forgetStart();
   state.tab = id;
   state.highlight = new Set(highlight);
+  state.highlightAt = Date.now();
   if (highlight.length) {
     state.filter = "";        // a filter could hide them
     if (state.issues.some((i) => state.highlight.has(i.identifier) && i.state.type === "backlog")) state.showBacklog = true;
@@ -3422,8 +3425,13 @@ function goTab(id: Tab, highlight: string[] = []) {
     if (first) state.listSel[id] = first.id;
   }
   render();
-  if (highlight.length) requestAnimationFrame(() =>
-    document.querySelector(".ll-item.hl")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  // Not smooth: the pane's load re-renders the page, and render() keeps the scroll it finds, which stops a smooth one.
+  if (highlight.length) requestAnimationFrame(() => {
+    // In one column the pane is under the whole list, so show the pane instead of the row.
+    const grid = document.querySelector(".ll-grid");
+    const oneColumn = grid !== null && getComputedStyle(grid).gridTemplateColumns.split(" ").length === 1;
+    document.querySelector(oneColumn ? ".tl-pane" : ".ll-item.hl")?.scrollIntoView({ block: oneColumn ? "start" : "center" });
+  });
   if (id !== "inbox" && !state.issuesLoaded) void refresh(true);
 }
 
