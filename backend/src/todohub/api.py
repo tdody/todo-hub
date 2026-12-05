@@ -68,7 +68,11 @@ class CandidateEdit(BaseModel):
     reply_draft: str | None = Field(default=None, max_length=4000)
 
 
-class MergeIn(CandidateEdit):
+class ApproveIn(CandidateEdit):
+    for_today: bool = False          # also put the issue on today's Today list
+
+
+class MergeIn(ApproveIn):
     """A merge: the card's edits (``comment`` is the text to post) and the issue fields to change."""
     move_due_date: bool = False      # set the issue's due date to the card's
     raise_priority: bool = False     # set the issue's priority to the card's
@@ -671,12 +675,22 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": updated, "issue": shape_issues([issue])[0],
                 "subtasks": [], "warnings": warnings, "created_label": None}
 
+    def add_to_today(issue_id: str) -> dict | None:
+        """Put an issue at the end of today's Today list. Returns what undo needs to take it off again, or None
+        when it is on the list already."""
+        day = today_str()
+        ids = [i["issue_id"] for i in db.get_today(day)]
+        if issue_id in ids:
+            return None
+        db.set_today(day, [*ids, issue_id])
+        return {"day": day, "issue_id": issue_id}
+
     @app.post("/api/candidates/{cid}/approve", dependencies=auth)
-    def approve(cid: int, edit: CandidateEdit | None = None) -> dict:
+    def approve(cid: int, edit: ApproveIn | None = None) -> dict:
         c = candidate_or_404(cid)
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
-        edit = edit or CandidateEdit()
+        edit = edit or ApproveIn()
         if edit.model_fields_set:
             c = edit_candidate(cid, edit)
         if not db.claim(cid):
@@ -686,7 +700,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         finally:
             db.release(cid)      # no-op once the candidate is marked approved
 
-    def approve_claimed(c: dict, edit: CandidateEdit) -> dict:
+    def approve_claimed(c: dict, edit: ApproveIn) -> dict:
         cid = c["id"]
         m = team_meta()
         if c["kind"] in ("close", "comment"):
@@ -728,6 +742,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         undo = {"issues": [issue["id"]]}     # newest last; undo deletes them in reverse
         if created_label:
             undo["created_label"] = created_label     # undo keeps the label and says so
+        if edit.for_today:
+            undo["today"] = add_to_today(issue["id"])
         db.set_undo(cid, undo)
         warnings: list[str] = []
         created: list[dict] = []
@@ -807,6 +823,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             updated = db.decide(cid, "approved", target["identifier"], target["url"])
             undo: dict = {"issue": target["id"], "comments": [comment_id] if comment_id else [],
                           "attachments": [], "issues": []}
+            if body.for_today and (added := add_to_today(target["id"])):
+                undo["today"] = added
             db.set_undo(cid, undo)
 
             # The app's copy of the issue can be old: change a field only if the card's value is still
@@ -1012,8 +1030,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def undo(cid: int) -> dict:
         """Put an approved or dropped candidate back in the Inbox, reversing what it did in Linear:
         created issues go to Linear's trash, a closed or merged-into issue gets its old fields back,
-        and posted comments are deleted. A client label it created stays. If Linear fails part-way,
-        what's left is kept for a retry."""
+        and posted comments are deleted. An issue it put on Today comes off that day's list. A client label
+        it created stays. If Linear fails part-way, what's left is kept for a retry."""
         c = candidate_or_404(cid)
         if c["status"] == "pending":
             raise HTTPException(409, "Nothing to undo: it's already in the Inbox")
@@ -1057,6 +1075,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 raise HTTPException(502, f"Couldn't undo in Linear: {exc}. Try again.")
             finally:
                 client.close()
+            if record.get("today"):          # the Today list that approve put the issue on
+                day, issue_id = record["today"]["day"], record["today"]["issue_id"]
+                db.set_today(day, [i["issue_id"] for i in db.get_today(day) if i["issue_id"] != issue_id])
             db.set_undo(cid, None)
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 

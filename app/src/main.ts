@@ -211,6 +211,7 @@ async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<stri
   }
   await loadCandidates();
   if (reloadIssues && state.issuesLoaded) await loadIssues().catch(() => undefined);
+  if (reloadIssues) await loadToday().catch(() => undefined);     // undo takes an issue off Today if For today put it there
   for (const w of problems) toast(w, undefined, true);
   return kept.length ? `The client label${kept.length === 1 ? "" : "s"} ${kept.join(", ")} stay${kept.length === 1 ? "s" : ""} in Linear.` : null;
 }
@@ -241,6 +242,12 @@ async function loadIssues() {
 
 async function loadToday() {
   state.today = (await api.today()).items;
+}
+
+/** After For today put an issue on Today. The morning cover keeps it checked, so Start my day keeps it. */
+async function loadTodayAfterApprove(issueId: string) {
+  state.coverChecked?.add(issueId);
+  await loadToday().catch(() => undefined);
 }
 
 async function loadRun() {
@@ -338,10 +345,11 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     }
     const added = new Set([issue.id, ...subtasks.map((s) => s.id)]);
     state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
+    if (edit.for_today) await loadTodayAfterApprove(issue.id);
     // The cover and "Recently decided" read this list; a batch reloads it at the end.
     if (!opts.quiet) void api.decided().then((d) => { state.decided = d; if (!editing()) render(); }, () => undefined);
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
-      + (created_label ? ` and the client label ${created_label}` : "");
+      + (created_label ? ` and the client label ${created_label}` : "") + (edit.for_today ? ", on Today" : "");
     const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : "Created";
     if (c.kind === "close") state.issues = state.issues.filter((i) => i.id !== issue.id);
     const ident = candidate.linear_identifier;
@@ -388,11 +396,13 @@ async function merge(c: Candidate) {
     const added = new Set(subtasks.map((s) => s.id));
     state.issues = [...subtasks, ...state.issues.filter((i) => !added.has(i.id)).map((i) => (i.id === issue.id ? issue : i))];
     previews.delete(issue.identifier);     // it has a new comment now
+    if (edit.for_today) await loadTodayAfterApprove(issue.id);
     const did = [
       "comment",
       subtasks.length ? `${subtasks.length} sub-issue${subtasks.length === 1 ? "" : "s"}` : "",
       flags.move_due_date && issue.due_date === change.due ? `due ${dateText(issue.due_date)}` : "",
       flags.raise_priority && issue.priority === change.priority ? `${priorityName(issue.priority)} priority` : "",
+      edit.for_today ? "on Today" : "",
     ].filter(Boolean).join(", ");
     offerUndo(`Merged into ${issue.identifier}: ${did}`,
       `merge into ${issue.identifier} removed, task back in the Inbox`, () => undoDecisions([c.id], true),
@@ -1556,6 +1566,10 @@ function candidateCardBody(c: Candidate): HTMLElement {
       // A task with no date shows the date approve gives it: today. A cleared field stays empty.
       showFields && dateInput("due_date" in d ? d.due_date ?? null : c.due_date ?? (c.kind === "task" ? localToday() : null),
         (v) => { d.due_date = v; }),
+      !acting && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
+        h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
+          onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
+        "For today"),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
