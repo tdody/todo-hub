@@ -47,6 +47,7 @@ from .tools import ToolError
 TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 META_TTL_SECONDS = 600
 PULLS_TTL_SECONDS = 300       # a read takes GitHub about 20 points and 5 to 8 seconds
+TODAY_MAX = 30                # issues on a day's Today list at most
 SOURCE_NAMES = {"slack": "Slack message", "gmail": "Email", "grain": "Grain meeting", "calendar": "Calendar event",
                 "hubspot": "HubSpot", "manual": "Link"}
 
@@ -95,7 +96,7 @@ class ReplyDraftIn(BaseModel):
 
 
 class TodayIn(BaseModel):
-    issue_ids: list[str] = Field(max_length=30)
+    issue_ids: list[str] = Field(max_length=TODAY_MAX)
 
 
 class SourceStateIn(BaseModel):
@@ -675,12 +676,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": updated, "issue": shape_issues([issue])[0],
                 "subtasks": [], "warnings": warnings, "created_label": None}
 
-    def add_to_today(issue_id: str) -> dict | None:
+    def add_to_today(issue_id: str, warnings: list[str]) -> dict | None:
         """Put an issue at the end of today's Today list. Returns what undo needs to take it off again, or None
-        when it is on the list already."""
+        when it is on the list already or the list is full."""
         day = today_str()
         ids = [i["issue_id"] for i in db.get_today(day)]
         if issue_id in ids:
+            return None
+        if len(ids) >= TODAY_MAX:
+            warnings.append(f"Today is full ({TODAY_MAX} issues), so the issue is not on it.")
             return None
         db.set_today(day, [*ids, issue_id])
         return {"day": day, "issue_id": issue_id}
@@ -742,10 +746,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         undo = {"issues": [issue["id"]]}     # newest last; undo deletes them in reverse
         if created_label:
             undo["created_label"] = created_label     # undo keeps the label and says so
-        if edit.for_today:
-            undo["today"] = add_to_today(issue["id"])
-        db.set_undo(cid, undo)
         warnings: list[str] = []
+        if edit.for_today and (added := add_to_today(issue["id"], warnings)):
+            undo["today"] = added
+        db.set_undo(cid, undo)
         created: list[dict] = []
 
         client = linear_factory()
@@ -823,7 +827,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             updated = db.decide(cid, "approved", target["identifier"], target["url"])
             undo: dict = {"issue": target["id"], "comments": [comment_id] if comment_id else [],
                           "attachments": [], "issues": []}
-            if body.for_today and (added := add_to_today(target["id"])):
+            if body.for_today and (added := add_to_today(target["id"], warnings)):
                 undo["today"] = added
             db.set_undo(cid, undo)
 

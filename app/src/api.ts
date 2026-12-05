@@ -492,8 +492,10 @@ export interface CandidateEdit {
   project?: string | null;
   reply_draft?: string;
   category?: string | null;
-  /** Approve and merge only: also put the issue on today's Today list. */
-  for_today?: boolean;
+}
+
+export interface ApproveIn extends CandidateEdit {
+  for_today?: boolean;     // also put the issue on today's Today list
 }
 
 export interface ApproveResult {
@@ -653,11 +655,11 @@ export const api = {
   candidates: (status: "pending" | "snoozed" = "pending") => call<Candidate[]>("GET", `/api/candidates?status=${status}`),
   snooze: (id: number, until: string | null) => call<Candidate>("POST", `/api/candidates/${id}/snooze`, { until }),
   editCandidate: (id: number, edit: CandidateEdit) => call<Candidate>("PATCH", `/api/candidates/${id}`, edit),
-  approve: (id: number, edit: CandidateEdit) =>
+  approve: (id: number, edit: ApproveIn) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/approve`, edit),
   /** Merge a linked card into its open issue. ``edit.comment`` is the text to post; the flags set
    *  the issue's due date and priority to the card's. */
-  merge: (id: number, edit: CandidateEdit, fields: { move_due_date: boolean; raise_priority: boolean }) =>
+  merge: (id: number, edit: ApproveIn, fields: { move_due_date: boolean; raise_priority: boolean }) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/merge`, { ...edit, ...fields }),
   /** Save a reply as a Gmail draft in the email's thread (nothing is sent). */
   replyDraft: (id: number, body: string) => call<{ url: string | null }>("POST", `/api/candidates/${id}/reply-draft`, { body }),
