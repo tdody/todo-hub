@@ -143,10 +143,10 @@ def without_hidden(d: dict, hidden: set[tuple[str, int]]) -> dict:
     def is_hidden(p: dict) -> bool:
         return (p["repo"], p["number"]) in hidden
 
-    out = [p for p in d["review"] if is_hidden(p)]
+    hidden_prs = [p for p in d["review"] if is_hidden(p)]
     # shortcut: a hidden pull request past the first MAX_PRS still counts in review_total; read more if hides pile up.
-    return {**d, "review": [p for p in d["review"] if not is_hidden(p)], "review_total": d["review_total"] - len(out),
-            "hidden": out}
+    return {**d, "review": [p for p in d["review"] if not is_hidden(p)],
+            "review_total": d["review_total"] - len(hidden_prs), "hidden": hidden_prs}
 
 
 def _merged(start: date, days: int) -> str:

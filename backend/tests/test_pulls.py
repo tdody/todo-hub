@@ -219,6 +219,16 @@ def test_hide_a_pull_request_from_to_review(settings, tmp_path):
     assert calls.read_text().split() == ["search", "nodes=3", "search", "nodes=3"]   # a hide and a restore read nothing
 
 
+def test_hide_before_the_first_read(settings, tmp_path):
+    calls = fake_gh(tmp_path, settings, review=[pr(5), pr(6)])
+    client = TestClient(create_app(settings, DB(settings.db_path)))
+    body = client.post("/api/pulls/initech/platform/5/hidden").json()       # after a restart: nothing read yet
+    assert body["read_at"] is None and body["review"] == [] and body["hidden"] == []
+    assert not calls.exists()
+    body = client.get("/api/pulls").json()
+    assert [p["number"] for p in body["review"]] == [6] and [p["number"] for p in body["hidden"]] == [5]
+
+
 def weekly_json(tmp_path, merged, *reviewed):
     """What GitHub returns for pulls.weekly: per week, the merged pull requests as (additions, deletions);
     only the last two weeks list them."""

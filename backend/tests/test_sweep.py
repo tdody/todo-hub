@@ -220,13 +220,16 @@ def test_github_review_requests(settings, tmp_path):
     prs = [{"number": 812, "title": "Export API", "url": "https://github.com/acme/api/pull/812",
             "repository": {"nameWithOwner": "acme/api"}, "author": {"login": "octocat"}},
            {"number": 90, "title": "Fix CI", "url": "https://github.com/acme/ops/pull/90",
+            "repository": {"nameWithOwner": "acme/ops"}, "author": {"login": "hubot"}},
+           {"number": 91, "title": "Old draft", "url": "https://github.com/acme/ops/pull/91",
             "repository": {"nameWithOwner": "acme/ops"}, "author": {"login": "hubot"}}]
     out.write_text(json.dumps(prs))
     db = DB(settings.db_path)
+    db.hide_pull("acme/ops", 91)
     rid = db.start_run("manual", "2026-11-01T00:00:00+00:00")
     sources.sync_github(settings, db, rid)
     titles = sorted(c["title"] for c in db.list_candidates())
-    assert titles == ["Review api#812: Export API", "Review ops#90: Fix CI"]
+    assert titles == ["Review api#812: Export API", "Review ops#90: Fix CI"]    # #91 is hidden from To review
     sources.sync_github(settings, db, rid)                 # nothing new the second time
     assert len(db.list_candidates()) == 2
 
