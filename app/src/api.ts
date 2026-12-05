@@ -492,6 +492,8 @@ export interface CandidateEdit {
   project?: string | null;
   reply_draft?: string;
   category?: string | null;
+  /** Approve and merge only: also put the issue on today's Today list. */
+  for_today?: boolean;
 }
 
 export interface ApproveResult {

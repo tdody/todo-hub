@@ -343,6 +343,8 @@ blockquote {
 }
 .card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .card-decide { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }   /* a wrapped button stays at the right edge */
+.for-today { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.for-today input { margin: 0; accent-color: var(--accent); cursor: pointer; }
 
 .links { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; margin: 0 0 10px; font-size: 13px; }
 .links .source-link { font-weight: 600; }

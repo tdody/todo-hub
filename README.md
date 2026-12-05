@@ -35,7 +35,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - The card shows the linked issue (status, priority, due date; **Show description and comments** for the rest) and a switch with the three picks. Claude's recommendation is selected at first and has a dot. The card below the switch changes with the pick, and one button does it (**a** or ⌘↩):
   - **Merge into ENG-…** shows what it will change on the issue. No new issue is made.
     - The comment it posts. **Edit** changes it. The source link goes under it.
-    - **Move the due date**: shown when the card has a due date and the issue has a later one or none.
+    - **Move the due date**: shown when the card has a due date and the issue has a later one or none. The default date of a new issue (today) does not count.
     - **Raise the priority**: shown when the card has a priority and the issue has a lower one or none.
     - Both boxes start ticked. Untick a box to skip that change.
     - The subtasks it adds as sub-issues, and the links it attaches.
@@ -59,6 +59,8 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 **Review**
 - **List and pane:** the Inbox lists the candidates on the left, two lines each: the title, then the source, who, and chips for what's set (client, High/Urgent, due date, red when late; "Same as ENG-123", "Adds to ENG-123" or "Related to ENG-123" for a linked issue, "Looks handled" when Linear already covers it). The selected one opens in full on the right: why, the excerpt, the linked issue and its plan, the draft reply, links, subtasks, the fields to edit, and its decision. ↑↓ or **j**/**k** move through the list; after a decision the next one is selected. Hover a row for its checkbox (bulk select).
 - Approve (⌘↩ or **a**), drop with a reason (**d**, 1–5), snooze (**s**, 1–3), bulk approve (linked cards left out) or drop, and full keyboard navigation (**?** lists the shortcuts).
+- **Due today by default:** a task card with no due date shows today. Approve (bulk approve too) makes the issue due on the day you approve it. To change that, clear the date or pick another one first. A date from the source stays, and a waiting card keeps its follow-up date. The list row shows only a date that the card holds.
+- **For today:** tick it on a task or waiting card, and Approve also puts the issue on today's Today list. With Merge picked, the issue you merge into goes on Today. It is off by default.
 - Dropped reasons and recent decisions are fed back into the next sweep.
 - **Mute rules:** after you drop several items from the same sender, Slack channel or GitHub repo (3 in 30 days, none approved, not counting "already done" or "duplicate"), TodoHub offers to stop proposing them. "Not now" is remembered. The Drop menu also has **Drop and mute …** (linked cards have no Drop menu).
   - Muting also drops cards already waiting from that source, and Undo brings them back.
@@ -70,7 +72,8 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - **Undo:** approve, drop, snooze, bulk actions, and status, priority or due-date edits each show a banner with **Undo**. **⌘Z** undoes your recent actions one at a time, for up to 10 minutes; in a text field it undoes typing as usual. Undoing an approval puts the card back in the Inbox and reverses what it did in Linear:
   - created issues and subtasks go to Linear's trash, where they can be restored for 30 days;
   - a closed issue gets its old status back, and an issue you merged into gets its old due date and priority back;
-  - a posted update is deleted.
+  - a posted update is deleted;
+  - an issue that **For today** put on Today comes off that day's list.
 
   Approvals made before undo existed can't be undone this way. **Block time** isn't covered either; delete the calendar event instead.
 
