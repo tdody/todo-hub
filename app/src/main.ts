@@ -21,7 +21,7 @@ import { drawSky, icon as skyIcon } from "./sky";
 import type { Box as SkyBox, SkyDay } from "./sky";
 
 applyTheme();
-import type { AgendaEvent, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats } from "./api";
+import type { AgendaEvent, ApproveIn, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "pulls" | "insights" | "settings";
 
@@ -65,7 +65,7 @@ const state = {
   selected: new Set<number>(),
   focus: null as number | null,
   run: {} as Run,
-  drafts: new Map<number, CandidateEdit>(),
+  drafts: new Map<number, ApproveIn>(),
   busy: new Set<string>(),
   error: null as string | null,
   brief: null as Brief | null,
@@ -199,6 +199,7 @@ async function undo(entry?: UndoEntry) {
 
 /** Undo approvals and drops: each candidate goes back to the Inbox. */
 async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<string | null> {
+  const wasOnToday = state.today.map((t) => t.issue_id);
   const problems: string[] = [];
   const kept: string[] = [];
   for (const id of ids) {
@@ -212,6 +213,11 @@ async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<stri
   }
   await loadCandidates();
   if (reloadIssues && state.issuesLoaded) await loadIssues().catch(() => undefined);
+  if (reloadIssues) {
+    // Undo takes an issue off Today if For today put it there, and the morning cover unchecks it.
+    await loadToday().catch(() => undefined);
+    for (const id of wasOnToday) if (!state.today.some((t) => t.issue_id === id)) state.coverChecked?.delete(id);
+  }
   for (const w of problems) toast(w, undefined, true);
   return kept.length ? `The client label${kept.length === 1 ? "" : "s"} ${kept.join(", ")} stay${kept.length === 1 ? "s" : ""} in Linear.` : null;
 }
@@ -242,6 +248,14 @@ async function loadIssues() {
 
 async function loadToday() {
   state.today = (await api.today()).items;
+}
+
+/** Returns whether the issue is on Today (it is not when Today is full). */
+async function loadTodayAndCheckOnCover(issueId: string): Promise<boolean> {
+  await loadToday().catch(() => undefined);
+  const onToday = state.today.some((t) => t.issue_id === issueId);
+  if (onToday) state.coverChecked?.add(issueId);
+  return onToday;
 }
 
 async function loadRun() {
@@ -315,7 +329,7 @@ function pollWhileRunning() {
 }
 
 // ---- actions --------------------------------------------------------------------------------
-function draft(c: Candidate): CandidateEdit {
+function draft(c: Candidate): ApproveIn {
   if (!state.drafts.has(c.id)) state.drafts.set(c.id, {});
   return state.drafts.get(c.id)!;
 }
@@ -329,7 +343,8 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     const edit = { ...(state.drafts.get(c.id) ?? {}) };
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const { candidate, issue, subtasks, warnings, created_label } = await api.approve(c.id, edit);
-    state.drafts.delete(c.id);
+    // Undo brings the card back with no date: keep a cleared date cleared, not today.
+    if (edit.due_date === null) state.drafts.set(c.id, { due_date: null }); else state.drafts.delete(c.id);
     state.candidates = state.candidates.filter((x) => x.id !== c.id);
     // Bulk approvals skip the swipe so a batch doesn't take seconds.
     if (!opts.quiet) await swipeAway(c.id);
@@ -339,10 +354,11 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     }
     const added = new Set([issue.id, ...subtasks.map((s) => s.id)]);
     state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
+    const onToday = !!edit.for_today && await loadTodayAndCheckOnCover(issue.id);
     // The cover and "Recently decided" read this list; a batch reloads it at the end.
     if (!opts.quiet) void api.decided().then((d) => { state.decided = d; if (!editing()) render(); }, () => undefined);
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
-      + (created_label ? ` and the client label ${created_label}` : "");
+      + (created_label ? ` and the client label ${created_label}` : "") + (onToday ? ", on Today" : "");
     const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : "Created";
     if (c.kind === "close") state.issues = state.issues.filter((i) => i.id !== issue.id);
     const ident = candidate.linear_identifier;
@@ -389,11 +405,13 @@ async function merge(c: Candidate) {
     const added = new Set(subtasks.map((s) => s.id));
     state.issues = [...subtasks, ...state.issues.filter((i) => !added.has(i.id)).map((i) => (i.id === issue.id ? issue : i))];
     previews.delete(issue.identifier);     // it has a new comment now
+    const onToday = !!edit.for_today && await loadTodayAndCheckOnCover(issue.id);
     const did = [
       "comment",
       subtasks.length ? `${subtasks.length} sub-issue${subtasks.length === 1 ? "" : "s"}` : "",
       flags.move_due_date && issue.due_date === change.due ? `due ${dateText(issue.due_date)}` : "",
       flags.raise_priority && issue.priority === change.priority ? `${priorityName(issue.priority)} priority` : "",
+      onToday ? "on Today" : "",
     ].filter(Boolean).join(", ");
     offerUndo(`Merged into ${issue.identifier}: ${did}`,
       `merge into ${issue.identifier} removed, task back in the Inbox`, () => undoDecisions([c.id], true),
@@ -1554,7 +1572,13 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && projectSelect(val("project") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
-      showFields && dateInput(val("due_date") ?? null, (v) => { d.due_date = v; }),
+      // A task with no date shows the date approve gives it: today. A cleared field stays empty.
+      showFields && dateInput("due_date" in d ? d.due_date ?? null : c.due_date ?? (c.kind === "task" ? localToday() : null),
+        (v) => { d.due_date = v; }),
+      !acting && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
+        h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
+          onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
+        "For today"),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),

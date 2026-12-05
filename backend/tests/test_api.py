@@ -331,6 +331,71 @@ def test_approve_waiting_goes_to_pending(env):
     assert fake.created[0]["state_id"] == "s-Pending" and fake.created[0]["due_date"] == "2026-11-10"
 
 
+def test_a_task_with_no_date_is_due_the_day_it_is_approved(env):
+    client, db, fake, _ = env
+    dup_env(db)
+    today = client.get("/api/today").json()["day"]
+    no_date = seed(db, source_id="C1:a", title="Send Sam the deck")
+    cleared = seed(db, source_id="C1:b", title="Book the Hooli room")
+    dated = seed(db, source_id="C1:c", title="Ship the Globex model", due_date="2026-11-20")
+    waiting = seed(db, source_id="C1:d", title="Waiting on Sam: customer key", signal="waiting_on")
+    db.update_candidate(waiting, due_date=None)      # a waiting card with no follow-up date gets no default
+    client.post(f"/api/candidates/{no_date}/approve")
+    client.post(f"/api/candidates/{cleared}/approve", json={"due_date": None})
+    client.post(f"/api/candidates/{dated}/approve")
+    client.post(f"/api/candidates/{waiting}/approve")
+    assert [c["due_date"] for c in fake.created] == [today, None, "2026-11-20", None]
+    # The default is not the card's: undo puts it back with no date, and a merge has no date to move.
+    client.post(f"/api/candidates/{no_date}/undo")
+    assert db.get_candidate(no_date)["due_date"] is None
+    linked = seed(db, source_id="C1:e", title="Send Jordan the table", possible_duplicate="ENG-1")
+    r = client.post(f"/api/candidates/{linked}/merge", json={"comment": "More.", "move_due_date": True})
+    assert r.status_code == 200, r.text
+    assert fake.updated == []
+
+
+def test_for_today_puts_the_new_issue_on_today_and_undo_takes_it_off(env):
+    client, db, fake, _ = env
+    client.put("/api/today", json={"issue_ids": ["id-ENG-1"]})
+    client.post(f"/api/candidates/{seed(db, source_id='C1:a', title='Book the Hooli room')}/approve")
+    cid = seed(db, source_id="C1:b")
+    r = client.post(f"/api/candidates/{cid}/approve", json={"for_today": True, "priority": 2})
+    assert r.status_code == 200, r.text
+    today = client.get("/api/today").json()
+    assert [i["issue_id"] for i in today["items"]] == ["id-ENG-1", "id-ENG-100"]
+    assert db.get_undo(cid)["today"] == {"day": today["day"], "issue_id": "id-ENG-100"}
+    assert client.post(f"/api/candidates/{cid}/undo").status_code == 200
+    assert [i["issue_id"] for i in client.get("/api/today").json()["items"]] == ["id-ENG-1"]
+
+
+def test_for_today_leaves_a_full_today_alone(env):
+    client, db, fake, _ = env
+    full = [f"id-ENG-{n}" for n in range(1, 31)]
+    client.put("/api/today", json={"issue_ids": full})
+    cid = seed(db)
+    r = client.post(f"/api/candidates/{cid}/approve", json={"for_today": True})
+    assert r.status_code == 200, r.text
+    assert any("Today is full" in w for w in r.json()["warnings"])
+    assert [i["issue_id"] for i in client.get("/api/today").json()["items"]] == full
+    assert "today" not in db.get_undo(cid)
+
+
+def test_for_today_on_a_merge_puts_the_issue_on_today(env):
+    client, db, fake, _ = env
+    dup_env(db)
+    first = seed(db, source_id="C1:a", title="Send Jordan the table", possible_duplicate="ENG-1")
+    client.post(f"/api/candidates/{first}/merge", json={"comment": "More.", "for_today": True})
+    assert [i["issue_id"] for i in client.get("/api/today").json()["items"]] == ["id-ENG-1"]
+    # ENG-1 is on Today already: the second merge leaves the list alone, and so does its undo
+    second = seed(db, source_id="C1:b", title="Send Jordan the notes", possible_duplicate="ENG-1")
+    client.post(f"/api/candidates/{second}/merge", json={"comment": "Again.", "for_today": True})
+    assert "today" not in db.get_undo(second)
+    client.post(f"/api/candidates/{second}/undo")
+    assert [i["issue_id"] for i in client.get("/api/today").json()["items"]] == ["id-ENG-1"]
+    client.post(f"/api/candidates/{first}/undo")
+    assert client.get("/api/today").json()["items"] == []
+
+
 def test_approve_close_and_comment(env):
     client, db, fake, _ = env
     db.set_meta("open_issues", [{"identifier": "ENG-1", "title": "Rebin Globex grades"}])
