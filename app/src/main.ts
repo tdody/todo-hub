@@ -1553,7 +1553,9 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && projectSelect(val("project") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
-      showFields && dateInput(val("due_date") ?? null, (v) => { d.due_date = v; }),
+      // A task with no date shows the date approve gives it: today. A cleared field stays empty.
+      showFields && dateInput("due_date" in d ? d.due_date ?? null : c.due_date ?? (c.kind === "task" ? localToday() : null),
+        (v) => { d.due_date = v; }),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),

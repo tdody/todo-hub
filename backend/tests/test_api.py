@@ -331,6 +331,27 @@ def test_approve_waiting_goes_to_pending(env):
     assert fake.created[0]["state_id"] == "s-Pending" and fake.created[0]["due_date"] == "2026-11-10"
 
 
+def test_a_task_with_no_date_is_due_the_day_it_is_approved(env):
+    client, db, fake, _ = env
+    dup_env(db)
+    today = client.get("/api/today").json()["day"]
+    no_date = seed(db, source_id="C1:a", title="Send Sam the deck")
+    cleared = seed(db, source_id="C1:b", title="Book the Hooli room")
+    dated = seed(db, source_id="C1:c", title="Ship the Globex model", due_date="2026-11-20")
+    waiting = seed(db, source_id="C1:d", title="Waiting on Sam: customer key", signal="waiting_on")
+    client.post(f"/api/candidates/{no_date}/approve")
+    client.post(f"/api/candidates/{cleared}/approve", json={"due_date": None})
+    client.post(f"/api/candidates/{dated}/approve")
+    client.post(f"/api/candidates/{waiting}/approve", json={"due_date": None})
+    assert [c["due_date"] for c in fake.created] == [today, None, "2026-11-20", None]
+    # The default is not the card's: undo puts it back with no date, and a merge has no date to move.
+    client.post(f"/api/candidates/{no_date}/undo")
+    assert db.get_candidate(no_date)["due_date"] is None
+    linked = seed(db, source_id="C1:e", title="Send Jordan the table", possible_duplicate="ENG-1")
+    client.post(f"/api/candidates/{linked}/merge", json={"comment": "More.", "move_due_date": True})
+    assert fake.updated == []
+
+
 def test_approve_close_and_comment(env):
     client, db, fake, _ = env
     db.set_meta("open_issues", [{"identifier": "ENG-1", "title": "Rebin Globex grades"}])

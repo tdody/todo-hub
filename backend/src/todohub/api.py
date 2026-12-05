@@ -676,18 +676,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         c = candidate_or_404(cid)
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
-        if edit and edit.model_fields_set:
+        edit = edit or CandidateEdit()
+        if edit.model_fields_set:
             c = edit_candidate(cid, edit)
-        # A priority picked in the card wins, even "No priority" (0).
-        chosen_priority = edit.priority if edit and "priority" in edit.model_fields_set else None
         if not db.claim(cid):
             raise HTTPException(409, "Already being approved")
         try:
-            return approve_claimed(c, chosen_priority)
+            return approve_claimed(c, edit)
         finally:
             db.release(cid)      # no-op once the candidate is marked approved
 
-    def approve_claimed(c: dict, chosen_priority: int | None) -> dict:
+    def approve_claimed(c: dict, edit: CandidateEdit) -> dict:
         cid = c["id"]
         m = team_meta()
         if c["kind"] in ("close", "comment"):
@@ -711,11 +710,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                         and matching_client_labels(other["new_client_label"], names) == [label["name"]]:
                     db.update_candidate(other["id"], client_label=label["name"])
         project_id = next((p["id"] for p in m.projects if p["name"] == c.get("project")), None)
+        # A priority picked in the card wins, even "No priority" (0).
+        chosen_priority = edit.priority if "priority" in edit.model_fields_set else None
         priority = chosen_priority if chosen_priority is not None else (c["priority"] or settings.default_priority)
+        # A task with no date is due the day it is approved, unless the card cleared the date.
+        due_date = c["due_date"]
+        if not due_date and c["kind"] == "task" and "due_date" not in edit.model_fields_set:
+            due_date = today_str()
         issue = linear_call(lambda l: l.create_issue(
             team_id=m.team_id, title=c["title"], description=issue_description(c),
             assignee_id=m.viewer_id, state_id=state["id"], priority=priority,
-            due_date=c["due_date"], label_ids=label_ids, project_id=project_id,
+            due_date=due_date, label_ids=label_ids, project_id=project_id,
         ))
         # The parent issue exists now, so mark the candidate approved before the extras:
         # a failure below must not lead to a second issue on retry.
