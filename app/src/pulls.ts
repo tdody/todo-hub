@@ -591,12 +591,13 @@ function panel(): HTMLElement {
       kbd("1"), "–", kbd(String(VIEWS[side].length)), " pick a view · ", kbd("?"), " all keys"));
 }
 
-/** "N hidden" after the list opens the pull requests you hid from it, each with Restore, like the Inbox's snoozed list. */
+/** "N hidden Show" after the list opens the pull requests you hid from it, each with Restore, like the Inbox's snoozed list. */
 function hiddenList(): HTMLElement | "" {
   const hidden = st.data?.hidden[st.side] ?? [];
   if (!showsHide() || !hidden.length) return "";
   return h("div", { class: "snoozed" },
-    h("button", { class: "link-btn", "data-act": "hidden", "aria-expanded": String(st.showHidden) }, `${hidden.length} hidden`),
+    h("div", { class: "muted small" }, `${hidden.length} hidden `,
+      h("button", { class: "link-btn", "data-act": "hidden", "aria-expanded": String(st.showHidden) }, st.showHidden ? "Hide" : "Show")),
     st.showHidden && h("div", { class: "snoozed-list" }, ...hidden.map((p) =>
       h("div", { class: "snoozed-row" },
         h("span", {}, p.title),
