@@ -147,8 +147,8 @@ def _events(agenda: list[dict] | None) -> str:
                      for e in agenda) or "  (no meetings)"
 
 
-def section(ctx: dict, name: str) -> str:
-    """The "wrap up the day" part of the prompt, for the person called ``name``."""
+def section(ctx: dict, first_name: str) -> str:
+    """The "wrap up the day" part of the prompt."""
     today: date = ctx["today"]
     nxt: date = ctx["next_day"]
     next_name = nxt.strftime("%A")
@@ -156,14 +156,7 @@ def section(ctx: dict, name: str) -> str:
 
     rows = []
     for i in ctx["still_open"]:
-        slip = ctx["slips"].get(i["id"])
-        bits = [plan._due_note(i.get("due_date"), today), i["state"]["name"]]
-        if i.get("priority") in plan.PRIORITY:
-            bits.append(plan.PRIORITY[i["priority"]])
-        if slip and slip["count"]:
-            bits.append(f"due date pushed {slip['count']}×")
-        if i["state"]["name"] == ctx["waiting_state"]:
-            bits.append("a follow-up: waiting on someone")
+        bits = plan.issue_bits(i, today, ctx["waiting_state"], (ctx["slips"].get(i["id"]) or {}).get("count", 0))
         if ctx["why"].get(i["identifier"]):
             bits.append(f"this morning's reason: {ctx['why'][i['identifier']]}")
         rows.append(f"  - {i['identifier']} {_tag(i)} {i['title']} | " + " | ".join(bits))
@@ -181,20 +174,19 @@ def section(ctx: dict, name: str) -> str:
     upcoming = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']} | {plan._due_note(i.get('due_date'), today)} | {i['state']['name']}"
                          for i in ctx["upcoming"]) or "  (none)"
     if ctx["missions"]:
-        missions = "\n".join(f"  - {m['name']}" + (f" ({name} leads it: give its health)" if m["mine"] else "")
+        missions = "\n".join(f"  - {m['name']}" + (f" ({first_name} leads it: give its health)" if m["mine"] else "")
                              + (f" [{m['status']}]" if m.get("status") else "") for m in ctx["missions"])
         missions_note = f"Missions (projects in the \"{ctx['initiative']}\" initiative):\n{missions}"
     else:
         missions_note = (f"The \"{ctx['initiative']}\" missions couldn't be read from Linear. Group the work by "
                          "each issue's project name, and leave `health` empty.")
-    balance = (f"{ctx['client_done']} of the {ctx['done']} issues closed this week were client work"
-               if ctx["done"] else "no issue is closed yet this week")
-    week_word = (f"Today is the last working day of the week, so this is the draft {name} will paste."
+    balance = plan.week_balance(ctx)
+    week_word = (f"Today is the last working day of the week, so this is the draft {first_name} will paste."
                  if friday else "The week isn't over: write it as the week so far; it's rebuilt each day.")
 
     return (
         f"### Wrap up the day ({today.strftime('%A %Y-%m-%d')})\n"
-        f"{name} closes the day in TodoHub late in the afternoon. Call `report_wrapup` once, after the sources "
+        f"Wrap up the day for {first_name}, who closes it in TodoHub late in the afternoon. Call `report_wrapup` once, after the sources "
         "above, with:\n"
         f"- `summary`: two or three short sentences, the way a colleague would say it: what moved today, "
         f"what's stuck and why, how {next_name} starts. One idea per sentence, under 15 words each; the app "
@@ -203,19 +195,19 @@ def section(ctx: dict, name: str) -> str:
         "words, with the concrete reason from what you read) and an `action`:\n"
         f"  - `carry`: it's still the right thing to do next; it goes on {next_name}'s Today list.\n"
         f"  - `move` with `move_to` (a realistic new due date after today) when it won't happen {next_name}.\n"
-        f"  - `ask` with `message` when someone else is blocking it: a short, friendly note in {name}'s voice.\n"
+        f"  - `ask` with `message` when someone else is blocking it: a short, friendly note in {first_name}'s voice.\n"
         "  - `close` when what you read shows it's already done (say what shows it: who said what, where). "
         "Only with real evidence.\n"
         "  For each `carry` and `move` item, also give `next`: the first concrete step on it, at most 160 "
         "characters, from what you read (\"Rerun the export with the new bins\"). The next morning's cover shows it.\n"
         f"- `start_with`: the one open issue to start {next_name} with, and `why` in one sentence. "
         f"{next_name}'s morning plan will see it.\n"
-        f"- `notes`: zero to three short first-person lines on what {name} accomplished today, each naming the "
+        f"- `notes`: zero to three short first-person lines on what {first_name} accomplished today, each naming the "
         "issue identifier. Accomplishments only, as defined under `checkin`; leave it empty on a day without "
         "one. Kept for the week's check-in.\n"
-        f"- `checkin`: {name}'s weekly mission check-in draft, Monday to today, rebuilt from scratch. {name} pastes it "
-        "into a check-in that posts the words exactly as written, and the main reader is a leader who "
-        f"isn't technical. Write in {name}'s voice, first person, plain and short, no hype, nothing you can't back "
+        f"- `checkin`: {first_name}'s weekly mission check-in draft, Monday to today, rebuilt from scratch, which {first_name} "
+        "pastes into a check-in that posts the words exactly as written, and the main reader is a leader who "
+        f"isn't technical. Write in {first_name}'s voice, first person, plain and short, no hype, nothing you can't back "
         "up, so that anyone at the company understands every line.\n"
         "  - What counts: real accomplishments only. **Releases**: code that shipped (merged and released, or "
         "live), described by what it does for clients or the team, not how it works. **Client results**: "
@@ -232,14 +224,14 @@ def section(ctx: dict, name: str) -> str:
         "in no mission go in one group named \"Other\"). Each group lists those lines. A mission with no "
         "accomplishment this week gets no group. Use the closed issues, the notes from earlier days and what "
         "you read.\n"
-        f"  - `next_week`: short plain lines with identifiers: the results {name} expects to deliver by next "
+        f"  - `next_week`: short plain lines with identifiers: the results {first_name} expects to deliver by next "
         "Friday (from what's open and due, or in flight), worded the same way.\n"
-        f"  - `review`: documents, decks or dashboards {name} finished this week that the reader should look at, "
+        f"  - `review`: documents, decks or dashboards {first_name} finished this week that the reader should look at, "
         "each \"title: link\". Never a pull request or code link. Empty if none.\n"
-        f"  - `health`: for each mission {name} leads, `status` (on_track, at_risk or off_track) and `why` in one "
-        f"plain sentence. {name} confirms or changes it.\n"
+        f"  - `health`: for each mission {first_name} leads, `status` (on_track, at_risk or off_track) and `why` in one "
+        f"plain sentence, which {first_name} confirms or changes.\n"
         f"  {week_word}\n"
-        f"Don't write how the week went, help needed, highlights or shoutouts: {name} writes those.\n"
+        f"Don't write how the week went, help needed, highlights or shoutouts: {first_name} writes those.\n"
         "You may open a Slack thread, email or Grain meeting to check an item (read-only). Wrapping up never "
         "adds candidates.\n\n"
         f"{plan_text}\n\n"

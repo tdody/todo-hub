@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import stat
 import sys
 import textwrap
@@ -90,7 +91,8 @@ def test_gather_and_section(db, monkeypatch):
     ctx = note.gather(load_settings(), db, datetime(2026, 11, 10, 12, 5, tzinfo=stats.local_tz()))
     assert ctx["agenda_left"] is None and ctx["picks"] == []
     assert "No plan was made this morning." in note.section(ctx, "Ada", agenda_from_this_run=False)
-    assert "Ada's calendar for today isn't available." in note.section(ctx, "Ada", agenda_from_this_run=False)
+    assert "Today's calendar for Ada isn't available." in note.section(ctx, "Ada", agenda_from_this_run=False)
+    assert not re.search(r"(^|[.!?] )the user", note.section(ctx, sweep.UNNAMED, False), re.M)     # no name saved yet
     assert "listed for `report_agenda` above, from 12:05 on" in note.section(ctx, "Ada", agenda_from_this_run=True)
 
 

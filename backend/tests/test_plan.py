@@ -1,4 +1,5 @@
 import json
+import re
 import stat
 import sys
 import textwrap
@@ -145,12 +146,14 @@ def test_candidates_and_section():
     assert "ENG-6 [dev] Late one | due 2026-11-01 (4 days late) | Todo | due date pushed 3×" in text
     assert "ENG-1 [client: Globex] Grades | due today | Todo | high" in text
     assert "a follow-up: waiting on someone" in text
-    assert "14:00–14:45 Globex review (external)" in text and "about 300 minutes free" in text
+    assert "14:00–14:45 Globex review (external)" in text and "About 300 minutes are free for Ada" in text
     assert "0 of the 4 issues closed this week were client work" in text
     assert "`summary`" in text and "`set_aside`" in text and "`recap`" in text and "[short label](IDENTIFIER)" in text
     assert "No wrap-up was saved for Wednesday." in text and "Closed Wednesday:\n  (none)" in text
+    assert not re.search(r"(^|[.!?] )the user", plan.section(ctx, sweep.UNNAMED, False), re.M)   # no name saved yet
     ctx["agenda"] = None
     assert "listed for `report_agenda` above" in plan.section(ctx, "Ada", agenda_from_this_run=True)
+    assert not re.search(r"(^|[.!?] )the user", plan.section(ctx, sweep.UNNAMED, False), re.M)
 
 
 FAKE_PLANNER = textwrap.dedent("""\

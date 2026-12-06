@@ -116,8 +116,8 @@ def _tag(i: dict) -> str:
     return f"[client: {i['client']}]" if i.get("client") else "[dev]"
 
 
-def issue_row(i: dict, today: date, waiting_state: str, pushed: int = 0) -> str:
-    """One open issue for a prompt: identifier, client or dev, title, due date, state, priority."""
+def issue_bits(i: dict, today: date, waiting_state: str, pushed: int = 0) -> list[str]:
+    """What a prompt says about an open issue after its title: due date, state, priority, slips, follow-up."""
     bits = [_due_note(i.get("due_date"), today), i["state"]["name"]]
     if i.get("priority") in PRIORITY:
         bits.append(PRIORITY[i["priority"]])
@@ -125,7 +125,18 @@ def issue_row(i: dict, today: date, waiting_state: str, pushed: int = 0) -> str:
         bits.append(f"due date pushed {pushed}×")
     if i["state"]["name"] == waiting_state:
         bits.append("a follow-up: waiting on someone")
-    return f"  - {i['identifier']} {_tag(i)} {i['title']} | " + " | ".join(bits)
+    return bits
+
+
+def issue_row(i: dict, today: date, waiting_state: str, pushed: int = 0) -> str:
+    """One open issue for a prompt: identifier, client or dev, title, then its issue_bits."""
+    return f"  - {i['identifier']} {_tag(i)} {i['title']} | " + " | ".join(issue_bits(i, today, waiting_state, pushed))
+
+
+def week_balance(ctx: dict) -> str:
+    """The client/dev split of the issues closed this week, for the plan and the wrap-up."""
+    return (f"{ctx['client_done']} of the {ctx['done']} issues closed this week were client work"
+            if ctx["done"] else "no issue is closed yet this week")
 
 
 def on_today(db: DB, day: date, open_issues: list[dict]) -> list[dict]:
@@ -174,8 +185,8 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     }
 
 
-def section(ctx: dict, name: str, agenda_from_this_run: bool) -> str:
-    """The "plan the day" part of the prompt, for the person called ``name``."""
+def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
+    """The "plan the day" part of the prompt."""
     today: date = ctx["today"]
 
     def row(i: dict) -> str:
@@ -186,15 +197,14 @@ def section(ctx: dict, name: str, agenda_from_this_run: bool) -> str:
     if ctx["agenda"] is not None:
         events = "\n".join(f"  - {e['start']}–{e.get('end') or '?'} {e['title']}" + (" (external)" if e.get("external") else "")
                            for e in ctx["agenda"]) or "  (no meetings)"
-        time_line = (f"Today's meetings:\n{events}\n\n{name} has about {ctx['free']} minutes free between "
+        time_line = (f"Today's meetings:\n{events}\n\nAbout {ctx['free']} minutes are free for {first_name} between "
                      f"{WORKDAY[0]} and {WORKDAY[1]}, after meetings and an hour for lunch.")
     elif agenda_from_this_run:
         time_line = ("Use today's events you listed for `report_agenda` above. Count the free time between "
                      f"{WORKDAY[0]} and {WORKDAY[1]}, minus meetings and an hour for lunch.")
     else:
-        time_line = f"{name}'s calendar for today isn't available; assume about 5 hours of free time."
-    balance = (f"{ctx['client_done']} of the {ctx['done']} issues closed this week were client work"
-               if ctx["done"] else "no issue is closed yet this week")
+        time_line = f"Today's calendar for {first_name} isn't available; assume about 5 hours of free time."
+    balance = week_balance(ctx)
     sw = ctx.get("start_with")
     yesterday = (f"\n\nLast working day's wrap-up suggested starting today with {sw['identifier']}: {sw.get('why', '')} "
                  "Weigh it, but pick differently if what you read since changes things." if sw else "")
@@ -206,7 +216,7 @@ def section(ctx: dict, name: str, agenda_from_this_run: bool) -> str:
 
     return (
         f"### Plan the day ({today.strftime('%A %Y-%m-%d')})\n"
-        f"{name} opens TodoHub between 8:00 and 9:30 to plan the day. Call `report_plan` once, after the sources "
+        f"Plan the day for {first_name}, who opens TodoHub between 8:00 and 9:30. Call `report_plan` once, after the sources "
         "above, with:\n"
         "- `picks`: 2 to 6 of the issues below to do today, most important first. Weigh: a person waiting "
         "and the work is late; what today's meetings need (do the prep before the meeting); due today or "
@@ -218,12 +228,12 @@ def section(ctx: dict, name: str, agenda_from_this_run: bool) -> str:
         "  - `minutes`: your estimate of how long it takes, 5 to 240.\n"
         "  Keep the total within the free time, with some slack.\n"
         "- `set_aside`: every **late** issue below that you didn't pick, each with a next step: `move` with "
-        f"`move_to` (a realistic new date), `ask` with `message` (a short, friendly note {name} could send to "
-        f"whoever owns it or blocks it, in {name}'s voice), or `clear_date` (no one is waiting on it). Add a "
+        f"`move_to` (a realistic new date), `ask` with `message` (a short, friendly note {first_name} could send to "
+        f"whoever owns it or blocks it, in {first_name}'s voice), or `clear_date` (no one is waiting on it). Add a "
         "one-sentence `why`.\n"
         "- `headline`: one line for the top of the plan, like \"About 5 h free around 3 meetings. Here's a "
         "plan for 3½ h.\"\n"
-        f"- `recap`: one or two short sentences, about 30 words in all, on {prev_name}: how many issues {name} "
+        f"- `recap`: one or two short sentences, about 30 words in all, on {prev_name}: how many issues {first_name} "
         "closed (client vs dev), what carried over, what slipped, and who still hasn't answered.\n"
         "- `summary`: two short sentences, about 35 words in all, the way a colleague would say it, about the "
         "shape of today: the meeting that matters, what to do before it, what to do after.\n"

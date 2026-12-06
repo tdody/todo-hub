@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import stat
 import sys
 import textwrap
@@ -129,6 +130,7 @@ def test_section_lists_the_day_and_the_week():
     ctx["missions"], ctx["today"] = [], date(2026, 11, 5)
     text = wrapup.section(ctx, "Ada")
     assert "couldn't be read from Linear" in text and "the week so far" in text
+    assert not re.search(r"(^|[.!?] )the user", wrapup.section(ctx, sweep.UNNAMED), re.M)          # no name saved yet
 
 
 def test_plan_sees_yesterdays_start_with(db, monkeypatch):

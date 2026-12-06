@@ -106,17 +106,22 @@ class User:
     def first_name(self) -> str:
         return self.name.split()[0] if self.name else UNNAMED
 
+    @classmethod
+    def saved(cls, settings: Settings, db: DB) -> "User":
+        """The user by the name ``refresh_linear_context`` saved last, with Settings → You."""
+        return cls(db.get_meta("viewer_name", "").strip(), settings.about_me, tuple(settings.slack_groups))
+
     def template_vars(self) -> dict[str, str]:
         name = self.name or UNNAMED
         return {"user": f"{name}, {self.about_me}" if self.about_me else name, "first_name": self.first_name}
 
 
 def run_user(settings: Settings, db: DB) -> User:
-    """The user, by the name ``refresh_linear_context`` saved last."""
-    name = db.get_meta("viewer_name", "").strip()
-    if not name:
+    """The user of a run, with a warning in the log while Linear has never answered."""
+    user = User.saved(settings, db)
+    if not user.name:
         log.warning("No name from Linear yet, so the prompts say %r. `todohub check` says what's wrong with Linear.", UNNAMED)
-    return User(name, settings.about_me, tuple(settings.slack_groups))
+    return user
 
 
 def _fmt(dt: datetime) -> str:
@@ -146,7 +151,7 @@ SOURCE_PROMPTS = {
     ),
     "gmail": (
         "### Gmail: emails since {since}\n"
-        "Read the emails that a person wrote to {first_name}, plus {first_name}'s sent emails (to catch "
+        "Read the emails in {first_name}'s inbox that a person wrote to {first_name}, plus {first_name}'s sent emails (to catch "
         "commitments). Skip newsletters, marketing, receipts and automated notifications, with one "
         "exception: Google Docs, Sheets and Slides emails saying someone **assigned you an action item** or "
         "**mentioned you in a comment** are tasks. For those, take the title from the comment, use the "
@@ -163,7 +168,7 @@ SOURCE_PROMPTS = {
     ),
     "hubspot": (
         "### HubSpot: tickets and notes since {since}\n"
-        "Get the user's owner id and first name with `get_user_details`. "
+        "Get {first_name}'s owner id and first name with `get_user_details`. "
         "Then run these two `search_crm_objects` searches "
         "with `limit` 50 and the start time `{since_utc}`. "
         "Request only the properties named, build each source_url from the result's `urlTemplate`, use "
@@ -210,7 +215,7 @@ SOURCE_PROMPTS = {
         "Also list today's events ({today}) and call `report_agenda` once with every timed "
         "event that {first_name} hasn't declined (start and end as HH:MM, title, htmlLink, and whether people "
         "outside {first_name}'s domain attend), for the morning brief. "
-        "Call `report_agenda` a second time with day {prep_date} and every timed event not "
+        "Call `report_agenda` a second time with day {prep_date} and every timed event that {first_name} hasn't "
         "declined that day (internal ones too), for the evening wrap-up. "
         "Then call `report_source_status` for \"calendar\"."
     ),

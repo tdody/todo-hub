@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta, timezone
 import os
+import importlib.resources
 import json
+import re
 import stat
 import sys
 import textwrap
@@ -658,16 +660,25 @@ def test_a_failed_start_up_check_keeps_the_built_in_deny_list(settings, monkeypa
 
 def test_prompts_are_about_the_linear_account_holder(settings):
     settings.about_me = "a staff engineer (mostly development)"
+    settings.slack_groups = ["@data-team", "@analytics"]
     sweep.run_sweep(settings)
     argv = json.loads((settings.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
     assert prompt.startswith("You are running an unattended, read-only sweep for Ada Lovelace, "
                              "a staff engineer (mostly development). Your job is to find **tasks for Ada**")
-    assert "Ada's open Linear issues" in prompt
+    assert "Ada's open Linear issues" in prompt and 'In the `todo-db` tool descriptions, "the user" is Ada.' in prompt
+    assert "one of Ada's Slack groups, @data-team, @analytics (search for each handle)" in prompt
 
     now = datetime.now(timezone.utc)
     assert sweep.build_prompt(settings, ADA, now, [], [], []).startswith(
         "You are running an unattended, read-only sweep for Ada Lovelace. Your job")
+
+
+def test_no_gendered_pronouns_in_the_prompts():
+    files = [f for f in importlib.resources.files("todohub").iterdir() if f.name.endswith((".py", ".md"))]
+    assert len(files) > 20
+    for f in files:                                   # the prompts, their f-strings and the tool descriptions
+        assert not re.search(r"\b(he|him|his|himself|she|her|hers|herself)\b", f.read_text(), re.I), f.name
 
 
 def test_runs_use_the_last_linear_name_and_go_on_without_one(settings, monkeypatch, caplog):

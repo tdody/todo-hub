@@ -493,8 +493,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def settings_body() -> dict:
         status = {o["source"]: o for o in db.source_overview([k for k, *_ in SOURCE_INFO])}
         since, sinces = sweep_starts(settings, db)
-        user = User(db.get_meta("viewer_name", "").strip(), settings.about_me,     # run_user's warning is for runs
-                    tuple(settings.slack_groups))
+        user = User.saved(settings, db)     # run_user's warning is for runs
 
         def prompt(k: str) -> dict | None:
             """What the sweep sends for source k, its default, whether the prompt is yours, and whether the default

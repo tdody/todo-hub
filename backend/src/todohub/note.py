@@ -62,8 +62,8 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     }
 
 
-def section(ctx: dict, name: str, agenda_from_this_run: bool) -> str:
-    """The "midday note" part of the prompt, for the person called ``name``."""
+def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
+    """The "midday note" part of the prompt."""
     today: date = ctx["today"]
     listed = "\n".join(plan.issue_row(i, today, ctx["waiting_state"]) for i in ctx["on_today"]) or "  (empty)"
     done = "\n".join(f"  - {i['identifier']} {plan._tag(i)} {i['title']}" for i in ctx["done_today"]) or "  (none yet)"
@@ -74,11 +74,11 @@ def section(ctx: dict, name: str, agenda_from_this_run: bool) -> str:
     elif agenda_from_this_run:
         meetings = f"Use today's events you listed for `report_agenda` above, from {ctx['now']} on."
     else:
-        meetings = f"{name}'s calendar for today isn't available."
+        meetings = f"Today's calendar for {first_name} isn't available."
 
     return (
         f"### Midday note ({today.strftime('%A %Y-%m-%d')}, {ctx['now']})\n"
-        f"{name} checks TodoHub between meetings. Call `report_note` once, after the sources above, with:\n"
+        f"Write the note for {first_name}, who checks TodoHub between meetings. Call `report_note` once, after the sources above, with:\n"
         "- `headline`: one plain line on what to do next, like \"Finish the Globex grades before the 2:00 "
         "review.\" No links.\n"
         "- `summary`: at most two short sentences, about 35 words in all, on the rest of the day: what's "

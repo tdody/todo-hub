@@ -113,8 +113,9 @@ const youDrafts: Record<string, string> = {};    // a You box as typed, until it
 
 function youSection(ctx: SettingsCtx): HTMLElement {
   const name = ctx.meta()?.viewer_name;
+  const slackPrompt = data!.sources.find((s) => s.key === "slack")?.prompt;
   // One line of text, saved with ↵ or Save.
-  const field = (key: string, label: string, sub: string, value: string, placeholder: string,
+  const field = (key: string, label: string, sub: Node, value: string, placeholder: string,
                  send: (text: string) => Promise<AppSettings>) => {
     const submit = () => void save(key, ctx, async () => {
       const saved = await send(box.value);
@@ -132,9 +133,10 @@ function youSection(ctx: SettingsCtx): HTMLElement {
     });
     return h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, label),
-      h("p", { class: "set-sub" }, sub),
+      sub,
       h("div", { class: "set-row-inline" }, box, h("button", {
         type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": `Save ${label}`, onclick: submit,
+        "data-focus": `save-${key}`,
       }, busy === key ? "Saving…" : "Save")));
   };
   return card("you", "You", "Whose tasks the sweep looks for. Each Claude run starts with your name, then what you do.", "",
@@ -142,9 +144,12 @@ function youSection(ctx: SettingsCtx): HTMLElement {
       h("div", { class: "set-label" }, "Name"),
       h("p", { class: "set-sub" }, name ? `${name}, from the Linear account of your key.`
         : "Linear has not answered. Claude uses the name it read last, or \"the user\".")),
-    field("about-me", "About you", "What you do, in a few words. ↵ saves.", data!.about_me,
+    field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
-    field("slack-groups", "Slack groups", "The Slack user groups that include you. The sweep also reads what is sent to them. ↵ saves.",
+    field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
+      ? h("p", { class: "set-sub set-warn" }, "Your Slack prompt has no ", h("code", {}, "{slack_groups}"),
+        ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
+      : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. ↵ saves."),
       data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
 }
 
@@ -315,7 +320,7 @@ function promptWarnings(text: string, p: SourcePrompt): HTMLElement[] {
   const has = placeholders(text);
   const line = (...children: (string | Node)[]) => h("p", { class: "set-sub set-warn" }, ...children);
   return [
-    ...placeholders(p.default).filter((n) => n !== "first_name" && !has.includes(n))
+    ...placeholders(p.default).filter((n) => n !== "first_name" && p.values[n] !== "" && !has.includes(n))
       .map((n) => line("Without ", h("code", {}, `{${n}}`), `, ${NEEDS[n] ?? "Claude does not get its value"}.`)),
     ...has.filter((n) => !Object.hasOwn(p.values, n))
       .map((n) => line(h("code", {}, `{${n}}`), " is not a placeholder. Claude gets it as typed.")),
@@ -328,7 +333,8 @@ function filledPrompt(text: string, values: Record<string, string>): Node[] {
   let at = 0;
   for (const m of text.matchAll(PLACEHOLDER)) {
     if (!Object.hasOwn(values, m[1])) continue;
-    out.push(document.createTextNode(text.slice(at, m.index)), h("mark", { class: "set-fill", title: m[0] }, values[m[1]]));
+    out.push(document.createTextNode(text.slice(at, m.index)));
+    if (values[m[1]]) out.push(h("mark", { class: "set-fill", title: m[0] }, values[m[1]]));
     at = m.index! + m[0].length;
   }
   out.push(document.createTextNode(text.slice(at)));
@@ -360,7 +366,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
   const tokens = Object.keys(p.values).map((t) => h("button", {
     type: "button", class: "set-token", title: `Put {${t}} at the cursor`,
     onclick: () => { box.setRangeText(`{${t}}`, box.selectionStart, box.selectionEnd, "end"); box.focus(); box.dispatchEvent(new Event("input")); },
-  }, h("code", {}, `{${t}}`), h("span", {}, (p.values[t] ?? "").split("\n")[0])));
+  }, h("code", {}, `{${t}}`), h("span", {}, p.values[t].split("\n")[0] || "(none)")));
   const newDefault = h("pre", { class: "set-prompt-preview", hidden: true }, p.default);
   const showDefault = h("button", { type: "button", class: "link-btn", "aria-expanded": "false", onclick: () => {
     newDefault.hidden = !newDefault.hidden;
