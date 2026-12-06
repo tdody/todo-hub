@@ -12,7 +12,7 @@ import { currentSchedule, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
-import { closedType, dueLabel, isoDay, isOpen, localToday, when } from "./issues";
+import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
 import { detailBody, details, loadDetail, paneKey, postToUndoIn, rebuildKeepingPane, setDescription, setupPane, titleField } from "./pane";
 import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setupStart, startItems, startPopover } from "./start";
 import { renderMarkdown } from "./markdown";
@@ -2248,11 +2248,6 @@ function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
 }
 
 // ---- the reading pane's fields row (the rest of the pane is in pane.ts) --------------------------
-/** The issue's project has its client label's name: the client's own project. */
-function isInOwnProject(i: Issue): boolean {
-  return !!i.project && i.project === i.client;
-}
-
 /** Status, priority, due date, client and project: the fields both reading panes edit in place.
  *  The project shows only when it is not the client's own project. */
 function issueFields(i: Issue): HTMLElement[] {
@@ -3309,9 +3304,9 @@ function todayView(): HTMLElement {
       : h("div", { class: "td-cols" }, todayQueue(ctx), todayStage(ctx)));
 }
 
-/** The reading pane for one issue (Today, Client and Dev): its ID, client or project and slips,
- *  the title, one row with status, priority, due date, client and project, then Block time (on
- *  Today) or Add to Today, and ⋯; below, the description, sub-issues and comments. */
+/** The reading pane for one issue (Today, Client, Dev and Calendar): its ID, client or project and
+ *  slips, the title, one row with issueFields, then Block time (on Today) or Add to Today, and ⋯;
+ *  below, the description, sub-issues and comments. */
 function issuePane(i: Issue): HTMLElement {
   const t = state.today.find((x) => x.issue_id === i.id);
   loadDetail(i.id);
@@ -3329,7 +3324,7 @@ function issuePane(i: Issue): HTMLElement {
     h("span", { class: "tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"), [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
       state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id])),
     titleField(i, "h3"),
-    // One row: status, priority, due date, client, project, then Block time (or Add to Today) and ⋯.
+    // One row: issueFields, then Block time (or Add to Today) and ⋯.
     h("div", { class: "tl-fields" }, ...issueFields(i),
       h("span", { class: "tl-actions" },
         t ? blockControls(t) : h("button", { class: "ghost small-btn", title: "Star it for Today (then you can block time for it)",
