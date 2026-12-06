@@ -40,8 +40,12 @@ def week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
+def _utc(iso: str) -> datetime:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
 def local_date(iso: str) -> date:
-    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(local_tz()).date()
+    return _utc(iso).astimezone(local_tz()).date()
 
 
 def week_starts(weeks: int, today: date | None = None) -> list[date]:
@@ -117,10 +121,6 @@ def due_slips(issues: list[dict], client_group: str = "client") -> dict:
     return out
 
 
-def _utc(iso: str) -> datetime:
-    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
-
-
 def last_touched(data: dict, before: datetime) -> list[dict]:
     """The issues of ``data`` (Linear.touches) as {id, identifier, touched_at}, oldest touch first, no touch first.
     ``touched_at`` is the later of my newest history entry and my newest comment before ``before``. An entry that
@@ -194,4 +194,4 @@ def sky(closed: list[dict], prs: list[dict], projects: list[str]) -> list[dict]:
               "title": i["title"], "weight": i["priority"]} for i in closed]
     stars += [{"kind": "merged", "group": pr_group(pr), "at": pr["merged_at"], "ref": f"{pr['repo'].split('/')[-1]} #{pr['number']}",
                "title": pr["title"], "weight": pr["lines"]} for pr in prs]
-    return sorted(stars, key=lambda s: datetime.fromisoformat(s["at"].replace("Z", "+00:00")))
+    return sorted(stars, key=lambda s: _utc(s["at"]))
