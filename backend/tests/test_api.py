@@ -1490,6 +1490,31 @@ def test_yesterday_orders_open_issues_by_my_last_touch(env):
         {"issue_id": "id-ENG-1", "touched_at": "2020-01-03T10:00:00.000Z", "next": None}]}
 
 
+def test_yesterday_ignores_a_touch_from_today(env):
+    from datetime import date, timedelta, timezone
+    from todohub import stats
+    client, db, fake, _ = env
+    day = _last_working_day(client)
+    db.set_today(day, ["id-ENG-1", "id-ENG-2"])
+    today = stats.midnight(date.fromisoformat(client.get("/api/today").json()["day"]))
+    late = (today + timedelta(hours=1)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    eng2 = _touched("ENG-2", "2020-01-02T10:00:00.000Z")
+    eng2["history"]["nodes"].append({"createdAt": late, "actor": {"id": "me"}})
+    fake.touch_nodes = [_touched("ENG-1", "2020-01-03T10:00:00.000Z"), eng2]
+    r = client.get("/api/yesterday").json()
+    assert [(i["issue_id"], i["touched_at"]) for i in r["issues"]] == [
+        ("id-ENG-2", "2020-01-02T10:00:00.000Z"), ("id-ENG-1", "2020-01-03T10:00:00.000Z")]
+
+
+def test_yesterday_orders_issues_with_no_touch_like_the_today_list(env):
+    client, db, fake, _ = env
+    day = _last_working_day(client)
+    db.set_today(day, ["id-ENG-1", "id-ENG-2", "id-ENG-3"])
+    fake.touch_nodes = [{"id": f"id-ENG-{n}", "identifier": f"ENG-{n}", "comments": {"nodes": []}, "history": {"nodes": []}}
+                        for n in (3, 1, 2)]                      # Linear answers in another order
+    assert [i["issue_id"] for i in client.get("/api/yesterday").json()["issues"]] == ["id-ENG-1", "id-ENG-2", "id-ENG-3"]
+
+
 def test_yesterday_keeps_the_seven_touched_last(env):
     client, db, fake, _ = env
     day = _last_working_day(client)

@@ -128,7 +128,7 @@ class FakeLinear:
 
     def touches(self, ids):
         self.touches_asked = list(ids)
-        return {"viewer": {"id": "me"}, "issues": {"nodes": [n for n in getattr(self, "touch_nodes", []) if n["id"] in ids]}}
+        return {"issues": {"nodes": [n for n in getattr(self, "touch_nodes", []) if n["id"] in ids]}}
 
     def create_client_label(self, name, group):
         from todohub.linear import LinearError

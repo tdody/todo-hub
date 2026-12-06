@@ -48,6 +48,12 @@ class LinearError(RuntimeError):
     pass
 
 
+# The IssueHistory fields that make an entry work, not planning (stats.last_touched). Linear sends null, false or an
+# empty list for a field that did not change.
+WORK_FIELDS = ("toStateId", "toTitle", "updatedDescription", "toPriority", "toAssigneeId", "toProjectId", "toEstimate",
+               "toCycleId", "toParentId", "addedLabelIds", "removedLabelIds")
+
+
 @dataclass
 class TeamMeta:
     team_id: str
@@ -263,21 +269,20 @@ class Linear:
         )
 
     def touches(self, ids: list[str]) -> dict:
-        """The viewer's id, and these issues while open, with their history and comments (stats.last_touched)."""
+        """These issues while open, with their history and comments (stats.last_touched)."""
         # shortcut: reads 100 history entries and 100 comments per issue, the newest; enough for a day's work
         return self.gql(
             """
             query($ids: [ID!]) {
-              viewer { id }
               issues(first: 50, filter: { id: { in: $ids }, state: { type: { nin: ["completed", "canceled", "duplicate"] } } }) {
                 nodes {
                   id identifier
-                  history(first: 100) { nodes { createdAt actor { id } fromDueDate toDueDate toStateId toTitle updatedDescription toPriority } }
+                  history(first: 100) { nodes { createdAt actor { id } fromDueDate toDueDate %s } }
                   comments(first: 100) { nodes { createdAt user { id } } }
                 }
               }
             }
-            """,
+            """ % " ".join(WORK_FIELDS),
             {"ids": ids},
         )
 

@@ -1687,12 +1687,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             return {"day": day, "issues": [], "error": None}
         try:
             data = linear_call(lambda l: l.touches(ids))
+            me = team_meta().viewer_id
         except HTTPException as exc:
             return {"day": day, "issues": [], "error": str(exc.detail)}
+        data["issues"]["nodes"].sort(key=lambda n: ids.index(n["id"]))     # ties in last_touched keep the Today order
         steps = {i["identifier"]: i.get("next") for i in ((db.get_meta("wrapups", {}) or {}).get(day) or {}).get("items", [])}
         return {"day": day, "error": None, "issues": [
             {"issue_id": i["id"], "touched_at": i["touched_at"], "next": steps.get(i["identifier"])}
-            for i in stats.last_touched(data, stats.midnight(today))[-7:]]}
+            for i in stats.last_touched(data, stats.midnight(today), me)[-7:]]}
 
     def todays_run(kind: str) -> dict | None:
         """The latest "Re-plan" (or note or wrap-up "Redo") run, if it's from today: running, or how it ended."""

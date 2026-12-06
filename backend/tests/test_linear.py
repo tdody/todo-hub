@@ -290,6 +290,23 @@ def test_my_issue_dates_asks_for_open_issues_and_the_ones_closed_since():
     assert "createdAt completedAt canceledAt state { type }" in query
 
 
+def test_touches_asks_for_open_issues_with_my_history_and_comments():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"data": {"issues": {"nodes": []}}})
+
+    Linear("lin_key", transport=transport(handler)).touches(["i1", "i2"])
+    assert calls[0]["variables"] == {"ids": ["i1", "i2"]}
+    query = " ".join(calls[0]["query"].split())
+    assert 'id: { in: $ids }, state: { type: { nin: ["completed", "canceled", "duplicate"] } }' in query
+    assert "viewer" not in query
+    assert ("createdAt actor { id } fromDueDate toDueDate toStateId toTitle updatedDescription toPriority toAssigneeId "
+            "toProjectId toEstimate toCycleId toParentId addedLabelIds removedLabelIds") in query
+    assert "comments(first: 100) { nodes { createdAt user { id } } }" in query
+
+
 def test_my_closed_issues_asks_for_every_closed_status_type():
     calls = []
 
