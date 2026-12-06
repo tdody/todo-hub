@@ -241,7 +241,7 @@ def add_candidate(
             due = None
 
     if kind == "waiting" and not due:
-        # Follow up after N working days with no reply, counted from when he asked.
+        # Follow up after N working days with no reply, counted from the ask.
         start = today_local()
         if asked_on:
             try:
@@ -356,7 +356,7 @@ _LINK_RE = re.compile(r"\[([^\[\]\n]+)\]\(([^()\n]*)\)")
 
 
 def clean_refs(text: str, known: set[str]) -> str:
-    """Keep each issue ref ``[label](ENG-123)`` to one of his open issues; any other markdown link
+    """Keep each issue ref ``[label](ENG-123)`` to one of the user's open issues; any other markdown link
     becomes its plain label."""
     def keep(m: re.Match) -> str:
         label, target = m.group(1).strip(), m.group(2).strip().upper()
@@ -417,7 +417,7 @@ def report_plan(db: DB, run_id: int | None, *, day: str, headline: str, recap: s
         if not _IDENT_RE.fullmatch(v):
             raise ToolError(f"{x!r} isn't an issue identifier like ENG-123")
         if known and v not in known:
-            raise ToolError(f"{v} isn't one of his open issues")
+            raise ToolError(f"{v} isn't one of the user's open issues")
         return v
 
     rows, seen = [], set()
@@ -506,7 +506,7 @@ def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: 
         if not _IDENT_RE.fullmatch(v):
             raise ToolError(f"{x!r} isn't an issue identifier like ENG-123")
         if known and v not in known:
-            raise ToolError(f"{v} isn't one of his open issues")
+            raise ToolError(f"{v} isn't one of the user's open issues")
         return v
 
     rows, seen = [], set()

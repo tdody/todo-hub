@@ -136,7 +136,7 @@ def test_a_custom_source_prompt_replaces_the_default(settings):
     assert "Also read @data-team for Ada. Keep {other}." in text       # a name that is not a placeholder stays
     assert "{since}" not in text and "slack_search_public_and_private" not in text
     assert "### Grain: meetings since" in text                          # the other sources keep their default
-    assert set(sweep.prompt_values(ADA, "slack", datetime.now(timezone.utc))) == {"first_name", "since"}
+    assert set(sweep.prompt_values(ADA, "slack", datetime.now(timezone.utc))) == {"first_name", "since", "slack_groups"}
 
 
 def test_the_rules_for_every_source_come_after_the_source_prompts(settings):
@@ -151,6 +151,17 @@ def test_the_rules_for_every_source_come_after_the_source_prompts(settings):
     text = sweep.source_sections(settings.only("slack"), ADA, now)          # Check now on Slack
     assert text.startswith("### Slack for Ada\nAlso read @data-team.") and text.endswith("Ada decides.")
     assert "### Grain" not in text
+
+
+def test_slack_reads_the_groups_that_include_the_user(settings):
+    now = datetime.now(timezone.utc)
+    text = sweep.source_sections(settings.only("slack"), ADA, now)
+    assert "Slack groups" not in text and "{slack_groups}" not in text and "@-mention Ada;\n- Ada's own messages" in text
+    groups = sweep.User(ADA.name, ADA.about_me, ("@data-team", "@analytics"))
+    text = sweep.source_sections(settings.only("slack"), groups, now)
+    assert ("@-mention Ada;\n- channel messages that @-mention one of Ada's Slack groups, @data-team, @analytics "
+            "(search for each handle). An ask to a group is a task for Ada, unless someone else in the thread took it "
+            "on;\n- Ada's own messages") in text
 
 
 def test_the_linear_mentions_follow_any_linear_prompt(settings):
@@ -674,5 +685,5 @@ def test_runs_use_the_last_linear_name_and_go_on_without_one(settings, monkeypat
     DB(settings.db_path).set_meta("viewer_name", "")                      # Linear has never answered on this Mac
     assert sweep.run_sweep(settings)["status"] == "ok" and "**tasks for the user**" in prompt()
     sweep.run_capture(settings, "https://example.slack.com/archives/C9/p20")
-    assert prompt().startswith("You are capturing a task for the user. He asked you")
+    assert prompt().startswith("You are capturing a task for the user, who asked you")
     assert "No name from Linear yet" in caplog.text

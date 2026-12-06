@@ -71,12 +71,12 @@ export interface Candidate {
   /** For a possible duplicate: what to do about it, and why. */
   duplicate_advice: "drop" | "merge" | "new" | null;
   duplicate_reason: string | null;
-  /** For a Slack or email ask: a reply he could send, drafted by the sweep. */
+  /** For a Slack or email ask: a reply the user could send, drafted by the sweep. */
   reply_draft: string | null;
   sender: string | null;
   channel: string | null;
   /** A Linear issue that seems to have handled this already: closed, canceled, or opened by hand.
-   *  Only "kept" (issues he said don't cover it) when nothing matches now. */
+   *  Only "kept" (issues the user said do not cover it) when nothing matches now. */
   handled: Handled | null;
   /** What this card could be muted by: its sender, Slack channel or GitHub repo. */
   mute_keys: MuteKey[];
@@ -344,6 +344,7 @@ export interface AppSettings {
   schedule: Schedule;
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
+  slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
   start: StartSettings;
 }
 
@@ -719,6 +720,7 @@ export const api = {
   installSchedule: () => call<AppSettings>("POST", "/api/settings/schedule/install"),
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
+  setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   setSourcePrompt: (key: string, prompt: string) =>

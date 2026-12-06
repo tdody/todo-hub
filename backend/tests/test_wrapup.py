@@ -115,19 +115,19 @@ def test_section_lists_the_day_and_the_week():
                      {"name": "Pixel", "mine": False, "status": ""}],
         "notes": [("2026-11-04", ["Sent Riley the file (ENG-3)"])], "client_done": 1, "done": 3,
     }
-    text = wrapup.section(ctx)
+    text = wrapup.section(ctx, "Ada")
     assert "### Wrap up the day (Friday 2026-11-06)" in text
     assert "ENG-1 [client: Globex; project: Improve our scoring models] Re-binning | due today | Todo" in text
     assert "due date pushed 3×" in text and "this morning's reason: Review at 2." in text
     assert "Monday's meetings:\n  (not read yet)" in text and "14:00–14:45 Globex review (external)" in text
     assert "Wed: Sent Riley the file (ENG-3)" in text and "ENG-5 [dev] Calibration diagnostics (closed Fri)" in text
-    assert "(he leads it: give its health)" in text and "  - Pixel\n" in text + "\n"
+    assert "(Ada leads it: give its health)" in text and "  - Pixel\n" in text + "\n"
     assert "last working day of the week" in text and "`checkin`" in text and "`close`" in text
     assert "also give `next`: the first concrete step" in text
     assert "isn't technical" in text and "no pull request numbers or links" in text
     assert "Leave out meetings, calls" in text and "Never a pull request" in text
     ctx["missions"], ctx["today"] = [], date(2026, 11, 5)
-    text = wrapup.section(ctx)
+    text = wrapup.section(ctx, "Ada")
     assert "couldn't be read from Linear" in text and "the week so far" in text
 
 
@@ -136,7 +136,7 @@ def test_plan_sees_yesterdays_start_with(db, monkeypatch):
     db.set_meta("wrapups", {"2026-11-06": {"start_with": {"identifier": "ENG-1", "why": "The review is Monday."}}})
     ctx = plan.gather(load_settings(), db, datetime(2026, 11, 9, 8, 0, tzinfo=stats.local_tz()))   # Monday
     assert ctx["start_with"]["identifier"] == "ENG-1"
-    assert "suggested starting today with ENG-1: The review is Monday." in plan.section(ctx, agenda_from_this_run=False)
+    assert "suggested starting today with ENG-1: The review is Monday." in plan.section(ctx, "Ada", agenda_from_this_run=False)
 
 
 def test_initiative_projects_falls_back_to_the_name():
@@ -213,7 +213,7 @@ def test_run_wrapup(tmp_path, monkeypatch):
     assert db.latest_run("wrapup")["id"] == run["id"] and db.latest_run() is None
     argv = json.loads((s.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
-    assert prompt.startswith("You are wrapping up the day for Ada Lovelace, a staff engineer. He asked")
+    assert prompt.startswith("You are wrapping up the day for Ada Lovelace, a staff engineer, who asked")
     assert "### Wrap up the day" in prompt and "$" not in prompt
     assert "mcp__todo-db__report_wrapup" in argv[argv.index("--allowedTools") + 1].split(",")
 

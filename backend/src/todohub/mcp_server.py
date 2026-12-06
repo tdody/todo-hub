@@ -99,15 +99,15 @@ def add_candidate(
     sender: str | None = None,
     channel: str | None = None,
 ) -> dict:
-    """Add one candidate task to the user's review queue. He approves or drops it later.
+    """Add one candidate task to the user's review queue. The user approves or drops it later.
 
     source_id: "<channel id>:<message ts>" for Slack, the Gmail message id, the Grain meeting id, or
         "ticket:<id>" or "note:<id>" for HubSpot.
     title: a short imperative task title, e.g. "Send Sam the Q1 review deck".
-    signal: ask (someone asked him), commitment (he said he would), action_item (Grain), deadline,
-        or waiting_on (HE asked someone else for something and is waiting for it; title it
+    signal: ask (someone asked the user), commitment (the user promised it), action_item (Grain), deadline,
+        or waiting_on (the USER asked someone else for something and is waiting for it; title it
         "Waiting on <person>: <what>", and set asked_on).
-    why: one sentence on why this is a task for him.
+    why: one sentence on why this is a task for the user.
     excerpt: the exact words from the source that show it (up to ~300 characters).
     source_url: REQUIRED https link back to the exact Slack message (permalink), email, Grain meeting
         (from resolve_urls) or HubSpot record (from the search result's urlTemplate). For email, pass ""
@@ -132,12 +132,12 @@ def add_candidate(
     sender: who sent it: the sender's email address for email, the person's Slack display name for
         Slack, the commenter's name for Linear, the note's author for HubSpot. Used for mute rules.
     channel: Slack only: the channel name, e.g. "#data-team", or "DM".
-    reply_draft: Slack or email asks only: the reply the user could send now, in his voice. Answer it
-        if the source has what's needed; otherwise acknowledge and say when he'll do it. Plain text,
+    reply_draft: Slack or email asks only: the reply the user could send now, in the user's voice. Answer
+        it if the source has what's needed; otherwise acknowledge and say when the user will do it. Plain text,
         no subject line or greeting boilerplate, usually 1 to 4 sentences.
     duplicate_reason: with duplicate_advice: one short sentence saying why, e.g. "Same deck Sam asked
         for on Monday" or "New ask: the Q2 numbers, not Q1".
-    asked_on: waiting_on only: YYYY-MM-DD date he asked; the follow-up date is counted from it.
+    asked_on: waiting_on only: YYYY-MM-DD date of the ask; the follow-up date is counted from it.
     project: exactly one active Linear project name from the prompt's list, when one clearly fits.
     category: the kind of work: code (build/fix software), analysis (data, queries, audits, metrics),
         model (train/tune/score models), review (code or document review), meeting (prep or follow-up
@@ -168,8 +168,8 @@ def propose_close(
 ) -> dict:
     """Propose closing one of the user's open issues because the source shows it's finished.
 
-    Use it when a later message shows the task was done (he sent the file, the PR merged,
-    the client confirmed), or when the reply he was waiting on arrived.
+    Use it when a later message shows the task was done (the user sent the file, the PR merged,
+    the client confirmed), or when the reply the user was waiting on arrived.
     target_issue: identifier from the prompt's list of open issues, e.g. ENG-123.
     excerpt: the exact words that show it's done. source_url: link to that message ("" for email).
     """
@@ -208,13 +208,13 @@ class AgendaEvent(BaseModel):
     end: str | None = Field(default=None, description="HH:MM, 24-hour, local time")
     title: str
     link: str | None = Field(default=None, description="the event's htmlLink")
-    external: bool = Field(default=False, description="true when someone outside his email domain attends")
+    external: bool = Field(default=False, description="true when someone outside the user's email domain attends")
 
 
 @server.tool()
 def report_agenda(day: str, events: list[AgendaEvent]) -> dict:
     """Save one day's calendar: today's for the user's morning brief, the next working day's for
-    his wrap-up. Call once per day, with every timed event he hasn't declined on that day (skip
+    the wrap-up. Call once per day, with every timed event the user hasn't declined on that day (skip
     all-day events), in start order.
 
     day: YYYY-MM-DD, local date.
@@ -233,7 +233,7 @@ class PlanAside(BaseModel):
     action: Literal["move", "ask", "clear_date"]
     why: str = Field(description="one sentence")
     move_to: str | None = Field(default=None, description="move only: the new due date, YYYY-MM-DD")
-    message: str | None = Field(default=None, description="ask only: a short note he could send, in his voice")
+    message: str | None = Field(default=None, description="ask only: a short note the user could send, in the user's voice")
 
 
 @server.tool()
@@ -241,11 +241,11 @@ def report_plan(day: str, headline: str, recap: str, summary: str, picks: list[P
                 set_aside: list[PlanAside] | None = None) -> dict:
     """Save today's plan for the user: what to do today, most important first, each with why and
     how long; and a next step for each late issue you left out. Call once. These are suggestions
-    he reviews; nothing is changed in Linear.
+    the user reviews; nothing is changed in Linear.
 
     day: YYYY-MM-DD, local date.
     headline: one line, e.g. "About 5 h free around 3 meetings. Here's a plan for 3½ h."
-    recap: one or two short sentences (about 30 words) on the last working day: what he closed,
+    recap: one or two short sentences (about 30 words) on the last working day: what the user closed,
         what carried over, what slipped, who still hasn't answered.
     summary: two short sentences (about 35 words) about the shape of today, as a colleague would say it.
     In recap and summary, mark each issue you name as [short label](ENG-123).
@@ -260,7 +260,7 @@ class WrapupItem(BaseModel):
     action: Literal["carry", "move", "ask", "close"]
     why: str = Field(description="one sentence, at most 25 words, with the concrete reason")
     move_to: str | None = Field(default=None, description="move only: the new due date, YYYY-MM-DD")
-    message: str | None = Field(default=None, description="ask only: a short note he could send, in his voice")
+    message: str | None = Field(default=None, description="ask only: a short note the user could send, in the user's voice")
     next: str | None = Field(default=None, description="carry and move only: the first concrete step to take on it next, at most 160 characters")
 
 
@@ -275,16 +275,16 @@ class CheckinGroup(BaseModel):
 
 
 class CheckinHealth(BaseModel):
-    mission: str = Field(description="a mission he leads, exactly as listed")
+    mission: str = Field(description="a mission the user leads, exactly as listed")
     status: Literal["on_track", "at_risk", "off_track"]
     why: str = Field(description="one sentence")
 
 
 class Checkin(BaseModel):
     work: list[CheckinGroup] = Field(default_factory=list, description="accomplishments this week, by mission; no meetings or communication")
-    next_week: list[str] = Field(default_factory=list, description="results he expects next week, plain lines with identifiers")
+    next_week: list[str] = Field(default_factory=list, description="results the user expects next week, plain lines with identifiers")
     review: list[str] = Field(default_factory=list, description="documents, decks or dashboards to look at, \"title: link\"; never a pull request")
-    health: list[CheckinHealth] = Field(default_factory=list, description="one per mission he leads")
+    health: list[CheckinHealth] = Field(default_factory=list, description="one per mission the user leads")
 
 
 @server.tool()
@@ -292,7 +292,7 @@ def report_wrapup(day: str, summary: str, items: list[WrapupItem], start_with: S
                   notes: list[str] | None = None, checkin: Checkin | None = None) -> dict:
     """Save today's wrap-up for the user: a short summary, a next step for each issue still open on
     today's list, what to start the next working day with, notes on today's work kept for the
-    week, and the week's mission check-in draft. Call once. These are suggestions he reviews;
+    week, and the week's mission check-in draft. Call once. These are suggestions the user reviews;
     nothing is changed in Linear and nothing is sent.
 
     day: YYYY-MM-DD, local date.
@@ -307,8 +307,8 @@ def report_wrapup(day: str, summary: str, items: list[WrapupItem], start_with: S
 
 @server.tool()
 def report_note(day: str, headline: str, summary: str) -> dict:
-    """Save the user's midday note: a fresh look at the rest of his day. Call once. It's a
-    suggestion he reads; nothing is changed in Linear and nothing is sent.
+    """Save the user's midday note: a fresh look at the rest of the day. Call once. It's a
+    suggestion the user reads; nothing is changed in Linear and nothing is sent.
 
     day: YYYY-MM-DD, local date.
     headline: one plain line on what to do next.

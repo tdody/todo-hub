@@ -2,7 +2,7 @@
 
 Like Block time, this is started only by a click in the app, never by the sweep. The Claude
 Code run it makes can call exactly two tools: read the original message (for its sender and
-subject) and create one draft. Nothing is sent: the draft waits in Gmail for Thibault.
+subject) and create one draft. Nothing is sent: the draft waits in Gmail for the user.
 """
 
 from __future__ import annotations

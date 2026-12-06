@@ -139,7 +139,7 @@ MIGRATIONS = {
     # For a possible duplicate: drop | merge | new, and a one-line reason.
     "duplicate_advice": "ALTER TABLE candidates ADD COLUMN duplicate_advice TEXT",
     "duplicate_reason": "ALTER TABLE candidates ADD COLUMN duplicate_reason TEXT",
-    # A reply Thibault could send to an ask (Slack or email), drafted by the sweep.
+    # A reply the user could send to an ask (Slack or email), drafted by the sweep.
     "reply_draft": "ALTER TABLE candidates ADD COLUMN reply_draft TEXT",
     # Who and where a candidate came from, for mute rules.
     "sender": "ALTER TABLE candidates ADD COLUMN sender TEXT",

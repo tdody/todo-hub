@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -124,6 +125,10 @@ class PromptIn(BaseModel):
 
 class AboutMeIn(BaseModel):
     about_me: str = Field(max_length=500)
+
+
+class SlackGroupsIn(BaseModel):
+    slack_groups: str = Field(max_length=500)
 
 
 class RepoIn(BaseModel):
@@ -488,7 +493,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def settings_body() -> dict:
         status = {o["source"]: o for o in db.source_overview([k for k, *_ in SOURCE_INFO])}
         since, sinces = sweep_starts(settings, db)
-        user = User(db.get_meta("viewer_name", "").strip(), settings.about_me)     # run_user's warning is for runs
+        user = User(db.get_meta("viewer_name", "").strip(), settings.about_me,     # run_user's warning is for runs
+                    tuple(settings.slack_groups))
 
         def prompt(k: str) -> dict | None:
             """What the sweep sends for source k, its default, whether the prompt is yours, and whether the default
@@ -509,6 +515,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
             "about_me": settings.about_me,
+            "slack_groups": settings.slack_groups,
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
@@ -563,6 +570,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_about_me(body: AboutMeIn) -> dict:
         """What you do, which each Claude run reads after your name. It replaces about_me in config.toml."""
         save_override(about_me=" ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
+        return settings_body()
+
+    @app.put("/api/settings/slack-groups", dependencies=auth)
+    def set_slack_groups(body: SlackGroupsIn) -> dict:
+        """The Slack user groups that include you ("@data-team, @analytics"): the sweep reads what is sent to them."""
+        handles = list(dict.fromkeys("@" + g.lstrip("@") for g in re.split(r"[\s,]+", body.slack_groups) if g.strip("@")))
+        bad = next((g for g in handles if not re.fullmatch(r"@[\w.-]+", g)), None)
+        if bad:
+            raise HTTPException(400, f"{bad} is not a Slack handle: use letters, numbers, dots, dashes and underscores.")
+        save_override(slack_groups=handles)
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)

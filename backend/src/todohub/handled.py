@@ -1,8 +1,8 @@
 """Pending Inbox candidates that seem to be handled in Linear already.
 
-When Thibault closes, cancels, merges or opens a ticket by hand, the matching suggestion can
+When the user closes, cancels, merges or opens a ticket by hand, the matching suggestion can
 sit in the Inbox. Before each sweep (and on Refresh in the app) every pending candidate is
-compared with his issues, and a likely match is saved on the candidate as ``handled``:
+compared with the user's issues, and a likely match is saved on the candidate as ``handled``:
 
     {"identifier", "title", "url", "how": "closed" | "canceled" | "opened", "at", "why"}
 
@@ -13,9 +13,9 @@ Rules, in order; the first that fits wins:
    close to the candidate's: similarity >= TITLE_MATCH, or >= TITLE_MATCH_SAME_CLIENT when both
    have the same client label. Similarity is difflib's ratio on lower-cased, punctuation-free
    titles.
-3. An open issue created after the candidate arrived, with a title that close (he made the
-   ticket himself instead of approving).
-A candidate he marked "Keep" for an issue isn't flagged for that issue again. Everything here is
+3. An open issue created after the candidate arrived, with a title that close (the user made the
+   ticket by hand instead of approving).
+A candidate the user marked "Keep" for an issue isn't flagged for that issue again. Everything here is
 a string comparison: no model, no cost.
 """
 
