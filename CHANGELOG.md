@@ -2,6 +2,18 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.18.0
+
+- **Settings → Linear:** a new card for where **Approve** puts a task, and what the issue shows.
+  - **Team:** the team that gets your new issues, assigned to you. Its statuses, projects and client labels come with it. This choice wins over `team_key` in config.toml.
+  - **Private team:** each Inbox card then gets a **Private** box. A warning shows when that team is not private in Linear, because its members see the issues.
+  - **Quote the excerpt** (on by default): the excerpt is the message text on the card. Untick it, and a new issue, a close comment and a merge comment only link to the message, email or meeting.
+  - **A task with no date:** due the day you approve it (as before), or no due date. The card's date field follows this choice.
+- **Private tasks:** tick **Private** on a card, and the issue goes to your private team, with no excerpt, no new client label and no project. A client label that the card already has stays, unless its label group belongs to your team only (a message then says so). Use it for personal or confidential tasks that must stay off the shared team board.
+- **No client label without a click:** bulk **Approve** now leaves out cards that would create a client label, as it does for linked cards. On one card, the button still says **Approve, add label**.
+- **Issues in another team:** a status change, **Mark done** and a sub-issue tick now use the status of the issue's own team, with the same name or else the same kind. Sub-issues in another team now have a box to mark them done.
+- **A team with no Todo or Pending status:** **Approve** now uses the team's first not-started status, and a message says so. Before, it stopped with an error.
+
 ## v0.17.0
 
 - **Updates keep your window:** after **Update and restart**, TodoHub opens on the tab that you had open, with the window at the same size and position. The window also keeps its size and position when you quit TodoHub and open it again. The update to v0.17.0 itself still opens on Inbox at the default size, because it runs the old code. The updates after it keep the window and the tab.
