@@ -690,16 +690,32 @@ function priorityTag(p: number): HTMLElement | "" {
 /** The select's value for a candidate's proposed new client label (no label name has this character). */
 const NEW_CLIENT = "\u0001new";
 
+/** A printable key on a closed client or project select does nothing, so a page key (j, k…) cannot
+ *  pick a value and save it. Space and the arrow keys still open the list. */
+function noTypeAhead(e: KeyboardEvent) {
+  if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey) e.preventDefault();
+}
+
+/** An option group of names, or nothing when there are none. */
+function optGroup(label: string, names: string[], value: string | null): HTMLElement | "" {
+  return names.length ? h("optgroup", { label }, ...names.map((n) => h("option", { value: n, selected: n === value }, n))) : "";
+}
+
+/** Clients with open work first (the sidebar's order), then the other clients, then "Dev / internal"
+ *  last, away from the first client. */
 function clientSelect(value: string | null, onChange: (v: string | null) => void, newName: string | null = null, focusKey?: string) {
   // A label newer than the loaded list (or none loaded) still shows as the issue's client.
   const known = state.meta?.client_labels ?? [];
   const labels = value && value !== NEW_CLIENT && !known.includes(value) ? [value, ...known] : known;
+  const work = sidebarClients().map((c) => c.name).filter((n) => labels.includes(n));
   return quietSelect(h(
     "select",
-    { class: "client", title: "Client label", "data-focus": focusKey, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value || null) },
+    { class: "client", title: value && value !== NEW_CLIENT ? `Client: ${value}` : "Client", "data-focus": focusKey,
+      onkeydown: noTypeAhead, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value || null) },
     newName ? h("option", { value: NEW_CLIENT, selected: value === NEW_CLIENT }, `${newName} (new)`) : "",
-    h("option", { value: "", selected: !value }, "Dev / internal"),
-    ...labels.map((l) => h("option", { value: l, selected: l === value }, l)),
+    optGroup("Open work", work, value),
+    optGroup(work.length ? "Other clients" : "Clients", labels.filter((l) => !work.includes(l)), value),
+    h("optgroup", { label: "No client" }, h("option", { value: "", selected: !value }, "Dev / internal")),
   ));
 }
 
@@ -714,28 +730,42 @@ function newClientBox(name: string, verb: string): HTMLElement {
 /** The select's value for "New project…" (no project name has this character). */
 const NEW_PROJECT = "\u0001new";
 
-function projectSelect(value: string | null, onChange: (v: string | null) => void) {
+/** The client's own project, then projects with open work (the sidebar's order), then the other
+ *  projects. A client issue never lists another client's own project; a Dev issue lists them last. */
+function projectSelect(value: string | null, client: string | null, onChange: (v: string | null) => void, focusKey?: string) {
   // The list holds open projects only; an issue in a completed or canceled one still shows it.
   const open = state.meta?.projects ?? [];
-  const projects = value && !open.includes(value) ? [value, ...open] : open;
+  const clients = new Set(state.meta?.client_labels ?? []);
+  const own = client && open.includes(client) ? client : null;
+  const work = sidebarProjects().map((p) => p.name).filter((n) => open.includes(n) && n !== own && !(client && clients.has(n)));
+  const rest = open.filter((p) => p !== own && !work.includes(p) && !clients.has(p));
+  const clientProjects = client ? [] : open.filter((p) => clients.has(p) && !work.includes(p));
+  const extra = value && ![own, ...work, ...rest, ...clientProjects].includes(value) ? value : null;
+  const title = (v: string | null) => v ? `Project: ${v}` : "Project";
   let current = value;      // an Inbox card keeps a pick in its draft without a re-render
   return quietSelect(h(
     "select",
     {
-      class: "project", title: "Linear project",
+      class: "project", title: title(value), "data-focus": focusKey, onkeydown: noTypeAhead,
       onchange: (e: Event) => {
         const select = e.target as HTMLSelectElement;
         if (select.value !== NEW_PROJECT) {
           current = select.value || null;
+          select.title = title(current);
           return onChange(current);
         }
         select.value = current ?? "";       // the old pick stays until the new project exists
         newProjectDialog(onChange);
       },
     },
-    h("option", { value: "", selected: !value }, "No project"),
-    ...projects.map((p) => h("option", { value: p, selected: p === value }, p)),
-    h("option", { value: NEW_PROJECT }, "New project…"),
+    extra ? h("option", { value: extra, selected: true }, extra) : "",
+    optGroup("Own project", own ? [own] : [], value),
+    optGroup("Open work", work, value),
+    optGroup(own || work.length ? "Other projects" : "Projects", rest, value),
+    optGroup("Client projects", clientProjects, value),
+    h("optgroup", { label: "No project" },
+      h("option", { value: "", selected: !value }, "No project"),
+      h("option", { value: NEW_PROJECT }, "New project…")),
   ));
 }
 
@@ -1604,7 +1634,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
         if (v === NEW_CLIENT) delete d.client_label; else d.client_label = v;
         render();          // the box, the button and the list chip follow the pick
       }, c.new_client_label, `client-${c.id}`),
-      showFields && projectSelect(val("project") ?? null, (v) => { d.project = v; }),
+      showFields && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
       // A task with no date shows the date approve gives it: today. A cleared field stays empty.
@@ -2253,7 +2283,7 @@ function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
  *  In the client's own project, the project follows the client and its field stays quiet. */
 function issueFields(i: Issue): HTMLElement[] {
   const own = isInOwnProject(i);
-  const project = projectSelect(i.project, (v) => void editIssue(i, { project: v }));
+  const project = projectSelect(i.project, i.client, (v) => void editIssue(i, { project: v }), "pane-project");
   project.classList.toggle("own-project", own);
   return [
     statusPill(i, (id) => { details.delete(i.id); void editIssue(i, { state_id: id }); }),
@@ -2261,7 +2291,7 @@ function issueFields(i: Issue): HTMLElement[] {
     dateInput(i.due_date, (v) => void editIssue(i, { due_date: v }), dueClass(i.due_date)),
     clientSelect(i.client, (v) => void editIssue(i, own
       ? { client: v, project: v && state.meta?.projects.includes(v) ? v : null }
-      : { client: v })),
+      : { client: v }), null, "pane-client"),
     project,
   ];
 }
