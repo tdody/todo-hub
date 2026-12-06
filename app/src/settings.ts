@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AppSettings, Meta, Schedule, SettingsSource, Source, SourcePrompt, SourceState } from "./api";
+import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -43,6 +43,11 @@ export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
 }
 
+/** Settings → Linear, once loaded; until then the defaults. */
+export function linearChoices(): LinearSettings {
+  return data?.linear ?? { team_key: "", private_team_key: "", quote_source: true, due_today: true };
+}
+
 const CONNECTORS_URL = "https://claude.ai/settings/connectors";
 
 export function hourLabel(h: number): string {
@@ -76,6 +81,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
     ["you", "You", () => youSection(ctx)],
     ["appearance", "Appearance", () => appearance(ctx)],
     ["sources", "Sources", () => sources(data!, ctx)],
+    ["linear", "Linear", () => linearSection(ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
     ["tools", "Agent tools", () => toolsSection(ctx)],
     ["start", "Repos and prompts", () => startSection(ctx)],
@@ -98,7 +104,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
+    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -151,6 +157,46 @@ function youSection(ctx: SettingsCtx): HTMLElement {
         ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
       : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. ↵ saves."),
       data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
+}
+
+// ---- linear -------------------------------------------------------------------------------------
+function linearSection(ctx: SettingsCtx): HTMLElement {
+  const l = data!.linear;
+  const teams = ctx.meta()?.teams;
+  const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
+    const saved = await api.setLinear(change);
+    if ("team_key" in change) ctx.metaChanged();      // the statuses, projects and client labels follow the team
+    return saved;
+  }, done);
+  const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
+  const select = (label: string, value: string, options: [string, string][], onPick: (v: string) => void) =>
+    h("select", { class: "set-select", "aria-label": label, disabled: busy === "linear",
+      onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
+      ...options.map(([v, text]) => h("option", { value: v, selected: v === value }, text)));
+  const part = (label: string, sub: Node | string, control: Node | "") =>
+    h("div", { class: "set-start-part" }, h("div", { class: "set-label" }, label),
+      typeof sub === "string" ? h("p", { class: "set-sub" }, sub) : sub, control);
+  const privateTeam = teams?.find((t) => t.key === l.private_team_key);
+  return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
+    teams ? part("Team", "Approve puts new issues here, assigned to you.",
+      select("Team", l.team_key, teams.map((t) => [t.key, name(t)]),
+        (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
+    teams ? part("Private team", privateTeam && !privateTeam.private
+      ? h("p", { class: "set-sub set-warn" }, `${privateTeam.name} is not a private team in Linear, so its members see these issues.`)
+      : "Each card gets a Private box. A private issue goes here, with no quote, no new client label and no project.",
+      select("Private team", l.private_team_key, [["", "None"], ...teams.filter((t) => t.key !== l.team_key)
+        .map((t): [string, string] => [t.key, name(t)])],
+        (v) => set({ private_team_key: v }, v ? "Private team saved. Each card has a Private box." : "No private team."))) : "",
+    teams ? "" : h("p", { class: "set-sub" }, "Linear has not answered, so the teams can't be listed."),
+    part("What the issue shows", "Off: the issue only links to the message, email or meeting.",
+      h("label", { class: "set-row-inline" },
+        h("input", { type: "checkbox", class: "set-check", checked: l.quote_source, disabled: busy === "linear",
+          onchange: () => set({ quote_source: !l.quote_source }, l.quote_source ? "Issues link to the source only." : "Issues quote the source.") }),
+        "Quote the source text")),
+    part("A task with no date", "Due today shows late in Linear the next day if it is not done.",
+      select("Due date of a task with no date", l.due_today ? "today" : "none",
+        [["today", "Due the day you approve it"], ["none", "No due date"]],
+        (v) => set({ due_today: v === "today" }, "Saved."))));
 }
 
 // ---- appearance ---------------------------------------------------------------------------------

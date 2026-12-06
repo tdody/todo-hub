@@ -91,6 +91,8 @@ class FakeLinear:
         self.client_group = {"id": "g-client", "color": "#f7c8c1", "team_id": None}
         self.fail_label = False    # create_client_label raises
         self.projects = [{"id": "p-globex", "name": "Globex"}, {"id": "p-out", "name": "Improve our \"Forecast\" models"}]
+        self.teams = [{"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False},
+                      {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True}]
         self.issues = [
             make_issue("ENG-1", "Rebin Globex grades", client="Globex"),
             make_issue("ENG-2", "Fix outcome report copy"),
@@ -110,7 +112,13 @@ class FakeLinear:
             viewer_id="me",
             viewer_name="Ada Lovelace",
             projects=list(self.projects),
+            teams=list(self.teams),
         )
+
+    def team_states(self, team_id):
+        """A team made in Linear with its default statuses: no Pending."""
+        return [{"id": f"me-{n}", "name": n, "type": t, "position": i} for i, (n, t) in
+                enumerate([("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"), ("Done", "completed")])]
 
     def my_open_issues(self):
         return self.issues

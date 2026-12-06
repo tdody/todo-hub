@@ -63,6 +63,7 @@ class TeamMeta:
     viewer_name: str
     projects: list[dict] = field(default_factory=list)   # [{id, name}], not completed or canceled
     client_group: dict | None = None   # {id, color, team_id} of the client label group; None if Linear has none
+    teams: list[dict] = field(default_factory=list)      # [{id, key, name, private}], the teams you can see
 
 
 class Linear:
@@ -145,6 +146,7 @@ class Linear:
                 nodes { id states { nodes { id name type position } } }
               }
               issueLabels(filter: { name: { eq: $group } }) { nodes { id color isGroup team { id } } }
+              allTeams: teams(first: 250) { nodes { id key name private } }
             }
             """,
             {"key": team_key, "group": client_group},
@@ -178,6 +180,7 @@ class Linear:
             viewer_name=data["viewer"]["name"],
             projects=sorted(projects, key=lambda p: p["name"].lower()),
             client_group=group,
+            teams=sorted(data["allTeams"]["nodes"], key=lambda t: t["name"].lower()),
         )
 
     def team_projects(self, team_id: str) -> list[dict]:

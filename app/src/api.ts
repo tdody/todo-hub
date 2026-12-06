@@ -252,6 +252,7 @@ export interface PullWeeks {
 
 export interface Meta {
   team_key: string;
+  teams: Team[];                  // the Linear teams you can see, for Settings → Linear
   viewer_name: string;            // the Linear key's owner: whose tasks the sweep looks for
   states: State[];
   client_labels: string[];
@@ -264,6 +265,21 @@ export interface Meta {
   claude_code: boolean;           // Settings lists a repo: Start in Claude Code is on
   claude_desktop: boolean;        // Claude Desktop is installed: Start in Claude Desktop is on
   cursor: boolean;                // Cursor is installed: Start in Cursor is on when Settings also lists a repo
+}
+
+export interface Team {
+  id: string;
+  key: string;
+  name: string;
+  private: boolean;
+}
+
+/** Settings → Linear: where an approved task goes and what it shows. */
+export interface LinearSettings {
+  team_key: string;
+  private_team_key: string;       // "" = no private team, so no Private box on the cards
+  quote_source: boolean;          // the issue quotes the source text; off, it only links to it
+  due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
 }
 
 export interface SourceStatus {
@@ -345,6 +361,7 @@ export interface AppSettings {
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
+  linear: LinearSettings;
   start: StartSettings;
 }
 
@@ -520,6 +537,7 @@ export interface CandidateEdit {
 
 export interface ApproveIn extends CandidateEdit {
   for_today?: boolean;     // also put the issue on today's Today list
+  private?: boolean;       // in the private team, with no quote, no new client label and no project
 }
 
 export interface ApproveResult {
@@ -721,6 +739,7 @@ export const api = {
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
+  setLinear: (change: Partial<LinearSettings>) => call<AppSettings>("PUT", "/api/settings/linear", change),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   setSourcePrompt: (key: string, prompt: string) =>

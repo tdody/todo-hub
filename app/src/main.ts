@@ -8,7 +8,7 @@ import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTa
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { currentSchedule, loadSettings, settingsView } from "./settings";
+import { currentSchedule, linearChoices, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
@@ -342,9 +342,9 @@ function draft(c: Candidate): ApproveIn {
   return state.drafts.get(c.id)!;
 }
 
-async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<string | null> {
+async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<void> {
   const key = `c${c.id}`;
-  if (state.busy.has(key)) return null;
+  if (state.busy.has(key)) return;
   state.busy.add(key);
   render();
   try {
@@ -377,7 +377,6 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     if (!opts.quiet) offerUndo(`${verb} ${ident}${extra}`, done, () => undoDecisions([c.id], true),
       { label: "Open", run: () => void openUrl(candidate.linear_url!) });
     for (const w of warnings) toast(w, undefined, true);
-    return created_label ?? null;
   } catch (e) {
     // After a refused new client label, Linear can have labels that the select does not list yet.
     const meta = c.new_client_label ? api.meta().then((m) => { state.meta = m; }) : null;
@@ -388,7 +387,6 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<st
     state.busy.delete(key);
     render();
   }
-  return null;
 }
 
 /** Merge a linked card into its open issue: the comment with the steps, the links, the subtasks as sub-issues,
@@ -973,17 +971,18 @@ function selectedCandidates(): Candidate[] {
   return state.candidates.filter((c) => state.selected.has(c.id));
 }
 
+/** A card bulk Approve leaves out: a linked card's merge plan needs a look, and a new client label needs its own click. */
+function needsOwnApprove(c: Candidate): boolean {
+  return isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {});
+}
+
 async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
-  // A linked card's merge plan needs a look, so bulk Approve leaves it out.
-  const picked = selectedCandidates().filter((c) => !(action === "approve" && isLinked(c)));
+  const picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)));
   const done: number[] = [];
-  const labels: string[] = [];
   for (const c of picked) {
     try {
-      if (action === "approve") {
-        const label = await approve(c, { quiet: true });
-        if (label) labels.push(label);
-      } else await api.drop(c.id, reason);
+      if (action === "approve") await approve(c, { quiet: true });
+      else await api.drop(c.id, reason);
       done.push(c.id);
     } catch (e) {
       fail(e);
@@ -992,8 +991,7 @@ async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
   state.selected.clear();
   await loadCandidates();
   render();
-  const message = `${action === "approve" ? "Approved" : "Dropped"} ${done.length} of ${picked.length}`
-    + (labels.length ? `, created the client label${labels.length === 1 ? "" : "s"} ${labels.join(", ")}` : "");
+  const message = `${action === "approve" ? "Approved" : "Dropped"} ${done.length} of ${picked.length}`;
   if (!done.length) { toast(message); return; }
   offerUndo(message, `${done.length} task${done.length === 1 ? "" : "s"} back in the Inbox`,
     () => undoDecisions(done, action === "approve"));
@@ -1006,13 +1004,13 @@ function bulkBar(): HTMLElement | "" {
     h("summary", { class: "ghost-btn" }, "Drop all ▾"),
     h("div", { class: "menu" }, ...DROP_REASONS.map((r) =>
       h("button", { onclick: () => { drop.open = false; void bulk("drop", r.value); } }, h("span", {}, r.label)))));
-  const linked = picked.filter(isLinked).length;
-  const approvable = picked.length - linked;
+  const left = picked.filter(needsOwnApprove).length;
+  const approvable = picked.length - left;
   return h("div", { class: "bulk" },
     h("span", {}, `${picked.length} selected`),
-    linked ? h("span", { class: "muted small" }, approvable
-      ? `${linked} linked card${linked === 1 ? "" : "s"} left out`
-      : "Decide linked cards one at a time") : "",
+    left ? h("span", { class: "muted small" }, approvable
+      ? `${left} card${left === 1 ? "" : "s"} with a link or a new client label left out`
+      : "Decide cards with a link or a new client label one at a time") : "",
     h("span", { class: "spacer" }),
     h("button", { class: "ghost", onclick: () => { state.selected.clear(); render(); } }, "Clear"),
     drop,
@@ -1444,7 +1442,7 @@ function mergeComment(c: Candidate, d: CandidateEdit): string {
   return [
     `**More from ${c.source === "manual" ? "a capture" : SOURCE_NAME[c.source]}${c.who ? ` · ${c.who}` : ""}:** ${title}`,
     c.why ?? "",
-    c.excerpt ? c.excerpt.split("\n").map((line) => `> ${line}`).join("\n") : "",
+    c.excerpt && linearChoices().quote_source ? c.excerpt.split("\n").map((line) => `> ${line}`).join("\n") : "",
     steps.length ? ["**Steps**", ...steps.map((s) => `- [ ] ${s}`)].join("\n") : "",
     due ? `**Due:** ${due}` : "",
   ].filter(Boolean).join("\n\n");
@@ -1552,9 +1550,9 @@ function decide(c: Candidate) {
 }
 
 /** The client label that approving this card creates first: the proposed one, unless the card picked
- *  a client, or its action creates no issue (close, update, a merge or drop plan). */
-function newClientLabel(c: Candidate, d: CandidateEdit): string | null {
-  if ("client_label" in d || c.kind === "close" || c.kind === "comment") return null;
+ *  a client, is Private, or its action creates no issue (close, update, a merge or drop plan). */
+function newClientLabel(c: Candidate, d: ApproveIn): string | null {
+  if ("client_label" in d || d.private || c.kind === "close" || c.kind === "comment") return null;
   if (isLinked(c) && linkChoice(c).pick !== "new") return null;
   return c.new_client_label;
 }
@@ -1574,6 +1572,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
     : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind];
   const newClient = newClientLabel(c, d);
   const action = newClient ? `${label}, add label` : label;
+  const privateKey = linearChoices().private_team_key;
+  const privateTeam = state.meta?.teams.find((t) => t.key === privateKey)?.name ?? privateKey;
 
   const titleEl = acting
     ? h("div", { class: "title-static" },
@@ -1634,23 +1634,29 @@ function candidateCardBody(c: Candidate): HTMLElement {
         if (v === NEW_CLIENT) delete d.client_label; else d.client_label = v;
         render();          // the box, the button and the list chip follow the pick
       }, c.new_client_label, `client-${c.id}`),
-      showFields && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
+      showFields && !d.private && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
-      // A task with no date shows the date approve gives it: today. A cleared field stays empty.
-      showFields && dateInput("due_date" in d ? d.due_date ?? null : c.due_date ?? (c.kind === "task" ? localToday() : null),
+      // A task with no date shows the date approve gives it (today, unless Settings says none). A cleared field stays empty.
+      showFields && dateInput("due_date" in d ? d.due_date ?? null
+        : c.due_date ?? (c.kind === "task" && linearChoices().due_today ? localToday() : null),
         (v) => { d.due_date = v; }),
       !acting && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
         h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
           onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
         "For today"),
+      showFields && privateKey && h("label", { class: "for-today", title: `Create the issue in ${privateTeam}, with no quote, no new client label and no project` },
+        h("input", { type: "checkbox", checked: !!d.private, disabled: busy,
+          onchange: (e: Event) => { d.private = (e.target as HTMLInputElement).checked; render(); } }),
+        "Private"),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
         pick !== "drop" && dropMenu(c, busy),
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
-          title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩` : "⌘↩",
+          title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩`
+            : showFields && d.private ? `Creates the issue in ${privateTeam}. ⌘↩` : "⌘↩",
         }, busy ? "Working…" : action),
       ),
     ),
