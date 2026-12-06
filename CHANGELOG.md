@@ -2,6 +2,16 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.14.0
+
+- **Where you stopped yesterday:** the morning cover now shows the work left open on your last working day. Each issue from that day's Today list that is still open stands on the horizon as a moon, left to right in the order you last worked on it. A moon's phase is its status: new until work starts, half in progress, nearly full in review. Over the last moon, a small note says **You stopped here** with the time, then Claude's next step for it.
+  - Point at a moon to see its status, when you last touched it and the next step. A moon and its row on the checklist light together. Click a moon to go to its row, or to open the issue in Linear when it is not on the checklist.
+  - "Last touched" counts only your own changes and comments in Linear, before today. A change of the due date alone does not count: that is planning.
+  - At **Start my day**, the sun rises behind the last moon, and the moons that you checked fill with light.
+  - In a short window, where the horizon is below the fold, the brief gets a line instead: "Stopped at 6:31 PM on ENG-123. Next: …".
+  - When Linear cannot be read, the cover shows no moons and tries again after 5 minutes.
+- **Wrap my day:** Claude's wrap-up now writes a next step for each issue that it carries or moves to the next working day. The next morning's cover shows it.
+
 ## v0.13.0
 
 - **Calendar:** a new page in the sidebar (⌘5) shows your open issues that have a due date, Client and Dev together, for the next three working weeks. The **List / Month** switch (or **v**) picks the view, and the app remembers it.
