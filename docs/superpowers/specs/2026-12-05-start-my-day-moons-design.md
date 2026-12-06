@@ -39,17 +39,17 @@ Out:
 **When you last touched each one.** `touched_at` is the later of two times: your newest entry in the issue's history (you, the viewer, are the actor), and your newest comment on the issue.
 
 - Only times before the start of today (local time) count. So the morning's own changes, and a fetch again after a restart, do not move a moon.
-- A history entry that changes only the due date does not count. It is planning, not work: the "Set due" buttons of Wrap my day and of the morning plan make these entries.
+- A history entry that changes only the due date does not count. It is planning, not work: the "Set due" buttons of Wrap my day and of the morning plan make these entries. An entry that changes the due date and any other field (status, title, description, priority, assignee, project, estimate, cycle, parent or labels) counts.
 - Changes by other people and by integrations do not count. Work in GitHub counts only when it changes the Linear issue.
 - An issue with no change by you gets `touched_at: null`.
 
 The app already reads issue history with its actor for due-date slips (`linear.due_date_history`). This is one more query of the same kind, for the issues of the list.
 
-**The order.** Left to right by `touched_at`, oldest first. An issue with no time goes first. The last moon is where you stopped.
+**The order.** Left to right by `touched_at`, oldest first. An issue with no time goes first. Issues with the same time, or with no time, keep the Today list's order. The last moon is where you stopped.
 
 **The next step.** The wrap-up's items get an optional `next` field: the first concrete step to take next on the issue, at most 160 characters. The `report_wrapup` tool accepts it (`WrapupItem` in `mcp_server.py`) and clips it (`tools.report_wrapup`). The wrap-up prompt (`wrapup.py`) asks for it for each `carry` and `move` item. The moons read it from the previous working day's wrap-up. An older wrap-up, or an item with no `next`, gives no next step.
 
-**The endpoint.** `GET /api/yesterday` returns `{day, issues: [{issue_id, touched_at, next}], error?}`, with the issues in that order. The app calls it once a day, the first time the morning cover shows, and keeps the answer in `state`. Titles, statuses, clients and projects come from the issues the app already has. If Linear cannot be read, the answer is an empty list with an `error`, and the cover shows no moons, as before this change.
+**The endpoint.** `GET /api/yesterday` returns `{day, issues: [{issue_id, touched_at, next}], error?}`, with the issues in that order. The app calls it once a day, the first time the morning cover shows, and keeps the answer in `state`. Titles, statuses, clients and projects come from the issues the app already has. If Linear cannot be read, the answer is an empty list with an `error`, and the cover shows no moons, as before this change. After an error answer, the app reads it again, at most once in 5 minutes.
 
 **At most 7 moons.** With more than 7 issues, the 7 most recently touched ones show. The others are still in the checklist.
 
@@ -74,9 +74,9 @@ The app already reads issue history with its actor for due-date slips (`linear.d
 
 - **The link both ways.** Pointing at a moon, or focusing it, lights the moon and its checklist row. Pointing at a row lights its moon. When a moon lights a row that is scrolled out of the checklist, the checklist scrolls so the row shows; the page does not scroll.
 - **The tooltip.** A moon's tooltip shows the status and "last touched 6:31 PM"; then the ID and the title; then the next step. A time on an earlier day than the last working day has its weekday: "Wed 6:31 PM". (The prototype also showed the pull request; the app's issues do not carry one, so the build leaves it out.) It opens above the moon and above the note, so it never covers the note. Escape closes it, and so does moving the focus out of the cover.
-- **A moon's action.** A click, Enter or Space on a moon moves the focus to its row, as the chips in the brief do. Enter starts the day only from a row or with nothing focused, as `todayKey()` does today.
+- **A moon's action.** A click, Enter or Space on a moon moves the focus to its row, as the chips in the brief do. An issue with no row (for example one that Wrap my day moved to a later date) opens in Linear, as on the Today band. Enter starts the day only from a row or with nothing focused, as `todayKey()` does today.
 - **Focus ring.** On a moon, the ring is 2px of moon ink with a 2px offset. The sky's white ring cannot be seen on the dawn.
-- **Accessible name.** It starts with what the moon shows: "Split the invoice job, Billing. You stopped here. In Progress, last touched 6:31 PM. Next: …". Only the last moon says "You stopped here". The tab order is the checklist, Start my day, then the moons from left to right.
+- **Accessible name.** It starts with what the moon shows: "Split the invoice job, Billing. You stopped here. In Progress, last touched 6:31 PM. Next: …". Only the last moon says "You stopped here". The tab order is the checklist, Start my day, then the moons from left to right. The moons are a group named "Still open from yesterday"; screen readers skip the note, because the last moon's name already says it.
 
 ## 5. The moons in the sunrise
 
