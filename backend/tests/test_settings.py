@@ -191,12 +191,14 @@ def test_settings_api_source_prompts():
     sources = {s["key"]: s for s in client.get("/api/settings").json()["sources"]}
     assert sources["github"]["prompt"] is None                          # Claude never reads GitHub
     slack = sources["slack"]["prompt"]
-    assert slack["text"] == slack["default"] == sweep.SOURCE_PROMPTS["slack"]
-    assert slack["values"]["first_name"] == "Ada" and slack["values"]["since"]
+    assert slack["text"] == slack["default"] == sweep.SOURCE_PROMPTS["slack"] and not slack["custom"]
+    assert slack["values"]["first_name"] == "Ada" and slack["values"]["since"] and slack["after"] == ""
+    assert sources["linear"]["prompt"]["after"] == "(the new mentions, read when the sweep runs)"
     custom = slack["default"].replace("@-mention him;", "@-mention him or @data-team;")
     r = client.put("/api/settings/source-prompts/slack", json={"prompt": f" {custom}\n"})
     assert r.status_code == 200
-    assert next(s for s in r.json()["sources"] if s["key"] == "slack")["prompt"]["text"] == custom
+    saved = next(s for s in r.json()["sources"] if s["key"] == "slack")["prompt"]
+    assert saved["text"] == custom and saved["custom"]
     client.put("/api/settings/source-prompts/grain", json={"prompt": "### Grain\nRead {first_name}'s meetings."})
     assert load_settings().source_prompts == {"slack": custom, "grain": "### Grain\nRead {first_name}'s meetings."}
     client.put("/api/settings/source-prompts/slack", json={"prompt": sweep.SOURCE_PROMPTS["slack"]})
@@ -204,12 +206,15 @@ def test_settings_api_source_prompts():
     r = client.put("/api/settings/source-prompts/grain", json={"prompt": ""})
     assert next(s for s in r.json()["sources"] if s["key"] == "grain")["prompt"]["text"] == sweep.SOURCE_PROMPTS["grain"]
     assert settings.source_prompts == {}
-    assert client.get("/api/settings").json()["every_source"] == {"text": "", "default": "", "values": {"first_name": "Ada"},
-                                                                 "default_changed": False}
-    r = client.put("/api/settings/source-prompts/every", json={"prompt": " Board topics go in the Exec project. "})
-    assert r.json()["every_source"]["text"] == "Board topics go in the Exec project."
-    assert client.put("/api/settings/source-prompts/every", json={"prompt": ""}).json()["every_source"]["text"] == ""
-    assert client.put("/api/settings/source-prompts/github", json={"prompt": "x"}).status_code == 404
+    assert client.get("/api/settings").json()["every_source"] == {
+        "text": "", "default": "", "values": {"first_name": "Ada"}, "after": "", "custom": False, "default_changed": False}
+    r = client.put("/api/settings/every-source", json={"prompt": " Board topics go in the Exec project. "})
+    assert r.json()["every_source"]["text"] == "Board topics go in the Exec project." and r.json()["every_source"]["custom"]
+    assert load_settings().every_source_rules == "Board topics go in the Exec project."
+    assert client.put("/api/settings/every-source", json={"prompt": ""}).json()["every_source"]["text"] == ""
+    assert "every" not in config.read_overrides().get("replaced_defaults", {})
+    for key in ("github", "every"):
+        assert client.put(f"/api/settings/source-prompts/{key}", json={"prompt": "x"}).status_code == 404
     assert client.put("/api/settings/source-prompts/slack", json={"prompt": "x" * 8001}).status_code == 422
 
 

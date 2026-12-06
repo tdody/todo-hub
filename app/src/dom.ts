@@ -41,10 +41,13 @@ export function link(text: string, url: string | null, cls = "link"): HTMLElemen
 /** A simple dialog over the page. Esc or the backdrop closes it, and the focus goes back to where it was. */
 export function modal(title: string, body: Node, actions: Node[] = [], cls = ""): () => void {
   const opener = document.activeElement as HTMLElement | null;     // the focus goes back there when it closes
+  const openerKey = opener?.dataset.focus;                         // finds its copy after a re-render
   const close = () => {
     overlay.remove();
     document.removeEventListener("keydown", onKey);
-    if (opener?.isConnected) opener.focus();
+    const back = opener?.isConnected ? opener
+      : openerKey ? document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(openerKey)}"]`) : null;
+    back?.focus();
   };
   // Esc closes only the top dialog (a log opened from the sweep history closes alone).
   const onKey = (e: KeyboardEvent) => {

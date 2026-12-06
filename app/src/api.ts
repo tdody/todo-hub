@@ -321,6 +321,8 @@ export interface SourcePrompt {
   text: string;
   default: string;
   values: Record<string, string>;
+  after: string;             // the data the sweep puts after the prompt (the Linear mentions); "" for none
+  custom: boolean;           // the text is yours, not the default
   default_changed: boolean;  // a release changed the default after this custom prompt was saved
 }
 
@@ -721,6 +723,7 @@ export const api = {
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   setSourcePrompt: (key: string, prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/source-prompts/${key}`, { prompt }),
+  setEverySourceRules: (prompt: string) => call<AppSettings>("PUT", "/api/settings/every-source", { prompt }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
   removeRepo: (repo: string) => call<AppSettings>("DELETE", `/api/settings/repos?repo=${encodeURIComponent(repo)}`),
   daylight: () => call<{ location: { lat: number; lon: number; place: string } | null }>("GET", "/api/daylight"),

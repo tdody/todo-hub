@@ -7,11 +7,15 @@ import textwrap
 
 import pytest
 
+from fastapi.testclient import TestClient
+
 from todohub import stats, sweep, tools
+from todohub.api import create_app
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
 from todohub.db import DB
 from todohub.linear import LinearError
 from conftest import FakeLinear
+from test_settings import FakeScheduler
 
 FAKE_CLAUDE = textwrap.dedent("""\
     #!{python}
@@ -132,22 +136,27 @@ def test_a_custom_source_prompt_replaces_the_default(settings):
     assert "Also read @data-team for Ada. Keep {other}." in text       # a name that is not a placeholder stays
     assert "{since}" not in text and "slack_search_public_and_private" not in text
     assert "### Grain: meetings since" in text                          # the other sources keep their default
+    assert set(sweep.prompt_values(ADA, "slack", datetime.now(timezone.utc))) == {"first_name", "since"}
 
 
 def test_the_rules_for_every_source_come_after_the_source_prompts(settings):
     now = datetime.now(timezone.utc)
     assert "### Rules for every source" not in sweep.source_sections(settings, ADA, now)
-    settings.source_prompts = {"every": "Board topics go in the Exec project. {first_name} decides."}
+    settings.every_source_rules = "Board topics go in the Exec project. {first_name} decides."
     text = sweep.source_sections(settings, ADA, now)
     assert text.endswith("### Rules for every source\nBoard topics go in the Exec project. Ada decides.")
     assert "### Slack" in text
     assert sweep.source_sections(settings.only("github"), ADA, now) == ""    # no source for Claude: no rules either
+    settings.source_prompts = {"slack": "### Slack for {first_name}\nAlso read @data-team."}
+    text = sweep.source_sections(settings.only("slack"), ADA, now)          # Check now on Slack
+    assert text.startswith("### Slack for Ada\nAlso read @data-team.") and text.endswith("Ada decides.")
+    assert "### Grain" not in text
 
 
-def test_the_linear_prompt_gets_the_mentions_once(settings):
-    settings.source_prompts = {"linear": "### Linear for {first_name}\n{mentions}"}
+def test_the_linear_mentions_follow_any_linear_prompt(settings):
+    settings.source_prompts = {"linear": "### Linear for {first_name}\nOnly billing questions."}
     text = sweep.source_sections(settings, ADA, datetime.now(timezone.utc), mentions="- ENG-1: \"{since}?\"")
-    assert "### Linear for Ada\n- ENG-1: \"{since}?\"" in text             # data from Linear is not filled in
+    assert "### Linear for Ada\nOnly billing questions.\n\n- ENG-1: \"{since}?\"" in text   # data: not filled in
 
 
 def test_capture_run(settings):
@@ -325,6 +334,16 @@ def test_failed_source_gets_its_window_back(settings):
     gmail_line = next(l for l in prompt.splitlines() if l.startswith("### Gmail"))
     assert sweep._fmt(first_start - sweep.MESSAGE_OVERLAP) in slack_line
     assert sweep._fmt(first_start - sweep.MESSAGE_OVERLAP) not in gmail_line
+
+
+def test_settings_shows_each_source_from_where_the_next_sweep_reads(settings):
+    db = DB(settings.db_path)
+    first = sweep.run_sweep(settings)                 # slack ok; gmail not reported, so it keeps the lookback start
+    client = TestClient(create_app(settings, db, linear_factory=lambda: FakeLinear(), scheduler=FakeScheduler()))
+    values = {s["key"]: s["prompt"]["values"] for s in client.get("/api/settings").json()["sources"] if s["prompt"]}
+    first_start = datetime.fromisoformat(db.get_run(first["id"])["started_at"])
+    assert values["slack"]["since"] == sweep._fmt(first_start - sweep.MESSAGE_OVERLAP)
+    assert values["gmail"]["since"] != values["slack"]["since"]
 
 
 # ---- cost trims ---------------------------------------------------------------------------------
