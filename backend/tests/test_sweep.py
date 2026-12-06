@@ -204,6 +204,37 @@ def test_watched_issues_reach_the_prompt(settings):
     assert "ENG-1 (task): Rebin Globex grades" in prompt and "https://example.slack.com/archives/C1/p9" in prompt
 
 
+def test_replied_threads_reach_the_prompt_for_a_week(settings):
+    db = DB(settings.db_path)
+    for n, source in enumerate(("slack", "gmail", "grain")):
+        r = tools.add_candidate(db, None, source=source, source_id=f"C1:{n}", title=f"Answer Sam {n}", signal="ask",
+                                why="w", excerpt="e", source_url=f"https://example.com/{n}")
+        db.decide(r["id"], "approved", closed_as="replied")
+    old = tools.add_candidate(db, None, source="slack", source_id="C1:9", title="Answer Sam long ago", signal="ask",
+                              why="w", excerpt="e", source_url="https://example.com/9")
+    db.decide(old["id"], "approved", closed_as="replied")
+    with db.connect() as c:
+        c.execute("UPDATE candidates SET decided_at = '2026-01-01T09:00:00+00:00' WHERE id = ?", (old["id"],))
+    sweep.run_sweep(settings)
+    argv = json.loads((settings.home / "argv.json").read_text())
+    prompt = argv[argv.index("-p") + 1]
+    assert "Answer Sam 0 | replied" in prompt and "gmail C1:1 | https://example.com/1" in prompt
+    assert "Answer Sam 2 | replied" not in prompt          # Grain has no thread to answer in
+    assert "long ago | replied" not in prompt              # a week is enough
+    assert sweep.replied_section(db.replied_threads(), ["gmail"]).count("\n") == 0      # Slack is off
+
+
+def test_feedback_keeps_replied_cards_and_explains_delegated_drops(settings):
+    db = DB(settings.db_path)
+    a, b = (tools.add_candidate(db, None, source="slack", source_id=f"C1:{n}", title=title, signal="ask", why="w",
+                                excerpt="e", source_url=f"https://example.com/{n}")
+            for n, title in enumerate(("Answer Sam", "Book the room")))
+    db.decide(a["id"], "approved", closed_as="replied")
+    db.decide(b["id"], "dropped", drop_reason="delegated")
+    text = sweep.feedback_section(db.recent_decisions())
+    assert "Kept:\n  - [slack, ask] Answer Sam" in text and "Book the room (dropped: delegated)" in text
+
+
 def test_next_working_day():
     from datetime import date
     assert sweep.next_working_day(date(2026, 11, 6)) == date(2026, 11, 9)    # Fri -> Mon

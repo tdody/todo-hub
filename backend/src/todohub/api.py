@@ -74,6 +74,7 @@ class CandidateEdit(BaseModel):
 
 class ApproveIn(CandidateEdit):
     for_today: bool = False          # also put the issue on today's Today list
+    delegate_id: str | None = None   # a teammate's Linear user id: the issue is theirs, and you follow it
     private: bool = False            # in the private team, with no excerpt, no new client label and no project
 
 
@@ -204,7 +205,7 @@ class SnoozeIn(BaseModel):
 
 
 class DropIn(BaseModel):
-    reason: Literal["not_mine", "already_done", "noise", "duplicate", "other"] = "other"
+    reason: Literal["not_mine", "already_done", "noise", "duplicate", "delegated", "other"] = "other"
 
 
 class CaptureIn(BaseModel):
@@ -834,6 +835,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         state = next((s for s in states if s["name"] == state_name), None) or todo_status(states)
         if not state:
             raise HTTPException(500, f"Team {team_key} has no not-started status")
+        assignee_id, delegate = m.viewer_id, None
+        if edit.delegate_id:
+            delegate = next((u["name"] for u in linear_call(lambda l: l.users()) if u["id"] == edit.delegate_id), None)
+            if not delegate:
+                raise HTTPException(400, "That teammate is not in Linear any more")
+            assignee_id = edit.delegate_id
         if state["name"] != state_name:
             warnings.append(f"Team {team_key} has no {state_name} status, so the issue is in {state['name']}.")
         label_ids = [l["id"] for l in m.client_labels if l["name"] == c["client_label"]]
@@ -864,12 +871,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             due_date = today_str()
         issue = linear_call(lambda l: l.create_issue(
             team_id=team_id, title=c["title"], description=issue_description(c),
-            assignee_id=m.viewer_id, state_id=state["id"], priority=priority,
+            assignee_id=assignee_id, state_id=state["id"], priority=priority,
             due_date=due_date, label_ids=label_ids, project_id=project_id,
+            subscriber_ids=[m.viewer_id] if delegate else None,      # you follow what you hand out
         ))
         # The parent issue exists now, so mark the candidate approved before the extras:
         # a failure below must not lead to a second issue on retry.
-        updated = db.decide(cid, "approved", issue["identifier"], issue["url"])
+        updated = db.decide(cid, "approved", issue["identifier"], issue["url"], delegate=delegate)
         undo = {"issues": [issue["id"]]}     # newest last; undo deletes them in reverse
         if created_label:
             undo["created_label"] = created_label     # undo keeps the label and says so
@@ -892,7 +900,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                     child = client.create_issue(
                         team_id=team_id, title=sub["title"],
                         description=f"Part of {issue['identifier']}: {c['title']}",
-                        assignee_id=m.viewer_id, state_id=state["id"], priority=priority,
+                        assignee_id=assignee_id, state_id=state["id"], priority=priority,
                         due_date=sub.get("due_date"), label_ids=label_ids, parent_id=issue["id"],
                         project_id=project_id,
                     )
@@ -911,6 +919,23 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "warnings": warnings,
             "created_label": created_label,
         }
+
+    @app.post("/api/candidates/{cid}/replied", dependencies=auth)
+    def replied(cid: int) -> dict:
+        """Close a card you answered, with no Linear issue. The sweep counts it as kept, and reads the thread for
+        an answer for a week."""
+        c = candidate_or_404(cid)
+        if c["status"] != "pending":
+            raise HTTPException(409, f"Already {c['status']}")
+        updated = db.decide(cid, "approved", closed_as="replied")
+        db.set_undo(cid, {"issues": []})       # nothing in Linear to reverse
+        return updated
+
+    @app.get("/api/users", dependencies=auth)
+    def teammates() -> list[dict]:
+        """Your teammates in Linear, for Delegate to…: the active members but you."""
+        me = team_meta().viewer_id
+        return [u for u in linear_call(lambda l: l.users()) if u["id"] != me]
 
     @app.post("/api/candidates/{cid}/merge", dependencies=auth)
     def merge(cid: int, body: MergeIn | None = None) -> dict:
@@ -1212,7 +1237,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 
     DECIDED_FIELDS = ("id", "title", "status", "kind", "drop_reason", "decided_at", "source", "source_url", "who",
-                      "client_label", "linear_identifier", "linear_url", "target_issue", "why")
+                      "client_label", "linear_identifier", "linear_url", "target_issue", "why", "closed_as", "delegate")
 
     @app.get("/api/decided", dependencies=auth)
     def decided(days: int = 30, limit: int = 300) -> dict:

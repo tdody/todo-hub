@@ -7,7 +7,7 @@ export type Signal =
   | "meeting_prep" | "review_request" | "mention";
 export type Kind = "task" | "waiting" | "close" | "comment";
 
-export type DropReason = "not_mine" | "already_done" | "noise" | "duplicate" | "other";
+export type DropReason = "not_mine" | "already_done" | "noise" | "duplicate" | "delegated" | "other";
 
 export interface MuteKey {
   kind: "sender" | "channel" | "repo";
@@ -33,6 +33,11 @@ export interface Subtask {
   due_date: string | null;
 }
 
+export interface Teammate {
+  id: string;
+  name: string;
+}
+
 /** A card approved or dropped recently (the Inbox's "Recently decided"). */
 export interface DecidedItem {
   id: number;
@@ -47,6 +52,8 @@ export interface DecidedItem {
   client_label: string | null;
   linear_identifier: string | null;
   linear_url: string | null;
+  closed_as: "replied" | null;    // Replied: approved with no Linear issue
+  delegate: string | null;        // the teammate the issue was delegated to
   target_issue: string | null;
   why: string | null;
 }
@@ -95,6 +102,8 @@ export interface Candidate {
   category: string | null;
   linear_identifier: string | null;
   linear_url: string | null;
+  closed_as: "replied" | null;    // Replied: approved with no Linear issue
+  delegate: string | null;        // the teammate the issue was delegated to
   created_at: string;
 }
 
@@ -537,6 +546,7 @@ export interface CandidateEdit {
 export interface ApproveIn extends CandidateEdit {
   for_today?: boolean;     // also put the issue on today's Today list
   private?: boolean;       // in the private team, with no excerpt, no new client label and no project
+  delegate_id?: string;    // a teammate's Linear user id: the issue is theirs, and you follow it
 }
 
 export interface ApproveResult {
@@ -751,6 +761,10 @@ export const api = {
   recheck: () => call<{ flagged: number }>("POST", "/api/candidates/recheck"),
   keep: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/keep`),
   drop: (id: number, reason: DropReason) => call<Candidate>("POST", `/api/candidates/${id}/drop`, { reason }),
+  /** You answered it: the card closes with no Linear issue, and counts as kept. */
+  replied: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/replied`),
+  /** Your teammates in Linear, for Delegate to…. */
+  users: () => call<Teammate[]>("GET", "/api/users"),
   restore: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/restore`),
   decided: (days = 30) => call<{ days: number; more: boolean; items: DecidedItem[] }>("GET", `/api/decided?days=${days}`),
   /** Back to the Inbox, reversing what an approval did in Linear. */

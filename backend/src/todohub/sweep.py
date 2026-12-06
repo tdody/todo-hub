@@ -279,7 +279,7 @@ def source_sections(settings: Settings, user: User, since: datetime, mentions: s
 
 
 REASON_TEXT = {"not_mine": "not mine", "already_done": "already done", "noise": "noise",
-               "duplicate": "duplicate", "other": "other"}
+               "duplicate": "duplicate", "delegated": "delegated", "other": "other"}
 
 
 def feedback_section(decisions: dict | None) -> str:
@@ -309,6 +309,15 @@ def watched_section(watched: list[dict] | None, sources: list[str] | None = None
         f"{w['title']} | approved {w['decided_at'][:10]} | {w['source']} {w['source_id']} | {w['source_url']}"
         for w in rows
     )
+
+
+def replied_section(replied: list[dict] | None, sources: list[str] | None = None) -> str:
+    """Cards closed as Replied, from sources this sweep reads: their threads are read for an answer."""
+    rows = [r for r in (replied or []) if sources is None or r["source"] in sources]
+    if not rows:
+        return "(none to check)"
+    return "\n".join(f"  - {r['title']} | replied {r['decided_at'][:10]} | {r['source']} {r['source_id']} | {r['source_url']}"
+                     for r in rows)
 
 
 STALE_BACKLOG_DAYS = 30
@@ -367,7 +376,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
                  mentions: str | None = None, sinces: dict[str, datetime] | None = None,
                  meeting_prep: bool = True, muted: list[dict] | None = None,
                  plan_section: str | None = None, wrapup_section: str | None = None,
-                 note_section: str | None = None) -> str:
+                 note_section: str | None = None, replied: list[dict] | None = None) -> str:
     template = Template(resources.files("todohub").joinpath("sweep_prompt.md").read_text())
     now = datetime.now(timezone.utc)
     issues = issue_lines(prompt_issues(open_issues))
@@ -386,6 +395,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         pending=queue,
         feedback=feedback_section(decisions),
         watched=watched_section(watched, settings.enabled_sources()),
+        replied=replied_section(replied, settings.enabled_sources()),
     )
 
 
@@ -694,6 +704,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
                               db.list_candidates("pending"), db.recent_decisions(),
                               db.watched_issues([i["identifier"] for i in open_issues]),
                               db.get_meta("projects", []), mentions, sinces, meeting_prep=prep,
+                              replied=db.replied_threads(),
                               muted=db.list_mutes(),
                               plan_section=plan.section(plan_ctx, user.first_name, agenda_from_this_run) if plan_ctx else None,
                               wrapup_section=wrapup.section(wrap_ctx, user.first_name) if wrap_ctx else None,
