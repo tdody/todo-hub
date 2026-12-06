@@ -4,7 +4,7 @@ import { copyText, h, link, loadPref, modal, pageHead, savePref, svg } from "./d
 import type { Child } from "./dom";
 import { insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
-import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount } from "./desktop";
+import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
@@ -3634,7 +3634,7 @@ function updateLine(): HTMLElement | "" {
         update.error ? h("p", { class: "update-err" }, `The update failed: ${update.error}`) : "",
         h("div", { class: "update-pop-foot" },
           h("button", { class: "primary small-btn", disabled: busy, "data-focus": "update-install",
-            onclick: () => void installUpdate(ready) }, label)))));
+            onclick: () => void installUpdate(ready, () => state.tab) }, label)))));
 }
 
 /** Bottom of the sidebar: one line for the sources (a green dot and "next 12pm", a red dot and
@@ -4261,6 +4261,8 @@ document.addEventListener("keydown", (e) => {
 
 // ---- start ----------------------------------------------------------------------------------
 async function start() {
+  const tab = await startTab();
+  state.tab = TAB_ORDER.find((t) => t === tab) ?? state.tab;      // a tab this version still has
   document.querySelector("#app")!.replaceChildren(h("aside", { class: "sidebar" }), sidebarEdge(), h("main", {}),
     h("div", { class: "toasts", role: "status" }));
   setupSidebar({ rerender: renderHeader });

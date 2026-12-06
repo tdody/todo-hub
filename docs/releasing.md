@@ -50,7 +50,7 @@ A release is a GitHub release with a `.dmg` for a first install, and a signed up
 
 ## How an update works
 
-The app checks `latest.json` 10 seconds after launch and every hour. When its version is newer, the sidebar shows **↑ Update to v0.3.0**. **Update and restart** downloads the update, checks its signature with the public key, replaces `/Applications/TodoHub.app` and restarts it. The dev app (`npm run tauri dev`) does not check.
+The app checks `latest.json` 10 seconds after launch and every hour. When its version is newer, the sidebar shows **↑ Update to v0.3.0**. **Update and restart** downloads the update, checks its signature with the public key, replaces `/Applications/TodoHub.app` and restarts it. The new app opens on the tab that was open (`--tab=`), and the window keeps its size and position. The dev app (`npm run tauri dev`) does not check.
 
 A local build with `install-app.sh` does not make update files, so it does not need the private key.
 

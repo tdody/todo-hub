@@ -47,9 +47,9 @@ export async function checkForUpdate(): Promise<Update | null> {
   return found;
 }
 
-/** Download `ready`, check its signature, replace the app and restart it. On failure, keep the
- *  error for the panel; the installed app does not change. */
-export async function installUpdate(ready: Update) {
+/** Download `ready`, check its signature, replace the app and restart it on `tab()`. On failure,
+ *  keep the error for the panel; the installed app does not change. */
+export async function installUpdate(ready: Update, tab: () => string) {
   let size = 0;
   let got = 0;
   update.progress = 0;
@@ -64,7 +64,7 @@ export async function installUpdate(ready: Update) {
         if (pct !== update.progress) { update.progress = pct; changed(); }
       } else if (e.event === "Finished") { update.progress = 100; changed(); }
     });
-    await invoke("restart_shown");
+    await invoke("restart_shown", { tab: tab() });
   } catch (e) {
     update.progress = null;
     update.error = e instanceof Error ? e.message : String(e);
