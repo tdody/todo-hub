@@ -1479,6 +1479,9 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
 .card:hover .pill-menu.quiet-empty > summary, .card.focused .pill-menu.quiet-empty > summary,
 .pill-menu.quiet-empty:focus-within > summary, :is(.tl-pane, .td-st) .pill-menu.quiet-empty > summary,
 :is(.card:hover, .card.focused, .tl-pane, .td-st) select.quiet-empty, select.quiet-empty:focus { opacity: 1; }
+/* The client's own project follows the client: quiet at rest, shown on hover of the row or on focus. */
+.tl-fields select.own-project { opacity: 0; transition: opacity .12s; }
+.tl-fields:hover select.own-project, .tl-fields select.own-project:focus { opacity: 1; }
 /* On an Inbox card the empty fields take no room at rest (a table row keeps its columns). */
 .card:not(:hover):not(.focused):not(:focus-within) .card-actions :is(select.quiet-empty, .pill-menu.quiet-empty, .qdate.is-empty) { display: none; }
 

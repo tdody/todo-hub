@@ -533,6 +533,7 @@ async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerende
       : "title" in change ? "renamed"
       : "description" in change ? "description saved"
       : "client" in change ? `moved to ${updated.client ?? "Dev"}`
+        + ("project" in change ? `, project ${updated.project ? `set to ${updated.project}` : "cleared"}` : "")
       : "project" in change ? (updated.project ? `project set to ${updated.project}` : "project cleared")
       : updated.due_date ? `due ${dayAndDate(updated.due_date)}${issue.due_date ? ` · was ${dayAndDate(issue.due_date)}` : ""}` : "due date cleared";
     offerUndo(`${issue.identifier} ${what}`, `${issue.identifier} change reverted`, async () => {
@@ -2249,14 +2250,19 @@ function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
 
 // ---- the reading pane's fields row (the rest of the pane is in pane.ts) --------------------------
 /** Status, priority, due date, client and project: the fields both reading panes edit in place.
- *  The project shows only when it is not the client's own project. */
+ *  In the client's own project, the project follows the client and its field stays quiet. */
 function issueFields(i: Issue): HTMLElement[] {
+  const own = isInOwnProject(i);
+  const project = projectSelect(i.project, (v) => void editIssue(i, { project: v }));
+  project.classList.toggle("own-project", own);
   return [
     statusPill(i, (id) => { details.delete(i.id); void editIssue(i, { state_id: id }); }),
     priorityPill(i.priority, (v) => void editIssue(i, { priority: v })),
     dateInput(i.due_date, (v) => void editIssue(i, { due_date: v }), dueClass(i.due_date)),
-    clientSelect(i.client, (v) => void editIssue(i, { client: v })),
-    ...(isInOwnProject(i) ? [] : [projectSelect(i.project, (v) => void editIssue(i, { project: v }))]),
+    clientSelect(i.client, (v) => void editIssue(i, own
+      ? { client: v, project: v && state.meta?.projects.includes(v) ? v : null }
+      : { client: v })),
+    project,
   ];
 }
 
