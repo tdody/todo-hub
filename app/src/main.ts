@@ -2248,14 +2248,20 @@ function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
 }
 
 // ---- the reading pane's fields row (the rest of the pane is in pane.ts) --------------------------
-/** Status, priority, due date, client and project: the fields both reading panes edit in place. */
+/** The issue's project has its client label's name: the client's own project. */
+function isInOwnProject(i: Issue): boolean {
+  return !!i.project && i.project === i.client;
+}
+
+/** Status, priority, due date, client and project: the fields both reading panes edit in place.
+ *  The project shows only when it is not the client's own project. */
 function issueFields(i: Issue): HTMLElement[] {
   return [
     statusPill(i, (id) => { details.delete(i.id); void editIssue(i, { state_id: id }); }),
     priorityPill(i.priority, (v) => void editIssue(i, { priority: v })),
     dateInput(i.due_date, (v) => void editIssue(i, { due_date: v }), dueClass(i.due_date)),
     clientSelect(i.client, (v) => void editIssue(i, { client: v })),
-    projectSelect(i.project, (v) => void editIssue(i, { project: v })),
+    ...(isInOwnProject(i) ? [] : [projectSelect(i.project, (v) => void editIssue(i, { project: v }))]),
   ];
 }
 
@@ -3566,7 +3572,7 @@ function sidebarProjects(): { name: string; open: number; late: number }[] {
   const today = localToday();
   const by = new Map<string, { open: number; late: number }>();
   for (const i of state.issues) {
-    if (!i.project || !isOpen(i) || i.project === i.client) continue;
+    if (!i.project || !isOpen(i) || isInOwnProject(i)) continue;
     const p = by.get(i.project) ?? { open: 0, late: 0 };
     p.open += 1;
     if (i.due_date && i.due_date < today) p.late += 1;
