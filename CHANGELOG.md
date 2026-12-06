@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.16.0
+
+- **Slack groups:** **Settings → You** has a new field, **Slack groups**: the Slack user groups that include you, such as `@data-team, @analytics`. The sweep then also reads the messages that @-mention those groups. An ask to a group becomes a task for you, unless someone else in the thread took it on. A Slack prompt of your own can use the new placeholder `{slack_groups}`, and **Settings → You** tells you when it does not.
+- **Prompts for the whole team:** the prompts no longer say "he", "his" or "him". They use your name from **Settings → You** (the name on your Linear account), so TodoHub fits anyone. All six source defaults change with this. So a source with your own prompt now shows "default changed": open its **Prompt** and click **Show the new default** to compare.
+
 ## v0.15.0
 
 - **Your own sweep prompt for each source:** in **Settings → Sources**, a **Prompt** link (on hover) in each source row opens what the sweep tells Claude about that source. Change it to fit how you work: for example, add the Slack group handles that you belong to, or send one kind of task to a private project. Your text replaces the default. GitHub has no prompt, because Claude does not read it.
