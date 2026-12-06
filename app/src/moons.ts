@@ -2,6 +2,7 @@
 // right in the order you last touched them, each moon's phase its status. The last one is where you stopped, with
 // Claude's next step for it. At Start my day the sun rises behind it and the dawn lights the moons you checked.
 import { h, svg } from "./dom";
+import { clock, isoDay } from "./issues";
 import type { Issue } from "./api";
 
 export type Moon = { issue: Issue; touched_at: string | null; next: string | null };
@@ -9,9 +10,12 @@ export type Moon = { issue: Issue; touched_at: string | null; next: string | nul
 /** What the moons need from the cover. */
 export type MoonsCtx = {
   day: string;                      // the last working day: its times show without a weekday
-  rising: Set<string> | null;       // during the sunrise: the ids checked at Start my day
+  riseChecked: Set<string> | null;  // null except during the sunrise
   since: number;                    // ms since the moons first showed today, so a redraw does not replay their entrance
-  go: (i: Issue) => void;           // a moon's action: its checklist row, as the brief's chips do
+  go: (i: Issue) => void;           // a moon's action: its checklist row, else the issue in Linear
+  hill: SVGPathElement;             // the hills' path: the moons stand on its crest
+  brief: HTMLElement;               // gets the short-sky line
+  footer: HTMLElement;              // Start my day and its keys
 };
 
 const R = 13;
@@ -31,21 +35,16 @@ const earth = () => svg("svg", { width: 0, height: 0, "aria-hidden": "true", sty
   svg("defs", {}, svg("radialGradient", { id: "mn-earth", cx: 0.42, cy: 0.44, r: 0.62 },
     svg("stop", { offset: 0, style: "stop-color: var(--earthshine)" }), svg("stop", { offset: 1, style: "stop-color: var(--earthshine-edge)" }))));
 
-/** "6:31 PM" on the last working day, else "Wed 6:31 PM". */
-const when = (at: string, day: string) => new Date(at).toLocaleString([],
-  new Date(at).toDateString() === new Date(`${day}T12:00:00`).toDateString()
-    ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
-
 const where = (i: Issue) => i.client ?? i.project ?? "No project";
 
-/** The hills' crest above the cover's bottom edge at x, from the hill's own path (viewBox 852 × 16). */
-function crest(sky: HTMLElement): (x: number) => number {
-  const path = sky.querySelector<SVGPathElement>(".s-hill path")!, box = path.ownerSVGElement!.getBoundingClientRect();
+/** The hills' crest above the cover's bottom edge at x, from the hill's own path. */
+function crest(path: SVGPathElement): (x: number) => number {
+  const box = path.ownerSVGElement!.getBoundingClientRect(), vb = path.ownerSVGElement!.viewBox.baseVal;
   const pts: [number, number][] = [];
   for (let l = 0, L = path.getTotalLength(); l <= L; l += 2) {
     const p = path.getPointAtLength(l);
-    if (p.x > 852) break;
-    pts.push([(p.x * box.width) / 852, ((16 - p.y) * box.height) / 16]);
+    if (p.x > vb.width) break;
+    pts.push([(p.x * box.width) / vb.width, ((vb.height - p.y) * box.height) / vb.height]);
   }
   return (x) => {
     const j = Math.max(1, pts.findIndex((p) => p[0] >= x)), [ax, ay] = pts[j - 1], [bx, by] = pts[j];
@@ -62,30 +61,32 @@ window.addEventListener("resize", () => current?.place());             // the fo
 export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx: MoonsCtx): void {
   current = null;
   const last = moons[moons.length - 1];
-  const at = (m: Moon) => (m.touched_at ? when(m.touched_at, ctx.day) : null);
+  // "6:31 PM" on the last working day, else "Wed 6:31 PM".
+  const at = (m: Moon) => (m.touched_at ? clock(m.touched_at, isoDay(new Date(m.touched_at)) !== ctx.day) : null);
   const els = moons.map((m, k) => h("button", {
-    class: `mn${ctx.rising ? (ctx.rising.has(m.issue.id) ? " up" : " down") : ""}`, "data-id": m.issue.id, style: `--d: ${350 + k * 170}ms`,
+    class: `mn${ctx.riseChecked ? (ctx.riseChecked.has(m.issue.id) ? " up" : " down") : ""}`, "data-id": m.issue.id, style: `--d: ${350 + k * 170}ms`,
     "aria-label": `${m.issue.title}, ${where(m.issue)}. ${m === last ? "You stopped here. " : ""}${m.issue.state.name}`
       + `${at(m) ? `, last touched ${at(m)}` : ""}.${m.next ? ` Next: ${m.next}` : ""}`,
     onclick: () => ctx.go(m.issue),
   }, h("span", { class: "mn-t" }, m.issue.title), h("span", { class: "mn-g" }, where(m.issue)), moonIcon(phase(m.issue))));
-  const note = h("div", { class: "mn-note", style: `--d: ${350 + moons.length * 170 + 150}ms` },
+  // Hidden from screen readers: the last moon's name says the same.
+  const note = h("div", { class: "mn-note", "aria-hidden": "true", style: `--d: ${350 + moons.length * 170 + 150}ms` },
     h("b", {}, at(last) ? `You stopped here · ${at(last)}` : "You stopped here"),
     last.next ? h("span", {}, h("b", { class: "nx" }, "Next"), last.next) : "");
   const tip = h("div", { class: "sky-tip mn-tip", role: "tooltip", hidden: true });
-  const stage = h("div", { class: "mn-stage", style: `--since: ${ctx.since}ms` },
-    earth(), ctx.rising ? h("span", { class: "mn-dawn" }) : "", ...els, note, tip);
+  const stage = h("div", { class: "mn-stage", role: "group", "aria-label": "Still open from yesterday", style: `--since: ${ctx.since}ms` },
+    earth(), ctx.riseChecked ? h("span", { class: "mn-dawn" }) : "", ...els, note, tip);
   // In a short window the horizon is below the fold: this line of the brief says where you stopped instead.
   const line = h("p", { class: "mn-stop", hidden: true }, h("b", {}, "Stopped"), at(last) ? `at ${at(last)} on ` : "on ",
     h("button", { class: "ref", title: `${last.issue.identifier} ${last.issue.title}`, onclick: () => ctx.go(last.issue) },
       h("span", { class: "k" }, last.issue.identifier), last.issue.title),
     `.${last.next ? ` Next: ${last.next}` : ""}`);
-  cv.querySelector(".cv-brief")!.append(line);
+  ctx.brief.append(line);
   sky.classList.add("moons");
   cv.after(stage);
 
   const place = () => {
-    const W = sky.clientWidth, H = sky.clientHeight, y = crest(sky);
+    const W = sky.clientWidth, H = sky.clientHeight, y = crest(ctx.hill);
     const m = parseFloat(getComputedStyle(cv).marginLeft), slot = (W - 2 * m) / els.length;
     els.forEach((el, k) => {
       const x = m + slot * (k + 0.5);
@@ -99,7 +100,7 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
     line.hidden = !short;
     // The note is centered over the last moon, inside the sky; right of Start my day and its keys when it would reach them;
     // above every moon it spans.
-    const cf = cv.querySelector<HTMLElement>(".cf")!, cfRight = cv.offsetLeft + cf.offsetLeft + cf.offsetWidth + 16;
+    const cfRight = cv.offsetLeft + ctx.footer.offsetLeft + ctx.footer.offsetWidth + 16;
     note.style.maxWidth = `${W - 20}px`;
     const nw = note.offsetWidth, centered = x0 - nw / 2;
     const left = Math.max(10, Math.min(W - 10 - nw, centered < cfRight ? cfRight : centered));
@@ -126,10 +127,10 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
     if (size === laid) return;
     laid = size;
     place();
-    if (ctx.rising) ro.disconnect();          // the sunrise folds the sky: lay out once, at its start
+    if (ctx.riseChecked) ro.disconnect();     // the sunrise folds the sky: lay out once, at its start
   });
   ro.observe(sky);
-  if (ctx.rising) return;
+  if (ctx.riseChecked) return;
 
   // A moon and its row light together; a moon's tooltip opens above it and above the note.
   const byId = new Map(moons.map((m) => [m.issue.id, m]));

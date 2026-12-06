@@ -3,6 +3,7 @@
 // priority, or the lines the pull request changed. A group keeps its figure night after night (its k-th star always
 // lands on the same spot), so a constellation grows through the week; issues with no project make the Milky Way.
 import { h, svg } from "./dom";
+import { clock } from "./issues";
 import type { Star } from "./api";
 
 export type Box = [number, number, number, number];   // x0, y0, x1, y1
@@ -193,8 +194,6 @@ export function icon(kind: Star["kind"]): SVGElement {
   return svg("svg", { class: `sky-ico ${kind}`, width: 11, height: 11, viewBox: "-5.5 -5.5 11 11", "aria-hidden": "true" },
     kind === "closed" ? svg("circle", { r: 2.6 }) : svg("path", { d: FOUR }));
 }
-const when = (s: Star, today: boolean) => new Date(s.at).toLocaleString([], today ? { hour: "numeric", minute: "2-digit" }
-  : { weekday: "short", hour: "numeric", minute: "2-digit" });
 
 /** What the sky needs from the page: which stars are today's, when today's first one comes out (ms after the cover
  *  opened), and a priority's name. */
@@ -311,7 +310,7 @@ export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars
     const [s, key] = found;
     light(key);
     const weight = s.kind === "merged" ? `${s.weight} lines` : s.weight ? `${day.priority(s.weight)} priority` : "";
-    tip.replaceChildren(h("b", {}, [`${s.kind === "closed" ? "Closed" : "Merged"} ${when(s, isToday(s.at))}`, weight].filter(Boolean).join(" · ")),
+    tip.replaceChildren(h("b", {}, [`${s.kind === "closed" ? "Closed" : "Merged"} ${clock(s.at, !isToday(s.at))}`, weight].filter(Boolean).join(" · ")),
       h("span", {}, h("span", { class: "k" }, s.ref), s.title));
     const box = stage.getBoundingClientRect(), rr = st.getBoundingClientRect(), x = rr.left - box.left + rr.width / 2;
     tip.classList.toggle("flip", x > box.width - 280);

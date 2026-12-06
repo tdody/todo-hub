@@ -100,6 +100,7 @@ const state = {
   coverApproved: new Set<string>(),   // the approved issues the cover has shown, so each gets its default check once
   yesterday: null as Yesterday | null, // the morning cover's moons (GET /api/yesterday)
   yesterdayFor: "",                   // the day they were read for: once a day
+  yesterdayFailedAt: 0,               // when their last read failed (ms): the next one waits 5 minutes
   moonsAt: 0,                         // when the moons first showed that day (ms), so a redraw does not replay their entrance
   planRiseChecked: null as Set<string> | null, // what was checked at Start my day: the moons it lights during the sunrise
   allClients: false,                  // sidebar: list every client, not just the first few
@@ -2520,15 +2521,24 @@ function coverDue(i: Issue, b: Brief): HTMLElement | "" {
   return slip && slip.count >= 2 ? h("span", { class: "soon" }, `pushed ${slip.count}×`) : "";
 }
 
-/** The morning cover's moons, read the first time the cover shows each day. Without them the cover is as before. */
+/** The morning cover's moons, read the first time the cover shows each day. After an error the cover has no moons,
+ *  and the next read waits 5 minutes. */
 function ensureYesterday(day: string) {
-  if (state.yesterdayFor === day) return;
+  if (state.yesterdayFor === day || Date.now() - state.yesterdayFailedAt < 5 * 60_000) return;
   state.yesterdayFor = day;
   state.yesterday = null;
   state.moonsAt = 0;
+  const failed = () => { state.yesterdayFor = ""; state.yesterdayFailedAt = Date.now(); };
   api.yesterday()
-    .then((y) => { state.yesterday = y; if (state.tab === "today" && !editing()) render(); })
-    .catch(() => { state.yesterdayFor = ""; });
+    .then((y) => {
+      if (y.error) return failed();
+      state.yesterday = y;
+      if (state.tab !== "today" || editing()) return;
+      const row = document.activeElement?.closest<HTMLElement>(".td-sky.cover .pk")?.dataset.id;   // render() drops the focus
+      render();
+      if (row) document.querySelector<HTMLElement>(`.td-sky.cover .pk[data-id="${row}"]`)?.focus({ preventScroll: true });
+    })
+    .catch(failed);
 }
 
 /** Yesterday's open issues as moons, with the issues the app has; one closed since then drops out. */
@@ -2553,8 +2563,9 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
     h("span", { class: "pd n" }, coverDue(i, b), minutes ? h("span", {}, `~${fmtMinutes(minutes)}`) : ""));
   const focusRow = (i: Issue) => {
     const el = document.querySelector<HTMLElement>(`.pk[data-id="${i.id}"]`);
-    el?.scrollIntoView({ block: "nearest" });
-    el?.focus({ preventScroll: true });
+    if (!el) return void openUrl(i.url);
+    el.scrollIntoView({ block: "nearest" });
+    el.focus({ preventScroll: true });
   };
   const plan = b.plan;
   const brief = plan
@@ -2566,6 +2577,8 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
   const group = (label: string, rows: Node[], extra: Node | "" = "") => rows.length
     ? h("div", { class: "pg" }, h("div", { class: "pl" }, h("span", { class: "n" }, `${label} · ${rows.length}`), extra), ...rows) : "";
   const by = h("span", { class: "plby" }, claudeBy(plan?.made_at ?? null, b.plan_run, fromClaude ? "Re-plan" : "Ask Claude to plan", (btn) => void replan(btn)));
+  const footer = h("div", { class: "cf" }, h("button", { class: "start", onclick: () => void startDay(b) }, ...coverFooter(b).label),
+    h("span", { class: "tally n" }, ...coverFooter(b).tally));
   const cv = h("div", { class: "cv" },
     h("h2", {}, "Good morning."),
     brief,
@@ -2573,8 +2586,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
       group(fromClaude ? "Claude suggests" : "Suggested from due dates", picks.map((p) => row(p.issue, p.why, p.minutes)), by),
       group("Approved this morning", approved.map((a) => row(a.issue, a.why, null))),
       group("Already on Today", already.map((i) => row(i, planAside(b, i)?.why ?? "", null)))) : "",
-    h("div", { class: "cf" }, h("button", { class: "start", onclick: () => void startDay(b) }, ...coverFooter(b).label),
-      h("span", { class: "tally n" }, ...coverFooter(b).tally)));
+    footer);
   const section = h("section", {
     class: `td-sky cover${rising ? " rising" : ""}`, "aria-label": "Plan your day",
     style: `${sun.vars}; --elapsed: ${rising ? Math.min(Date.now() - state.planRiseAt, RISE_MS) : 0}ms`,
@@ -2583,8 +2595,8 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
   const moons = yesterdayMoons();
   if (moons.length) {
     state.moonsAt ||= Date.now();
-    drawMoons(section, cv, moons, { day: state.yesterday!.day, rising: rising ? state.planRiseChecked : null,
-      since: Date.now() - state.moonsAt, go: focusRow });
+    drawMoons(section, cv, moons, { day: state.yesterday!.day, riseChecked: rising ? state.planRiseChecked : null,
+      since: Date.now() - state.moonsAt, go: focusRow, hill: section.querySelector<SVGPathElement>(".s-hill path")!, brief, footer });
   }
   return section;
 }
