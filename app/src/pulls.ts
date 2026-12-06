@@ -933,7 +933,7 @@ function onFocusIn(e: FocusEvent) {
   if (key && key !== st.sel) { st.sel = key; markSel(); }
 }
 
-/** The tab's keys; true when it used the key. The app's keys (/, ?, ⌘1 – ⌘7) stay with the app. */
+/** The tab's keys; true when it used the key. The app's keys (/, ?, ⌘1 – ⌘8) stay with the app. */
 export function pullsKey(e: KeyboardEvent): boolean {
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
   const el = e.target as HTMLElement;
