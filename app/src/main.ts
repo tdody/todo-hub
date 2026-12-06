@@ -2524,7 +2524,7 @@ function ensureYesterday(day: string) {
   state.moonsAt = 0;
   api.yesterday()
     .then((y) => { state.yesterday = y; if (state.tab === "today" && !editing()) render(); })
-    .catch(() => undefined);
+    .catch(() => { state.yesterdayFor = ""; });
 }
 
 /** Yesterday's open issues as moons, with the issues the app has; one closed since then drops out. */

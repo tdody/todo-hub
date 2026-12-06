@@ -16,7 +16,7 @@ export type MoonsCtx = {
 
 const R = 13;
 /** How much of the moon is lit: a new moon (a thin edge) until work starts, gibbous in review. */
-const lit = (i: Issue) => (i.state.type !== "started" ? 0.06 : i.state.name === "In Review" ? 0.8 : 0.5);
+const phase = (i: Issue) => (i.state.type !== "started" ? 0.06 : i.state.name === "In Review" ? 0.8 : 0.5);
 
 /** A waxing moon lit by fraction f: the right half, then the terminator as half an ellipse; the dark side has earthshine. */
 function moonIcon(f: number): SVGElement {
@@ -53,9 +53,14 @@ function crest(sky: HTMLElement): (x: number) => number {
   };
 }
 
+let current: { close: () => void; place: () => void } | null = null;   // the cover on screen
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") current?.close(); });   // closes a moon's tooltip
+window.addEventListener("resize", () => current?.place());             // the fold moves with the window's height
+
 /** Puts the moons, the note and the brief's short-sky line on the morning cover `sky`, whose text is `cv`. Lays them out
  *  once the cover is in the page and again when the sky's size changes; during the sunrise, only once. */
 export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx: MoonsCtx): void {
+  current = null;
   const last = moons[moons.length - 1];
   const at = (m: Moon) => (m.touched_at ? when(m.touched_at, ctx.day) : null);
   const els = moons.map((m, k) => h("button", {
@@ -63,7 +68,7 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
     "aria-label": `${m.issue.title}, ${where(m.issue)}. ${m === last ? "You stopped here. " : ""}${m.issue.state.name}`
       + `${at(m) ? `, last touched ${at(m)}` : ""}.${m.next ? ` Next: ${m.next}` : ""}`,
     onclick: () => ctx.go(m.issue),
-  }, h("span", { class: "mn-t" }, m.issue.title), h("span", { class: "mn-g" }, where(m.issue)), moonIcon(lit(m.issue))));
+  }, h("span", { class: "mn-t" }, m.issue.title), h("span", { class: "mn-g" }, where(m.issue)), moonIcon(phase(m.issue))));
   const note = h("div", { class: "mn-note", style: `--d: ${350 + moons.length * 170 + 150}ms` },
     h("b", {}, at(last) ? `You stopped here · ${at(last)}` : "You stopped here"),
     last.next ? h("span", {}, h("b", { class: "nx" }, "Next"), last.next) : "");
@@ -77,7 +82,7 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
     `.${last.next ? ` Next: ${last.next}` : ""}`);
   cv.querySelector(".cv-brief")!.append(line);
   sky.classList.add("moons");
-  sky.append(stage);
+  cv.after(stage);
 
   const place = () => {
     const W = sky.clientWidth, H = sky.clientHeight, y = crest(sky);
@@ -92,12 +97,15 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
     const short = sky.getBoundingClientRect().bottom - parseFloat(lastEl.style.bottom) > innerHeight;   // the last moon is below the window
     note.hidden = short;
     line.hidden = !short;
-    // The note is centered over the last moon, inside the sky; right of Start my day and its keys when it would reach them.
+    // The note is centered over the last moon, inside the sky; right of Start my day and its keys when it would reach them;
+    // above every moon it spans.
     const cf = cv.querySelector<HTMLElement>(".cf")!, cfRight = cv.offsetLeft + cf.offsetLeft + cf.offsetWidth + 16;
-    const nw = note.offsetWidth, centered = x0 - nw / 2;
     note.style.maxWidth = `${W - 20}px`;
-    note.style.left = `${Math.max(10, Math.min(W - 10 - nw, centered < cfRight ? cfRight : centered)).toFixed(1)}px`;
-    note.style.bottom = `${(parseFloat(lastEl.style.bottom) + lastEl.offsetHeight + 6).toFixed(1)}px`;
+    const nw = note.offsetWidth, centered = x0 - nw / 2;
+    const left = Math.max(10, Math.min(W - 10 - nw, centered < cfRight ? cfRight : centered));
+    const spanned = els.filter((el) => { const l = el.offsetLeft - el.offsetWidth / 2; return l < left + nw && l + el.offsetWidth > left; });
+    note.style.left = `${left.toFixed(1)}px`;
+    note.style.bottom = `${(Math.max(H - lastEl.offsetTop, ...spanned.map((el) => H - el.offsetTop)) + 6).toFixed(1)}px`;
     // The checklist ends above whatever stands under Start my day (52px at least, as in styles.css).
     const under = [...els, ...(short ? [] : [note])]
       .filter((el) => (el === note ? el.offsetLeft : el.offsetLeft - el.offsetWidth / 2) < cfRight);
@@ -110,7 +118,10 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
   };
   let laid = "";
   const ro = new ResizeObserver(() => {
-    if (!sky.isConnected) return ro.disconnect();
+    if (!sky.isConnected) {
+      if (current?.place === place) current = null;   // only this cover's slot: a newer cover may fill it first
+      return ro.disconnect();
+    }
     const size = `${sky.clientWidth}x${sky.clientHeight}`;
     if (size === laid) return;
     laid = size;
@@ -157,9 +168,5 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
   sky.addEventListener("pointerleave", () => point(null));
   sky.addEventListener("focusin", (e) => point(e.target as Element));
   sky.addEventListener("focusout", (e) => { if (!sky.contains(e.relatedTarget as Node | null)) point(null); });
-  const onKey = (e: KeyboardEvent) => {
-    if (!sky.isConnected) return document.removeEventListener("keydown", onKey);
-    if (e.key === "Escape") point(null);       // closes a moon's tooltip
-  };
-  document.addEventListener("keydown", onKey);
+  current = { close: () => point(null), place };
 }
