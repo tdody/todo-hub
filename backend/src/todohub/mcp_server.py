@@ -261,6 +261,7 @@ class WrapupItem(BaseModel):
     why: str = Field(description="one sentence, at most 25 words, with the concrete reason")
     move_to: str | None = Field(default=None, description="move only: the new due date, YYYY-MM-DD")
     message: str | None = Field(default=None, description="ask only: a short note he could send, in his voice")
+    next: str | None = Field(default=None, description="carry and move only: the first concrete step to take on it next, at most 160 characters")
 
 
 class StartWith(BaseModel):

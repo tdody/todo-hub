@@ -532,6 +532,9 @@ def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: 
             if not msg:
                 raise ToolError(f"{i}: ask needs a message")
             row["message"] = msg
+        step = _clip(str(it.get("next") or ""), 160)
+        if step and action in ("carry", "move"):
+            row["next"] = step
         rows.append(row)
 
     first = None
