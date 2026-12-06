@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -118,7 +118,7 @@ CANDIDATE_FIELDS = (
     "id", "run_id", "source", "source_id", "source_url", "title", "signal", "why", "excerpt", "who",
     "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "kind", "target_issue", "comment", "project", "snooze_until", "category",
     "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled",
-    "linear_identifier", "linear_url", "closed_as", "delegate", "created_at", "decided_at",
+    "linear_identifier", "linear_url", "replied", "delegate", "created_at", "decided_at",
 )
 EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "steps", "subtasks", "comment", "project",
                    "category", "reply_draft")
@@ -150,8 +150,8 @@ MIGRATIONS = {
     "new_client_label": "ALTER TABLE candidates ADD COLUMN new_client_label TEXT",
     # The parts of one deliverable, a checklist in the issue's description (JSON [title]).
     "steps": "ALTER TABLE candidates ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'",
-    # "replied": approved with no Linear issue, because the user answered it.
-    "closed_as": "ALTER TABLE candidates ADD COLUMN closed_as TEXT",
+    # 1: approved with no Linear issue, because the user answered it (Replied).
+    "replied": "ALTER TABLE candidates ADD COLUMN replied INTEGER NOT NULL DEFAULT 0",
     # The teammate an approved task was delegated to: the issue's assignee.
     "delegate": "ALTER TABLE candidates ADD COLUMN delegate TEXT",
 }
@@ -448,13 +448,13 @@ class DB:
 
     def decide(self, cid: int, status: str, linear_identifier: str | None = None,
                linear_url: str | None = None, drop_reason: str | None = None,
-               closed_as: str | None = None, delegate: str | None = None) -> dict | None:
+               replied: bool = False, delegate: str | None = None) -> dict | None:
         decided = None if status == "pending" else now_iso()
         with self.connect() as c:
             c.execute(
                 "UPDATE candidates SET status = ?, decided_at = ?, linear_identifier = ?, linear_url = ?, "
-                "drop_reason = ?, closed_as = ?, delegate = ? WHERE id = ?",
-                (status, decided, linear_identifier, linear_url, drop_reason, closed_as, delegate, cid),
+                "drop_reason = ?, replied = ?, delegate = ? WHERE id = ?",
+                (status, decided, linear_identifier, linear_url, drop_reason, replied, delegate, cid),
             )
         return self.get_candidate(cid)
 
@@ -562,15 +562,17 @@ class DB:
                 (*open_identifiers, limit)).fetchall()
         return [dict(r) for r in rows]
 
-    def replied_threads(self, days: int = 7, limit: int = 20) -> list[dict]:
-        """Slack and Gmail cards closed as Replied in the last ``days``: the sweep reads those threads for an answer."""
-        since = (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat()
+    def replied_threads(self, since_iso: str, sources: list[str], limit: int = 40) -> list[dict]:
+        """Cards marked Replied since ``since_iso``, from ``sources``: the sweep reads those threads for a new ask."""
+        if not sources:
+            return []
+        marks = ", ".join("?" * len(sources))
         with self.connect() as c:
             rows = c.execute(
-                "SELECT title, source, source_id, source_url, who, decided_at FROM candidates "
-                "WHERE status = 'approved' AND closed_as = 'replied' AND source IN ('slack', 'gmail') "
-                "AND source_url IS NOT NULL AND decided_at >= ? ORDER BY decided_at DESC LIMIT ?",
-                (since, limit)).fetchall()
+                f"SELECT title, source, source_id, source_url, who, decided_at FROM candidates "
+                f"WHERE status = 'approved' AND replied = 1 AND source IN ({marks}) "
+                f"AND source_url IS NOT NULL AND decided_at >= ? ORDER BY decided_at DESC LIMIT ?",
+                (*sources, since_iso, limit)).fetchall()
         return [dict(r) for r in rows]
 
     def categories_by_identifier(self) -> dict[str, str]:
@@ -584,9 +586,11 @@ class DB:
         return {r["linear_identifier"]: r["category"] for r in rows}
 
     def decisions_since(self, since_iso: str) -> list[dict]:
+        """Approved and dropped cards, for Insights and the digest. A Delegated drop was a real task: it counts as kept."""
         with self.connect() as c:
             rows = c.execute(
-                "SELECT source, status, drop_reason, decided_at FROM candidates "
+                "SELECT source, CASE WHEN drop_reason = 'delegated' THEN 'approved' ELSE status END AS status, "
+                "drop_reason, decided_at FROM candidates "
                 "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND decided_at >= ?",
                 (since_iso,)).fetchall()
         return [dict(r) for r in rows]

@@ -209,10 +209,10 @@ def test_replied_threads_reach_the_prompt_for_a_week(settings):
     for n, source in enumerate(("slack", "gmail", "grain")):
         r = tools.add_candidate(db, None, source=source, source_id=f"C1:{n}", title=f"Answer Sam {n}", signal="ask",
                                 why="w", excerpt="e", source_url=f"https://example.com/{n}")
-        db.decide(r["id"], "approved", closed_as="replied")
+        db.decide(r["id"], "approved", replied=True)
     old = tools.add_candidate(db, None, source="slack", source_id="C1:9", title="Answer Sam long ago", signal="ask",
                               why="w", excerpt="e", source_url="https://example.com/9")
-    db.decide(old["id"], "approved", closed_as="replied")
+    db.decide(old["id"], "approved", replied=True)
     with db.connect() as c:
         c.execute("UPDATE candidates SET decided_at = '2026-01-01T09:00:00+00:00' WHERE id = ?", (old["id"],))
     sweep.run_sweep(settings)
@@ -221,7 +221,8 @@ def test_replied_threads_reach_the_prompt_for_a_week(settings):
     assert "Answer Sam 0 | replied" in prompt and "gmail C1:1 | https://example.com/1" in prompt
     assert "Answer Sam 2 | replied" not in prompt          # Grain has no thread to answer in
     assert "long ago | replied" not in prompt              # a week is enough
-    assert sweep.replied_section(db.replied_threads(), ["gmail"]).count("\n") == 0      # Slack is off
+    s = sweep.replied_section(db.replied_threads("2026-01-02T00:00:00+00:00", ["gmail"]))      # Slack is off
+    assert "gmail C1:1 |" in s and "slack" not in s
 
 
 def test_feedback_keeps_replied_cards_and_explains_delegated_drops(settings):
@@ -229,7 +230,7 @@ def test_feedback_keeps_replied_cards_and_explains_delegated_drops(settings):
     a, b = (tools.add_candidate(db, None, source="slack", source_id=f"C1:{n}", title=title, signal="ask", why="w",
                                 excerpt="e", source_url=f"https://example.com/{n}")
             for n, title in enumerate(("Answer Sam", "Book the room")))
-    db.decide(a["id"], "approved", closed_as="replied")
+    db.decide(a["id"], "approved", replied=True)
     db.decide(b["id"], "dropped", drop_reason="delegated")
     text = sweep.feedback_section(db.recent_decisions())
     assert "Kept:\n  - [slack, ask] Answer Sam" in text and "Book the room (dropped: delegated)" in text

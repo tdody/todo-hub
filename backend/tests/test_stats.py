@@ -69,6 +69,22 @@ def test_drop_reasons_feed_the_prompt():
     assert feedback_section({"approved": [], "dropped": []}) == "(no decisions yet)"
 
 
+def test_a_delegated_drop_counts_as_kept_in_insights_and_the_digest():
+    from todohub import digest
+    db = DB(load_settings().db_path)
+    for i, reason in enumerate(["delegated"] * 4 + ["noise"]):
+        r = tools.add_candidate(db, None, source="slack", source_id=f"C:{i}", title=f"Task {i}", signal="ask",
+                                why="w", excerpt="e", source_url=f"https://x.slack.com/archives/C/p{i}")
+        db.decide(r["id"], "dropped", drop_reason=reason)
+    decisions = db.decisions_since("2026-01-01T00:00:00+00:00")
+    rate = stats.approval_rate(decisions, weeks=1)
+    assert rate["weeks"][0]["sources"]["slack"] == {"approved": 4, "dropped": 1, "rate": 0.8}
+    assert rate["drop_reasons"] == {"noise": 1}
+    d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
+                     decisions=decisions, runs=[])
+    assert d["inbox"]["noisy"] is None and not any("Mute" in r["text"] for r in d["recommendations"])
+
+
 def test_weekly_digest():
     from datetime import date
     from todohub import digest

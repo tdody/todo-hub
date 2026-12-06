@@ -818,6 +818,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             return act_on_issue(c, m)
 
         warnings: list[str] = []
+        if edit.delegate_id:      # the issue is the teammate's: not in your private team or on your Today list
+            edit = edit.model_copy(update={"private": False, "for_today": False})
         team_key, team_id, states = settings.team_key, m.team_id, m.states
         if edit.private:
             c = {**c, "excerpt": None, "new_client_label": None, "project": None}
@@ -922,16 +924,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.post("/api/candidates/{cid}/replied", dependencies=auth)
     def replied(cid: int) -> dict:
-        """Close a card you answered, with no Linear issue. The sweep counts it as kept, and reads the thread for
-        an answer for a week."""
+        """Mark a card you answered as Replied: approved with no Linear issue. The sweep counts it as kept, and
+        reads the thread for a new ask for a week."""
         c = candidate_or_404(cid)
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
-        updated = db.decide(cid, "approved", closed_as="replied")
+        updated = db.decide(cid, "approved", replied=True)
         db.set_undo(cid, {"issues": []})       # nothing in Linear to reverse
         return updated
 
-    @app.get("/api/users", dependencies=auth)
+    @app.get("/api/teammates", dependencies=auth)
     def teammates() -> list[dict]:
         """Your teammates in Linear, for Delegate to…: the active members but you."""
         me = team_meta().viewer_id
@@ -1237,7 +1239,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 
     DECIDED_FIELDS = ("id", "title", "status", "kind", "drop_reason", "decided_at", "source", "source_url", "who",
-                      "client_label", "linear_identifier", "linear_url", "target_issue", "why", "closed_as", "delegate")
+                      "client_label", "linear_identifier", "linear_url", "target_issue", "why", "replied", "delegate")
 
     @app.get("/api/decided", dependencies=auth)
     def decided(days: int = 30, limit: int = 300) -> dict:

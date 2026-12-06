@@ -39,6 +39,8 @@ For the ones from a HubSpot ticket (`hubspot ticket:<id>`), fetch all those tick
 
 $watched
 
+## Threads $first_name answered with no issue
+
 These threads came to $first_name as a card, and $first_name answered them with no Linear issue. Open each one and read the messages posted **after** the answer. If they contain a new ask for $first_name, use `add_candidate` as usual. Otherwise do nothing for that thread. Don't call `mark_seen` for these threads.
 
 $replied

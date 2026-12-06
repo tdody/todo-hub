@@ -52,7 +52,7 @@ export interface DecidedItem {
   client_label: string | null;
   linear_identifier: string | null;
   linear_url: string | null;
-  closed_as: "replied" | null;    // Replied: approved with no Linear issue
+  replied: 0 | 1;                 // 1: Replied, approved with no Linear issue
   delegate: string | null;        // the teammate the issue was delegated to
   target_issue: string | null;
   why: string | null;
@@ -102,7 +102,7 @@ export interface Candidate {
   category: string | null;
   linear_identifier: string | null;
   linear_url: string | null;
-  closed_as: "replied" | null;    // Replied: approved with no Linear issue
+  replied: 0 | 1;                 // 1: Replied, approved with no Linear issue
   delegate: string | null;        // the teammate the issue was delegated to
   created_at: string;
 }
@@ -761,10 +761,10 @@ export const api = {
   recheck: () => call<{ flagged: number }>("POST", "/api/candidates/recheck"),
   keep: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/keep`),
   drop: (id: number, reason: DropReason) => call<Candidate>("POST", `/api/candidates/${id}/drop`, { reason }),
-  /** You answered it: the card closes with no Linear issue, and counts as kept. */
+  /** You answered it: Replied approves the card with no Linear issue, and it counts as kept. */
   replied: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/replied`),
   /** Your teammates in Linear, for Delegate to…. */
-  users: () => call<Teammate[]>("GET", "/api/users"),
+  teammates: () => call<Teammate[]>("GET", "/api/teammates"),
   restore: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/restore`),
   decided: (days = 30) => call<{ days: number; more: boolean; items: DecidedItem[] }>("GET", `/api/decided?days=${days}`),
   /** Back to the Inbox, reversing what an approval did in Linear. */

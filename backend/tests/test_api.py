@@ -1660,24 +1660,27 @@ def test_replied_closes_a_card_with_no_issue_and_undo_brings_it_back(env):
     client, db, fake, _ = env
     cid = seed(db)
     r = client.post(f"/api/candidates/{cid}/replied")
-    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["closed_as"] == "replied"
+    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["replied"] == 1
     assert fake.created == [] and r.json()["linear_identifier"] is None
     assert client.post(f"/api/candidates/{cid}/replied").status_code == 409
     item = client.get("/api/decided").json()["items"][0]
-    assert item["closed_as"] == "replied" and item["delegate"] is None
+    assert item["replied"] == 1 and item["delegate"] is None
     assert db.recent_decisions()["approved"][0]["title"] == "Send Sam the Q1 review deck"     # kept, for the sweep
     undone = client.post(f"/api/candidates/{cid}/undo").json()["candidate"]
-    assert undone["status"] == "pending" and undone["closed_as"] is None and fake.deleted_issues == []
+    assert undone["status"] == "pending" and undone["replied"] == 0 and fake.deleted_issues == []
 
 
 def test_delegate_assigns_the_issue_to_a_teammate_and_you_follow_it(env):
     client, db, fake, _ = env
-    assert client.get("/api/users").json() == [{"id": "u-sam", "name": "Sam Rivera"}]     # not you
+    assert client.get("/api/teammates").json() == [{"id": "u-sam", "name": "Sam Rivera"}]     # not you
+    assert client.put("/api/settings/linear", json={"private_team_key": "ME"}).status_code == 200
     cid = seed(db, subtasks=[{"title": "Pull the list"}])
-    r = client.post(f"/api/candidates/{cid}/approve", json={"delegate_id": "u-sam"})
+    # The issue is the teammate's: Private and For today do not apply.
+    r = client.post(f"/api/candidates/{cid}/approve", json={"delegate_id": "u-sam", "private": True, "for_today": True})
     assert r.status_code == 200, r.text
     issue, sub = fake.created
     assert issue["assignee_id"] == sub["assignee_id"] == "u-sam" and issue["subscriber_ids"] == ["me"]
+    assert issue["team_id"] == "team-eng" and client.get("/api/today").json()["items"] == []
     assert r.json()["candidate"]["delegate"] == "Sam Rivera"
     assert client.get("/api/decided").json()["items"][0]["delegate"] == "Sam Rivera"
     other = seed(db, source_id="C1:x", title="Book the room")
