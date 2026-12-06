@@ -206,6 +206,8 @@ def section(ctx: dict) -> str:
         "  - `ask` with `message` when someone else is blocking it: a short, friendly note in his voice.\n"
         "  - `close` when what you read shows it's already done (say what shows it: who said what, where). "
         "Only with real evidence.\n"
+        "  For each `carry` and `move` item, also give `next`: the first concrete step on it, at most 160 "
+        "characters, from what you read (\"Rerun the export with the new bins\"). The next morning's cover shows it.\n"
         f"- `start_with`: the one open issue to start {next_name} with, and `why` in one sentence. "
         f"{next_name}'s morning plan will see it.\n"
         "- `notes`: zero to three short first-person lines on what he accomplished today, each naming the "

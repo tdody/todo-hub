@@ -176,6 +176,13 @@ export interface Brief {
   checkin: Checkin | null;
 }
 
+/** GET /api/yesterday: the morning cover's moons, oldest touch first. */
+export interface Yesterday {
+  day: string;                                   // the last working day
+  issues: { issue_id: string; touched_at: string | null; next: string | null }[];
+  error: string | null;                          // Linear could not be read: no moons
+}
+
 export type RunState = { id: number; status: string; error: string | null; started_at: string; finished_at: string | null };
 
 export interface Wrapup {
@@ -755,6 +762,7 @@ export const api = {
   clientSummary: (client: string) =>
     call<{ client: string; text: string }>("GET", `/api/clients/${encodeURIComponent(client)}/summary`),
   brief: () => call<Brief>("GET", "/api/brief"),
+  yesterday: () => call<Yesterday>("GET", "/api/yesterday"),
   /** Ask Claude for a fresh plan for today; it runs in the background (about a minute). */
   replan: () => call<{ started: boolean }>("POST", "/api/plan"),
   /** Ask Claude to write today's wrap-up again; it runs in the background (about a minute). */

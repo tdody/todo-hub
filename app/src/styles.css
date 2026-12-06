@@ -1072,6 +1072,60 @@ main.fit { padding-bottom: 16px; }
 @keyframes td-cover-out { 0% { opacity: 1; } 13%, 100% { opacity: 0; } }
 @keyframes td-band-in { 0%, 88% { opacity: 0; } 100% { opacity: 1; } }
 
+/* The morning cover's moons (moons.ts): the last working day's open issues on the horizon, "You stopped here" over the
+   last one. The colors are fixed, like the rest of the sky (DESIGN.md, Sky). */
+.mn-stage { position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  --moon-ink: #140f26; --moon-light: #fff3dc; --moon-day: #fff1d6; --earthshine: #57507f; --earthshine-edge: #241d40;
+  --dawn: 255, 206, 150; --moon-edge-up: rgba(150, 86, 60, .8); }
+.mn { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; max-width: var(--w);
+  padding: 0 2px; border: 0; border-radius: 6px; background: none; color: var(--moon-ink); font: inherit; pointer-events: auto; cursor: pointer;
+  animation: mn-in 520ms cubic-bezier(.16, 1, .3, 1) calc(var(--d) - var(--since, 0ms)) both; }
+.mn-t, .mn-g { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.mn-t { font-size: 12px; font-weight: 600; }
+.mn-g { font-size: 11px; }
+.mn-m { display: block; margin-top: 3px; overflow: visible; transition: transform .12s ease-out; }
+.mn-lit { fill: var(--moon-light); }
+.mn-day { fill: var(--moon-day); opacity: 0; }
+.mn-edge { fill: none; stroke: rgba(255, 243, 220, .5); stroke-width: 1; }
+.mn.lit .mn-m { transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(255, 236, 210, .85)); }
+.td-sky.cover .mn:focus-visible { outline-color: var(--moon-ink); }        /* the sky's white ring is lost on the dawn */
+.td-sky.cover .pk.lit { background: rgba(255,255,255,.07); }
+/* Where you stopped: a small night panel, darker than the checklist's because it stands on the dawn. */
+.mn-note { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 10px; border-radius: 8px;
+  background: rgba(16, 14, 36, .55); border: 1px solid rgba(255, 255, 255, .2); color: #fff; font-size: 12px; line-height: 1.4;
+  white-space: nowrap; animation: td-fade-in 420ms ease-out calc(var(--d) - var(--since, 0ms)) both; }
+.mn-note[hidden] { display: none; }
+.mn-note b { font-weight: 600; }
+.mn-note > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, .9); }
+.mn-note .nx { margin-right: 6px; color: #f4c08a; }
+.mn-tip { z-index: 4; }
+.mn-tip .nx { color: rgba(255, 255, 255, .9); }
+.mn-tip .nx b { margin-right: 4px; }
+@keyframes mn-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+/* Start my day with moons: the sun rises behind the last moon, then takes its place in the band as the sky folds; the
+   dawn spreads from there and each checked moon fills with light when it arrives (--t); the others dim with the text.
+   All of it is offset by --elapsed, as the sunrise is, so a redraw goes on from where it was. */
+.td-sky.rising.moons .s-sun { animation-name: td-sun, mn-sun-x; }
+@keyframes mn-sun-x { 0%, 70% { left: var(--moon-x); } 100% { left: var(--sun-x); } }
+.mn-dawn { position: absolute; bottom: 0; width: 1600px; height: 1600px; margin: 0 0 -800px -800px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--dawn), .85), rgba(var(--dawn), .34) 55%, rgba(var(--dawn), 0));
+  animation: mn-dawn 2350ms calc(var(--elapsed, 0ms) * -1) both; }
+@keyframes mn-dawn { 0% { transform: scale(0); opacity: 0; animation-timing-function: cubic-bezier(.2, .7, .2, 1); } 8% { opacity: 1; }
+  45% { transform: scale(1); } 58% { opacity: 1; } 70%, 100% { transform: scale(1); opacity: 0; } }
+.td-sky.rising .mn { animation: mn-set 2350ms calc(var(--elapsed, 0ms) * -1) both; }
+.td-sky.rising .mn.down { animation-name: mn-dim; }
+.td-sky.rising .mn.up .mn-m { animation: mn-glow 500ms ease-out calc(var(--t) - var(--elapsed, 0ms)) both; }
+.td-sky.rising .mn.up .mn-day { animation: mn-fill 500ms ease-out calc(var(--t) - var(--elapsed, 0ms)) both; }
+.td-sky.rising .mn.up .mn-edge { animation: mn-edge 500ms ease-out calc(var(--t) - var(--elapsed, 0ms)) both; }
+.td-sky.rising :is(.mn-t, .mn-g, .mn-note) { animation: mn-out 2350ms calc(var(--elapsed, 0ms) * -1) both; }
+@keyframes mn-set { 0%, 58% { opacity: 1; } 68%, 100% { opacity: 0; } }
+@keyframes mn-dim { 0% { opacity: 1; } 13%, 58% { opacity: .35; } 68%, 100% { opacity: 0; } }
+@keyframes mn-glow { to { transform: scale(1.12); filter: drop-shadow(0 0 7px rgba(255, 190, 110, .95)); } }
+@keyframes mn-fill { to { opacity: 1; } }
+@keyframes mn-edge { to { stroke: var(--moon-edge-up); stroke-width: 1.4; } }
+@keyframes mn-out { 13%, 100% { opacity: 0; } }
+
 /* The wrap-up's dusk: the score, Claude's summary and tomorrow. */
 .td-sky.dusk { height: auto; display: block; padding: 16px 20px 24px; color: #fff;
   background: radial-gradient(45% 80% at 90% 100%, rgba(255,190,120,.42) 0%, rgba(255,190,120,0) 70%),

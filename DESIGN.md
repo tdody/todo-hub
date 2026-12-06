@@ -51,6 +51,11 @@ colors:
   sun-core: "#ffe199"
   sun-rim: "#f6a65c"
   sky-amber: "#f4c08a"
+  moon-ink: "#140f26"
+  moon-light: "#fff3dc"
+  moon-day: "#fff1d6"
+  earthshine: "#57507f"
+  earthshine-edge: "#241d40"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif"
@@ -349,6 +354,7 @@ A cool, low-contrast paper palette with one navy accent and one amber, plus smal
 
 - **Morning Sky** (`sky-morning`), **Dusk Violet** (`sky-dusk`), **Night Indigo** (`sky-night`), and the sun (`sun-core` to `sun-rim`): fixed colors painted only in Today's sky (the morning cover, the band through the day, the wrap-up's dusk) and the Daylight swatch on the theme button. They do not change with the theme, because the sky is a picture, not paper. Through the day the band dims to 82% brightness on a dark page so it doesn't glare.
 - **Sky Amber** (`sky-amber`): the warm text on a night or dusk sky: "Yesterday" and "Today" in the morning brief, Claude's name, due-soon dates on the cover, and tomorrow's weekday at the wrap-up. Everything else on a dark sky is white, at 76–92% for secondary text.
+- **The moons** (`moon-ink`, `moon-light`, `moon-day`, `earthshine` to `earthshine-edge`): the morning cover's moons on the horizon. Moon Ink is their labels and focus ring, because white fails on the bright dawn (Moon Ink measures 4.8:1 or more there). Moon Light is a moon's lit part and Earthshine its dark part. At Start my day a warm dawn glow (`rgb(255 206 150)`, 85% to 0) spreads from the last moon, and each checked moon fills with Moon Day under a warm rim (`rgb(150 86 60 / .8)`).
 
 ### Themes
 
@@ -611,10 +617,11 @@ The top of Today, and the one place the desk looks out of the window. It changes
 
 - **Morning cover:** until you start the day (6 AM to noon, on workdays), the sky is the whole page: a night sky with stars over a dawn-colored horizon, white text at 28px/44px margins. "Good morning." in Display, then a short brief with "Yesterday" and "Today" run-in in Sky Amber and the issues as chips, then the checklist on a translucent dark panel (42% night, 14% white border): uppercase section labels, Claude's picks unchecked, work already on Today checked with amber boxes, each row with its why and its due date on the right. Below it the one bright control: the amber "Start my day with N" pill (15px at 700, dark violet text, a gradient from pale to deep amber) with its ↵ key.
 - **Sunrise:** pressing it plays a 2.35 s keyframed sequence: the stars and night fade, a rose-and-amber dawn passes, the sun rises from below the hills (the first 68%, `cubic-bezier(.2, .7, .2, 1)`), the hills brighten, the cover's text fades out early, and the sky folds into the band in the last 30% as the band's text fades in. If the page re-renders mid-way, it resumes where it was (a negative delay from `--elapsed`). Reduce motion skips all of it.
+- **Moons:** on the morning cover, the issues left open on the last working day's Today list stand on the hills as 26px moons, left to right in the order you last touched them (at most 7). A moon's phase is its status: new until work starts, half in progress, gibbous in review. Its title (12px, 600) and its client or project (11px) sit above it in Moon Ink. Over the last moon, a small night panel (55% night, a 20% white hairline) says "You stopped here" with the time, then Claude's next step after "Next" in Sky Amber. A moon and its checklist row light together; a moon's tooltip gives its status, when you last touched it and the next step, and a click goes to its row. When the window is too short to show the horizon, the brief gets a third line: "Stopped at … on" and the issue's chip. At Start my day the sun rises behind the last moon, the dawn spreads from it, the checked moons fill with light and the others dim.
 - **Band:** through the day, a 46px strip: the time, the next meeting (a link, with "in 30 min" and "external"), and the one after it. The sun, 16px, drifts across it with the real sun every minute; around noon the sky turns pale, and after sunset it darkens with stars and white text. On a dark page it is dimmed to 82% brightness.
 - **Dusk:** at the wrap-up (once the 4 PM sweep writes it, or from 5 PM), a violet-to-rose sky with a few stars and a warm glow low on the right: the time and the score in Headline, Claude's summary (14px, 1.6), then a tomorrow line under a 20% white rule led by tomorrow's weekday in Sky Amber.
 - **Night cover:** Wrap my day opens the dusk to the full page. The sun grows low on the right and sets, and night falls (2 s; a re-render picks it up where it was). Then "Good evening." in Display, the day's four numbers in Night figure under Sky Amber group labels, the issues moving to the next working day on the checklist panel (amber boxes, one line each), and the amber "Good night" pill (↵ or Esc). This week's constellations fill the sky around the text: one for each client, project or repo, spread evenly, each with its name and today's counts under it. A closed issue is a warm round star and a merged pull request a cool four-point star, sized by the issue's priority or the lines changed; this week's earlier stars are small and faint, and issues with no project make a faint Milky Way. Today's stars come out in the order of the day, with their links. Hovering a constellation or focusing its name lights it and dims the others; hovering a star shows a tooltip that says what it was. When the figures do not fit, the list goes first and the line next to Good night names the move; in a sky still too small, the figures line up along the bottom, the smallest fold into "N more", and the issues with no project make a "No project" group; neither of those two has links. Good night closes the cover to the wrapped dusk. Reduce motion shows the end state.
-- On any sky, keys are light-on-dark and focus is a 2px white outline offset 2px.
+- On any sky, keys are light-on-dark and focus is a 2px white outline offset 2px; on a moon the outline is Moon Ink.
 
 ### The Today list and pane
 

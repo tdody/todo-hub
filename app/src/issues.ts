@@ -26,6 +26,11 @@ export function dueLabel(due: string, today: string): string {
   return days > 0 ? `${days} day${days === 1 ? "" : "s"} overdue` : `due ${due}`;
 }
 
+/** "6:31 PM", or "Wed 6:31 PM" with its weekday. */
+export function clock(iso: string, withWeekday: boolean): string {
+  return new Date(iso).toLocaleString([], { weekday: withWeekday ? "short" : undefined, hour: "numeric", minute: "2-digit" });
+}
+
 export function when(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);

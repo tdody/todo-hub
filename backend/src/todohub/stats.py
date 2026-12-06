@@ -22,10 +22,10 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .linear import name_key
+from .linear import WORK_FIELDS, name_key
 
 LOCALTIME = "/etc/localtime"
 
@@ -41,7 +41,7 @@ def week_start(d: date) -> date:
 
 
 def local_date(iso: str) -> date:
-    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(local_tz()).date()
+    return datetime.fromisoformat(iso).astimezone(local_tz()).date()
 
 
 def week_starts(weeks: int, today: date | None = None) -> list[date]:
@@ -117,6 +117,24 @@ def due_slips(issues: list[dict], client_group: str = "client") -> dict:
     return out
 
 
+def last_touched(data: dict, before: datetime, me: str) -> list[dict]:
+    """The issues of ``data`` (Linear.touches) as {id, identifier, touched_at}, oldest touch first, no touch first.
+    ``touched_at`` is the later of my (``me``) newest history entry and my newest comment before ``before``. An entry
+    that changes only the due date is planning (the "Set due" buttons), so it does not count."""
+
+    def planning(h: dict) -> bool:
+        return bool(h.get("fromDueDate") or h.get("toDueDate")) and not any(
+            (v := h.get(f)) is not None and v is not False and v != [] for f in WORK_FIELDS)     # 0 is a real change
+
+    out = []
+    for n in data["issues"]["nodes"]:
+        times = [h["createdAt"] for h in n["history"]["nodes"] if (h.get("actor") or {}).get("id") == me and not planning(h)]
+        times += [c["createdAt"] for c in n["comments"]["nodes"] if (c.get("user") or {}).get("id") == me]
+        mine = [t for t in times if datetime.fromisoformat(t) < before]
+        out.append({"id": n["id"], "identifier": n["identifier"], "touched_at": max(mine, key=datetime.fromisoformat) if mine else None})
+    return sorted(out, key=lambda i: datetime.fromisoformat(i["touched_at"]) if i["touched_at"] else datetime.min.replace(tzinfo=timezone.utc))
+
+
 def balance(completed: list[dict], weeks: int = 8, today: date | None = None, target: float = 0.5) -> dict:
     """``completed`` holds shaped issues with ``completed_at`` and ``list`` ("client" | "dev")."""
     starts = week_starts(weeks, today)
@@ -171,4 +189,4 @@ def sky(closed: list[dict], prs: list[dict], projects: list[str]) -> list[dict]:
               "title": i["title"], "weight": i["priority"]} for i in closed]
     stars += [{"kind": "merged", "group": pr_group(pr), "at": pr["merged_at"], "ref": f"{pr['repo'].split('/')[-1]} #{pr['number']}",
                "title": pr["title"], "weight": pr["lines"]} for pr in prs]
-    return sorted(stars, key=lambda s: datetime.fromisoformat(s["at"].replace("Z", "+00:00")))
+    return sorted(stars, key=lambda s: datetime.fromisoformat(s["at"]))

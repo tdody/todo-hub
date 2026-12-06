@@ -59,6 +59,18 @@ def test_report_wrapup_saves_day_and_week(db):
         tools.report_wrapup(db, None, day="2026-11-06", summary="")
 
 
+def test_report_wrapup_keeps_a_next_step_for_carry_and_move(db):
+    tools.report_wrapup(db, 9, day="2026-11-06", summary="", items=[
+        {"identifier": "ENG-1", "action": "carry", "why": "Still first.", "next": "  Rerun the export with the new bins  "},
+        {"identifier": "ENG-2", "action": "move", "move_to": "2026-11-11", "why": "Waiting.", "next": "x" * 200},
+        {"identifier": "ENG-3", "action": "ask", "message": "Any news?", "why": "Blocked.", "next": "Ping Jordan"},
+        {"identifier": "ENG-4", "action": "carry", "why": "Later.", "next": None}])
+    items = db.get_meta("wrapups")["2026-11-06"]["items"]
+    assert items[0]["next"] == "Rerun the export with the new bins"
+    assert items[1]["next"] == "x" * 160
+    assert "next" not in items[2] and "next" not in items[3]
+
+
 def test_wrapup_due(db):
     ny = stats.local_tz()
     assert wrapup.wrapup_due(db, datetime(2026, 11, 6, 16, 0, tzinfo=ny))
@@ -111,6 +123,7 @@ def test_section_lists_the_day_and_the_week():
     assert "Wed: Sent Riley the file (ENG-3)" in text and "ENG-5 [dev] Calibration diagnostics (closed Fri)" in text
     assert "(he leads it: give its health)" in text and "  - Pixel\n" in text + "\n"
     assert "last working day of the week" in text and "`checkin`" in text and "`close`" in text
+    assert "also give `next`: the first concrete step" in text
     assert "isn't technical" in text and "no pull request numbers or links" in text
     assert "Leave out meetings, calls" in text and "Never a pull request" in text
     ctx["missions"], ctx["today"] = [], date(2026, 11, 5)

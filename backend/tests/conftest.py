@@ -126,6 +126,10 @@ class FakeLinear:
         self.issue_dates_since = since_iso
         return getattr(self, "issue_dates", [])
 
+    def touches(self, ids):
+        self.touches_asked = list(ids)
+        return {"issues": {"nodes": [n for n in getattr(self, "touch_nodes", []) if n["id"] in ids]}}
+
     def create_client_label(self, name, group):
         from todohub.linear import LinearError
         if self.fail_label:
