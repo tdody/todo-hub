@@ -6,15 +6,21 @@ use std::fs;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// The argument that Open at Login adds: start in the menu bar, with no window.
 const HIDDEN: &str = "--hidden";
+/// The argument that Update and restart adds: open on this tab.
+const TAB: &str = "--tab=";
+/// The window's size and position are kept between runs.
+const WINDOW_STATE: StateFlags = StateFlags::SIZE.union(StateFlags::POSITION);
 
 /// The running backend. It sits behind a lock because View → Reload restarts it.
 struct Backend(Mutex<BackendState>);
@@ -164,12 +170,24 @@ fn set_tray_count(app: tauri::AppHandle, count: u32) {
     }
 }
 
-/// Update and restart: open the new app with its window, also when login started this one with --hidden.
+/// The tab that Update and restart asked for, if any. Only the first page load gets it, so a reload opens on Inbox.
 #[tauri::command]
-fn restart_shown(app: tauri::AppHandle) {
+fn start_tab() -> Option<String> {
+    static GIVEN: AtomicBool = AtomicBool::new(false);
+    if GIVEN.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    std::env::args().find_map(|a| a.strip_prefix(TAB).map(String::from))
+}
+
+/// Update and restart: open the new app with its window and on `tab`, also when login started this one with --hidden.
+#[tauri::command]
+fn restart_shown(app: tauri::AppHandle, tab: String) {
     let mut env = app.env();
-    env.args_os.retain(|a| a != HIDDEN);
-    // The restart exits without RunEvent::Exit, so stop the backend here.
+    env.args_os.retain(|a| a != HIDDEN && !a.to_string_lossy().starts_with(TAB));
+    env.args_os.push(format!("{TAB}{tab}").into());
+    // The restart exits without RunEvent::Exit, so save the window and stop the backend here.
+    let _ = app.save_window_state(WINDOW_STATE);
     stop_backend(&mut app.state::<Backend>().0.lock().unwrap());
     app.cleanup_before_exit();
     tauri::process::restart(&env);
@@ -352,8 +370,15 @@ fn main() {
             Some(vec![HIDDEN]),
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(WINDOW_STATE)
+                // An absolute path: the plugin joins it to its own folder, so the file goes to the TodoHub folder.
+                .with_filename(todohub_home().join("window-state.json").to_string_lossy())
+                .build(),
+        )
         .manage(start_backend())
-        .invoke_handler(tauri::generate_handler![backend_info, set_tray_count, restart_shown])
+        .invoke_handler(tauri::generate_handler![backend_info, set_tray_count, start_tab, restart_shown])
         .setup(|app| {
             #[cfg(desktop)]
             first_run_login_item(app.handle());

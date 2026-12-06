@@ -12,6 +12,11 @@ export function setTrayCount(count: number) {
   if (inTauri()) void invoke("set_tray_count", { count }).catch(() => undefined);
 }
 
+/** The tab that Update and restart asked for, if any. */
+export async function startTab(): Promise<string | null> {
+  return inTauri() ? invoke<string | null>("start_tab").catch(() => null) : null;
+}
+
 export function onDesktopEvent(name: "capture" | "run-now", handler: () => void) {
   if (inTauri()) void listen(name, handler).catch(() => undefined);
 }

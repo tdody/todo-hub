@@ -222,7 +222,7 @@ You also need Claude Code (`claude`), signed in, and `gh`, signed in, for GitHub
 
 ### Updates
 
-TodoHub checks for a new release when it starts and every hour. When one exists, **↑ Update to v0.3.0** shows at the bottom of the sidebar. Click it to read what changed, then click **Update and restart**. **Settings → Updates** shows your version and has **Check for updates**.
+TodoHub checks for a new release when it starts and every hour. When one exists, **↑ Update to v0.3.0** shows at the bottom of the sidebar. Click it to read what changed, then click **Update and restart**. TodoHub opens again on the same tab, with the window at the same size and position. **Settings → Updates** shows your version and has **Check for updates**.
 
 After an update, macOS may ask again whether `todohub-backend` can use the Linear key in your Keychain. Choose **Always Allow**.
 
@@ -283,6 +283,7 @@ This builds the one-file backend and the app, replaces `/Applications/TodoHub.ap
 
 - **Open at login:** the first time it runs, the app adds itself to your login items. At login it starts quietly in the menu bar. Switch it off with **TodoHub → Open at Login**.
 - **Finding it:** opening TodoHub from Finder or Spotlight while it's in the menu bar brings the window back.
+- **Window:** the window opens at the size and position it had when TodoHub quit. If that position is on a screen that is no longer connected, macOS chooses the position.
 - **Keychain:** the first time, macOS may ask whether `todohub-backend` can use the Linear key in your Keychain. Choose **Always Allow**.
 - **After changing the code:** run `./install-app.sh` again. The installed app doesn't follow the checkout; ⇧⌘R only reloads what it was built with.
 - **Dev copy:** use `npm run tauri dev` only while working on TodoHub, and quit the installed app first. Two copies would both put an icon in the menu bar and claim ⌥⌘T. The script refuses to run while the dev copy is open.
