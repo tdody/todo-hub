@@ -126,6 +126,9 @@ class FakeLinear:
     def teams(self):
         return list(self.team_list)
 
+    def users(self):
+        return [{"id": "me", "name": "Ada Lovelace"}, {"id": "u-sam", "name": "Sam Rivera"}]
+
     def team_states(self, team_id):
         from todohub.linear import LinearError
         if team_id not in self.states:

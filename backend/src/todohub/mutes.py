@@ -15,7 +15,7 @@ from .db import DB
 KINDS = ("sender", "channel", "repo")
 SUGGEST_AFTER = 3            # drops with no approvals, in the window below
 WINDOW_DAYS = 30
-NOT_A_PATTERN = ("already_done", "duplicate")   # drop reasons that say nothing about the sender
+NOT_A_PATTERN = ("already_done", "duplicate", "delegated")   # drop reasons that say nothing about the sender
 _REPO_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/")
 
 

@@ -13,7 +13,8 @@ const digests = new Map<number, { at: number; data?: Digest; error?: string }>()
 let showAllWins = false;
 
 const REASONS: Record<string, string> = {
-  not_mine: "Not mine", already_done: "Already done", noise: "Not a task", duplicate: "Duplicate", other: "Other",
+  not_mine: "Not mine", already_done: "Already done", noise: "Not a task", duplicate: "Duplicate",
+  other: "Other",
 };
 const SOURCES: Record<string, string> = {
   slack: "Slack", gmail: "Email", grain: "Grain", calendar: "Calendar", linear: "Linear", github: "GitHub",

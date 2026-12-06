@@ -344,3 +344,28 @@ def test_teams_lists_the_teams_by_name():
             {"id": "t1", "key": "ENG", "name": "Engineering", "private": False}]}}})
 
     assert [t["key"] for t in Linear("k", transport=transport(handler)).teams()] == ["ENG", "ME"]
+
+
+def test_users_lists_the_active_users_by_name():
+    def handler(request):
+        assert "active: { eq: true }" in json.loads(request.content)["query"]
+        return httpx.Response(200, json={"data": {"users": {"nodes": [
+            {"id": "u2", "name": "sam"}, {"id": "u1", "name": "Ada"}]}}})
+
+    assert [u["id"] for u in Linear("k", transport=transport(handler)).users()] == ["u1", "u2"]
+
+
+def test_create_issue_sends_subscribers_only_when_given():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["variables"]["input"])
+        return httpx.Response(200, json={"data": {"issueCreate": {"success": True, "issue": {"id": "i1"}}}})
+
+    lin = Linear("k", transport=transport(handler))
+    kw = dict(team_id="t1", title="x", description="", assignee_id="u-sam", state_id="s1", priority=0,
+              due_date=None, label_ids=[])
+    lin.create_issue(**kw, subscriber_ids=["me"])
+    lin.create_issue(**kw)
+    assert sent[0]["subscriberIds"] == ["me"] and sent[0]["assigneeId"] == "u-sam"
+    assert "subscriberIds" not in sent[1]

@@ -186,6 +186,11 @@ class Linear:
         data = self.gql("query { teams(first: 250) { nodes { id key name private } } }")
         return sorted(data["teams"]["nodes"], key=lambda t: t["name"].lower())
 
+    def users(self) -> list[dict]:
+        """The workspace's active members, by name: [{id, name}]."""
+        data = self.gql("query { users(first: 250, filter: { active: { eq: true } }) { nodes { id name } } }")
+        return sorted(data["users"]["nodes"], key=lambda u: u["name"].lower())
+
     def team_projects(self, team_id: str) -> list[dict]:
         """Active projects (not completed or canceled). Tries the current and the older Linear
         field for project status, and returns [] rather than failing if neither works."""
@@ -362,7 +367,7 @@ class Linear:
     def create_issue(self, *, team_id: str, title: str, description: str, assignee_id: str,
                      state_id: str, priority: int, due_date: str | None,
                      label_ids: list[str], parent_id: str | None = None,
-                     project_id: str | None = None) -> dict:
+                     project_id: str | None = None, subscriber_ids: list[str] | None = None) -> dict:
         fields = {
             "teamId": team_id,
             "title": title,
@@ -377,6 +382,8 @@ class Linear:
             fields["parentId"] = parent_id
         if project_id:
             fields["projectId"] = project_id
+        if subscriber_ids:
+            fields["subscriberIds"] = subscriber_ids
         data = self.gql(
             f"""
             mutation($input: IssueCreateInput!) {{

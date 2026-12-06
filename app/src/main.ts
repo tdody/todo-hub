@@ -24,7 +24,7 @@ import type { Moon } from "./moons";
 import type { Box as SkyBox, SkyDay } from "./sky";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
+import type { AgendaEvent, ApproveIn, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -342,7 +342,7 @@ function draft(c: Candidate): ApproveIn {
   return state.drafts.get(c.id)!;
 }
 
-async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<void> {
+async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammate } = {}): Promise<void> {
   const key = `c${c.id}`;
   if (state.busy.has(key)) return;
   state.busy.add(key);
@@ -350,6 +350,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<vo
   try {
     const edit = { ...(state.drafts.get(c.id) ?? {}) };
     if (!isPrivate(edit)) delete edit.private;      // a tick left from before the private team was cleared
+    if (opts.delegate) edit.delegate_id = opts.delegate.id;
     if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const { candidate, issue, subtasks, warnings, created_label } = await api.approve(c.id, edit);
@@ -363,25 +364,27 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<vo
       await Promise.all([api.meta().then((m) => { state.meta = m; }), loadCandidates()]).catch(() => undefined);
     }
     const added = new Set([issue.id, ...subtasks.map((s) => s.id)]);
-    state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
-    const onToday = !!edit.for_today && await loadTodayAndCheckOnCover(issue.id);
+    if (!opts.delegate) state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
+    const onToday = !!edit.for_today && !opts.delegate && await loadTodayAndCheckOnCover(issue.id);
     // The cover and "Recently decided" read this list; a batch reloads it at the end.
     if (!opts.quiet) void api.decided().then((d) => { state.decided = d; if (!editing()) render(); }, () => undefined);
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
       + (created_label ? ` and the client label ${created_label}` : "") + (onToday ? ", on Today" : "");
-    const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : "Created";
+    const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : opts.delegate ? "Delegated" : "Created";
     if (c.kind === "close") state.issues = state.issues.filter((i) => i.id !== issue.id);
     const ident = candidate.linear_identifier;
     const done = c.kind === "close" ? `${ident} reopened and back in the Inbox`
       : c.kind === "comment" ? `update removed from ${ident}, back in the Inbox`
       : `${ident} moved to Linear's trash, task back in the Inbox`;
-    if (!opts.quiet) offerUndo(`${verb} ${ident}${extra}`, done, () => undoDecisions([c.id], true),
+    const to = opts.delegate ? ` to ${opts.delegate.name}` : "";
+    if (!opts.quiet) offerUndo(`${verb} ${ident}${to}${extra}`, done, () => undoDecisions([c.id], true),
       { label: "Open", run: () => void openUrl(candidate.linear_url!) });
     for (const w of warnings) toast(w, undefined, true);
   } catch (e) {
     // After a refused new client label, Linear can have labels that the select does not list yet.
     const meta = c.new_client_label ? api.meta().then((m) => { state.meta = m; }) : null;
     void Promise.allSettled([meta, loadCandidates()]).then(render);
+    if (opts.delegate) teammates = null;      // the next Delegate reads the list again: a teammate can be gone
     if (opts.quiet) throw e;
     fail(e);
   } finally {
@@ -485,7 +488,71 @@ const DROP_REASONS: { value: DropReason; label: string; hint: string }[] = [
   { value: "noise", label: "Not a task", hint: "FYI, thanks, notification" },
   { value: "duplicate", label: "Duplicate", hint: "Already in Linear or the Inbox" },
   { value: "other", label: "Other", hint: "" },
+  { value: "delegated", label: "Delegated", hint: "You handed it to someone: the sweep keeps proposing tasks like it" },
 ];
+
+/** Replied: you answered it, so the card is approved with no Linear issue. The sweep counts it as kept. */
+async function replied(c: Candidate) {
+  const key = `c${c.id}`;
+  if (state.busy.has(key)) return;
+  state.busy.add(key);
+  try {
+    await api.replied(c.id);
+    state.drafts.delete(c.id);
+    state.candidates = state.candidates.filter((x) => x.id !== c.id);
+    await swipeAway(c.id);
+    offerUndo(`Marked "${c.title}" as replied`, `"${c.title}" is back in the Inbox`, () => undoDecisions([c.id], false));
+  } catch (e) {
+    fail(e);
+  } finally {
+    state.busy.delete(key);
+    render();
+  }
+}
+
+// Read from Linear when Delegate first opens; a second click while it loads waits for the same read.
+let teammates: Promise<Teammate[]> | null = null;
+
+/** Delegate to…: pick a teammate. Approve then makes the issue theirs, and you follow it in Linear. */
+async function delegateDialog(c: Candidate) {
+  let all: Teammate[];
+  try {
+    all = await (teammates ??= api.teammates());
+  } catch (e) {
+    teammates = null;
+    fail(e);
+    return;
+  }
+  if (document.querySelector(".delegate")) return;       // a second click while Linear answered
+  const list = h("select", { size: "8", class: "delegate-list", "aria-label": "Teammate",
+    ondblclick: () => go(), onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); go(); } } }) as HTMLSelectElement;
+  const none = h("p", { class: "muted small", hidden: true }, "No teammate matches.");
+  const show = (q: string) => {
+    const found = all.filter((u) => u.name.toLowerCase().includes(q.toLowerCase()));
+    list.replaceChildren(...found.map((u) => h("option", { value: u.id }, u.name)));
+    list.selectedIndex = 0;
+    none.hidden = found.length > 0;
+  };
+  const filter = h("input", { type: "text", placeholder: "Type a name", "aria-label": "Filter teammates",
+    oninput: () => show(filter.value),
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); }
+      if (e.key === "ArrowDown") { e.preventDefault(); list.focus(); }
+    } }) as HTMLInputElement;
+  show("");
+  const close = modal(`Delegate "${c.title}"`, h("div", { class: "confirm-body delegate" }, filter, list, none,
+    h("p", { class: "muted small" }, "TodoHub makes the issue in Linear, assigned to them, with you as a subscriber: Linear tells you about each change."),
+    draft(c).for_today && h("p", { class: "muted small" }, "For today does not apply: the issue is theirs.")),
+    [h("button", { class: "ghost", onclick: () => close() }, "Cancel"), h("button", { class: "primary", onclick: () => go() }, "Delegate")]);
+  filter.focus();
+
+  function go() {
+    const teammate = all.find((u) => u.id === list.value);
+    if (!teammate) return;
+    close();
+    void approve(c, { delegate: teammate });
+  }
+}
 
 async function drop(c: Candidate, reason: DropReason = "other") {
   const key = `c${c.id}`;
@@ -1038,23 +1105,27 @@ function snoozedList(): HTMLElement | "" {
 // come back to the Inbox, an approved one links to what it became in Linear.
 function decidedTag(i: DecidedItem): string {
   if (i.status === "dropped") return `Dropped · ${DROP_REASONS.find((r) => r.value === i.drop_reason)?.label ?? "Other"}`;
+  if (i.replied) return "Replied";
+  if (i.delegate) return `Delegated to ${i.delegate}`;
   return i.kind === "close" ? "Closed" : i.kind === "comment" ? "Commented" : "Approved";
 }
 
 function decidedMatches(i: DecidedItem): boolean {
   const q = state.filter.toLowerCase();
-  return !q || [i.title, i.client_label, i.who, i.linear_identifier, i.target_issue].some((s) => s?.toLowerCase().includes(q));
+  return !q || [i.title, i.client_label, i.who, i.linear_identifier, i.target_issue, i.delegate]
+    .some((s) => s?.toLowerCase().includes(q));
 }
 
+/** A dropped or Replied card goes back to the Inbox. */
 async function restoreDecided(i: DecidedItem) {
   try {
-    await api.restore(i.id);
+    await (i.replied ? api.undo(i.id) : api.restore(i.id));
     await loadCandidates();
     goTab("inbox");
     state.focus = i.id;
     render();
-    offerUndo(`"${i.title}" is back in the Inbox`, `"${i.title}" dropped again`, async () => {
-      await api.drop(i.id, i.drop_reason ?? "other");
+    offerUndo(`"${i.title}" is back in the Inbox`, `"${i.title}" ${i.replied ? "marked as replied" : "dropped"} again`, async () => {
+      await (i.replied ? api.replied(i.id) : api.drop(i.id, i.drop_reason ?? "other"));
       await loadCandidates();
     });
   } catch (e) {
@@ -1080,11 +1151,11 @@ function decidedList(): HTMLElement | "" {
       ...shown.map((i) => {
         const ident = i.linear_identifier ?? i.target_issue;
         return h("div", { class: "decided-row" },
-          h("span", { class: `dec-tag ${i.status}` }, decidedTag(i)),
+          h("span", { class: `dec-tag ${i.status}`, title: decidedTag(i) }, decidedTag(i)),
           h("span", { class: "dec-title", title: i.title }, i.title),
           h("span", { class: "muted small dec-from" }, [SOURCE_NAME[i.source] ?? i.source, i.who].filter(Boolean).join(" · ")),
           h("span", { class: "muted small dec-when" }, shortWhen(i.decided_at)),
-          i.status === "dropped"
+          i.status === "dropped" || i.replied
             ? h("button", { class: "link-btn", title: "Put it back in the Inbox", onclick: () => void restoreDecided(i) }, "Restore")
             : i.linear_url ? link(`${ident} ↗`, i.linear_url, "link small")
             : h("span", { class: "muted small" }, ident ?? ""));
@@ -1531,7 +1602,7 @@ function mergePlan(c: Candidate, d: CandidateEdit, busy: boolean): HTMLElement {
   );
 }
 
-/** Drop picked: the reasons, with Duplicate picked first; 1–5 pick one. */
+/** Drop picked: the reasons, with Duplicate picked first; 1–6 pick one. */
 function dropPlan(c: Candidate): HTMLElement {
   const ch = linkChoice(c);
   return h("div", { class: "drop-plan", role: "radiogroup", "aria-label": "Why drop it" },
@@ -1539,6 +1610,12 @@ function dropPlan(c: Candidate): HTMLElement {
       h("input", { type: "radio", name: `drop-${c.id}`, checked: ch.reason === r.value,
         onchange: () => { ch.reason = r.value; render(); } }),
       h("span", {}, r.label), h("kbd", {}, String(i + 1)))));
+}
+
+/** A task or a waiting card that would become a new issue: it shows the issue fields, and Replied can
+ *  approve it with no issue instead. */
+function makesNewIssue(c: Candidate): boolean {
+  return (c.kind === "task" || c.kind === "waiting") && (!isLinked(c) || linkChoice(c).pick === "new");
 }
 
 /** The card's main button, a and ⌘↩: a linked card does its pick; any other card is approved. */
@@ -1558,8 +1635,7 @@ function isPrivate(d: ApproveIn): boolean {
 /** The client label that approving this card creates first: the proposed one, unless the card picked
  *  a client, is Private, or its action creates no issue (close, update, a merge or drop plan). */
 function newClientLabel(c: Candidate, d: ApproveIn): string | null {
-  if ("client_label" in d || isPrivate(d) || c.kind === "close" || c.kind === "comment") return null;
-  if (isLinked(c) && linkChoice(c).pick !== "new") return null;
+  if ("client_label" in d || isPrivate(d) || !makesNewIssue(c)) return null;
   return c.new_client_label;
 }
 
@@ -1572,7 +1648,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
   const linked = isLinked(c);
   const pick = linked ? linkChoice(c).pick : null;
   const hasPlan = linked && pick !== "new";         // Merge or Drop picked: a plan in place of the title box and the fields
-  const showFields = !acting && !hasPlan;
+  const showFields = makesNewIssue(c);
   const label = pick === "merge" ? `Merge into ${c.possible_duplicate}` : pick === "drop" ? "Drop"
     : pick === "new" && c.kind === "task" ? "Create issue"
     : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind];
@@ -1658,6 +1734,11 @@ function candidateCardBody(c: Candidate): HTMLElement {
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
         pick !== "drop" && dropMenu(c, busy),
+        showFields && h("button", { class: "ghost", disabled: busy, onclick: () => void replied(c),
+          title: "You answered it: approve the card with no Linear issue. ⇧R" }, "Replied"),
+        showFields && c.kind === "task" && !isPrivate(d) && h("button", { class: "ghost", disabled: busy, "aria-haspopup": "dialog",
+          "data-focus": `delegate-${c.id}`, onclick: () => void delegateDialog(c),
+          title: "Make the issue for a teammate, and follow it in Linear" }, "Delegate…"),
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩`
@@ -4060,7 +4141,8 @@ async function submitCapture() {
 const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["j / k", "Next / previous task or pull request"],
   ["a or ⌘↩", "Approve (or close / post / track); on a linked card, do its pick"],
-  ["d, then 1–5", "Drop, with a reason (on a linked card: pick Drop)"],
+  ["d, then 1–6", "Drop, with a reason (on a linked card: pick Drop)"],
+  ["⇧R", "Replied: close the card with no Linear issue"],
   ["s, then 1–3", "Snooze: tomorrow / next Monday / in a week"],
   ["m", "Linked card: select Merge; with Merge selected, merge"],
   ["x", "Select for bulk actions"],
@@ -4269,13 +4351,13 @@ document.addEventListener("keydown", (e) => {
 
   // Only act on a card you can see (a filter may have hidden the focused one).
   const c = focusedCard() ? focusedCandidate() : undefined;
-  // A linked card with Drop picked takes 1–5 as the reason.
-  if (c && isLinked(c) && linkChoice(c).pick === "drop" && /^[1-5]$/.test(e.key)) {
+  // A linked card with Drop picked takes 1–6 as the reason.
+  if (c && isLinked(c) && linkChoice(c).pick === "drop" && /^[1-6]$/.test(e.key)) {
     linkChoice(c).reason = DROP_REASONS[Number(e.key) - 1].value;
     render();
     return;
   }
-  if (e.repeat && (e.key === "a" || e.key === "m")) return;     // holding the key must not decide the next card too
+  if (e.repeat && (e.key === "a" || e.key === "m" || e.key === "R")) return;     // holding the key must not decide the next card too
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
@@ -4297,6 +4379,7 @@ document.addEventListener("keydown", (e) => {
       }
       break;
     case "x": if (c) toggleSelect(c.id); break;
+    case "R": if (e.shiftKey && c && makesNewIssue(c)) void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
     case "d":
       if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }

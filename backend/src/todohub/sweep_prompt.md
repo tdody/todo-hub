@@ -39,6 +39,12 @@ For the ones from a HubSpot ticket (`hubspot ticket:<id>`), fetch all those tick
 
 $watched
 
+## Threads $first_name answered with no issue
+
+These threads came to $first_name as a card, and $first_name answered them with no Linear issue. Open each one and read the messages posted **after** the answer. If they contain a new ask for $first_name, use `add_candidate` as usual. Otherwise do nothing for that thread. Don't call `mark_seen` for these threads.
+
+$replied
+
 ## Filling the fields
 
 - `client_label`: if the task is for a client, use the name from this list that matches the company or its people:
@@ -80,7 +86,7 @@ $pending
 
 ## What $first_name kept and dropped recently
 
-Learn from these. Propose more like the kept ones. Avoid the patterns $first_name dropped, and mind the reason: "not mine" means the task belonged to someone else; "already done" means it was handled before you proposed it; "noise" means it wasn't a task; "duplicate" means an issue or candidate already covered it.
+Learn from these. Propose more like the kept ones. Avoid the patterns $first_name dropped, and mind the reason: "not mine" means the task belonged to someone else; "already done" means it was handled before you proposed it; "noise" means it wasn't a task; "duplicate" means an issue or candidate already covered it; "delegated" means it was a real task that $first_name handed to someone else, so keep proposing tasks like it.
 
 $feedback
 

@@ -2208,3 +2208,10 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; }
 .set-fill { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--ink); border-radius: 3px; padding: 0 2px; }
 .set-keys kbd { font-size: 10.5px; }
+
+/* Delegate to…: a name filter over the teammate list. */
+.delegate input, .delegate-list { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 14px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.delegate input { padding: 7px 10px; }
+.delegate-list { margin: 8px 0 10px; padding: 4px; }
+.delegate-list option { padding: 4px 6px; border-radius: 5px; }

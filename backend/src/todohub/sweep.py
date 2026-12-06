@@ -279,7 +279,7 @@ def source_sections(settings: Settings, user: User, since: datetime, mentions: s
 
 
 REASON_TEXT = {"not_mine": "not mine", "already_done": "already done", "noise": "noise",
-               "duplicate": "duplicate", "other": "other"}
+               "duplicate": "duplicate", "delegated": "delegated", "other": "other"}
 
 
 def feedback_section(decisions: dict | None) -> str:
@@ -293,11 +293,15 @@ def feedback_section(decisions: dict | None) -> str:
     return f"Kept:\n{kept}\n\nDropped:\n{dropped}"
 
 
+THREAD_SOURCES = ("slack", "gmail")       # the sources with a thread the sweep reads again for replies
+REPLIED_WATCH_DAYS = 7
+
+
 def watched_section(watched: list[dict] | None, sources: list[str] | None = None) -> str:
     """Approved items to re-check, from sources this sweep reads: Slack and Gmail threads for replies,
     HubSpot tickets for closing. A ticket merged into an existing issue is left out: closing it
     doesn't finish that issue."""
-    rechecked = ("slack", "gmail", "hubspot")
+    rechecked = (*THREAD_SOURCES, "hubspot")
     readable = set(rechecked) & set(sources if sources is not None else rechecked)
     rows = [w for w in (watched or []) if w["source"] in readable and w.get("source_url")
             and (w["source"] != "hubspot"
@@ -309,6 +313,14 @@ def watched_section(watched: list[dict] | None, sources: list[str] | None = None
         f"{w['title']} | approved {w['decided_at'][:10]} | {w['source']} {w['source_id']} | {w['source_url']}"
         for w in rows
     )
+
+
+def replied_section(replied: list[dict] | None) -> str:
+    """Cards marked Replied (``db.replied_threads``): their threads are read for a new ask."""
+    if not replied:
+        return "(none to check)"
+    return "\n".join(f"  - {r['title']} | replied {r['decided_at'][:10]} | {r['source']} {r['source_id']} | {r['source_url']}"
+                     for r in replied)
 
 
 STALE_BACKLOG_DAYS = 30
@@ -367,7 +379,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
                  mentions: str | None = None, sinces: dict[str, datetime] | None = None,
                  meeting_prep: bool = True, muted: list[dict] | None = None,
                  plan_section: str | None = None, wrapup_section: str | None = None,
-                 note_section: str | None = None) -> str:
+                 note_section: str | None = None, replied: list[dict] | None = None) -> str:
     template = Template(resources.files("todohub").joinpath("sweep_prompt.md").read_text())
     now = datetime.now(timezone.utc)
     issues = issue_lines(prompt_issues(open_issues))
@@ -386,6 +398,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         pending=queue,
         feedback=feedback_section(decisions),
         watched=watched_section(watched, settings.enabled_sources()),
+        replied=replied_section(replied),
     )
 
 
@@ -690,10 +703,14 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         # The first sweep from 3 PM (the 4 PM one) also writes the wrap-up (see wrapup.py).
         wrap_ctx = wrapup.gather(settings, db) if not only and wrapup.wrapup_due(db) else None
         agenda_from_this_run = prep and bool(settings.calendar_tools)
+        replied_since = (datetime.now(timezone.utc) - timedelta(days=REPLIED_WATCH_DAYS)).replace(microsecond=0)
+        replied = db.replied_threads(replied_since.isoformat(),
+                                     [s for s in THREAD_SOURCES if s in settings.enabled_sources()])
         prompt = build_prompt(settings, user, since, db.get_meta("client_labels", []), open_issues,
                               db.list_candidates("pending"), db.recent_decisions(),
                               db.watched_issues([i["identifier"] for i in open_issues]),
                               db.get_meta("projects", []), mentions, sinces, meeting_prep=prep,
+                              replied=replied,
                               muted=db.list_mutes(),
                               plan_section=plan.section(plan_ctx, user.first_name, agenda_from_this_run) if plan_ctx else None,
                               wrapup_section=wrapup.section(wrap_ctx, user.first_name) if wrap_ctx else None,
