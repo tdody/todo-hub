@@ -252,7 +252,6 @@ export interface PullWeeks {
 
 export interface Meta {
   team_key: string;
-  teams: Team[];                  // the Linear teams you can see, for Settings → Linear
   viewer_name: string;            // the Linear key's owner: whose tasks the sweep looks for
   states: State[];
   client_labels: string[];
@@ -278,7 +277,7 @@ export interface Team {
 export interface LinearSettings {
   team_key: string;
   private_team_key: string;       // "" = no private team, so no Private box on the cards
-  quote_source: boolean;          // the issue quotes the source text; off, it only links to it
+  quote_excerpt: boolean;         // the issue quotes the card's excerpt; off, it only links to the source
   due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
 }
 
@@ -537,7 +536,7 @@ export interface CandidateEdit {
 
 export interface ApproveIn extends CandidateEdit {
   for_today?: boolean;     // also put the issue on today's Today list
-  private?: boolean;       // in the private team, with no quote, no new client label and no project
+  private?: boolean;       // in the private team, with no excerpt, no new client label and no project
 }
 
 export interface ApproveResult {
@@ -562,10 +561,9 @@ export interface IssueEdit {
   project?: string | null;
 }
 
-/** A sub-issue in the reading pane. ``own_team``: it's in TodoHub's team, so the app's statuses apply. */
+/** A sub-issue in the reading pane. */
 export interface SubIssue extends Issue {
   assignee: string | null;
-  own_team: boolean;
 }
 
 export interface TodayItem {
@@ -740,6 +738,8 @@ export const api = {
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
   setLinear: (change: Partial<LinearSettings>) => call<AppSettings>("PUT", "/api/settings/linear", change),
+  /** The Linear teams you can see; it works when the saved team is gone. */
+  teams: () => call<Team[]>("GET", "/api/teams"),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   setSourcePrompt: (key: string, prompt: string) =>

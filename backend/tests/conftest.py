@@ -91,34 +91,46 @@ class FakeLinear:
         self.client_group = {"id": "g-client", "color": "#f7c8c1", "team_id": None}
         self.fail_label = False    # create_client_label raises
         self.projects = [{"id": "p-globex", "name": "Globex"}, {"id": "p-out", "name": "Improve our \"Forecast\" models"}]
-        self.teams = [{"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False},
-                      {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True}]
+        self.team_list = [{"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False},
+                          {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True}]
+        status = lambda prefix, names: [{"id": f"{prefix}-{n}", "name": n, "type": t, "position": i}
+                                        for i, (n, t) in enumerate(names)]
+        self.states = {
+            "team-eng": status("s", [("Backlog", "backlog"), ("Todo", "unstarted"), ("Pending", "unstarted"),
+                                     ("Done", "completed")]),
+            # a team made in Linear with its default statuses: no Pending
+            "team-me": status("me", [("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"),
+                                     ("Done", "completed")]),
+        }
         self.issues = [
             make_issue("ENG-1", "Rebin Globex grades", client="Globex"),
             make_issue("ENG-2", "Fix outcome report copy"),
         ]
 
     def team_meta(self, team_key, client_group):
+        from todohub.linear import LinearError
+        key = team_key or "ENG"      # the tests' config.toml has no team_key
+        team = next((t for t in self.team_list if t["key"] == key), None)
+        if not team:
+            raise LinearError(f"No Linear team with key {key!r}. Pick your team in Settings → Linear.")
         return TeamMeta(
-            team_id="team-eng",
-            states=[
-                {"id": "s-Backlog", "name": "Backlog", "type": "backlog", "position": 0},
-                {"id": "s-Todo", "name": "Todo", "type": "unstarted", "position": 1},
-                {"id": "s-Pending", "name": "Pending", "type": "unstarted", "position": 2},
-                {"id": "s-Done", "name": "Done", "type": "completed", "position": 3},
-            ],
+            team_id=team["id"],
+            states=list(self.states[team["id"]]),
             client_labels=list(self.client_labels),
             client_group=self.client_group,
             viewer_id="me",
             viewer_name="Ada Lovelace",
             projects=list(self.projects),
-            teams=list(self.teams),
         )
 
+    def teams(self):
+        return list(self.team_list)
+
     def team_states(self, team_id):
-        """A team made in Linear with its default statuses: no Pending."""
-        return [{"id": f"me-{n}", "name": n, "type": t, "position": i} for i, (n, t) in
-                enumerate([("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"), ("Done", "completed")])]
+        from todohub.linear import LinearError
+        if team_id not in self.states:
+            raise LinearError(f"No team {team_id}")
+        return list(self.states[team_id])
 
     def my_open_issues(self):
         return self.issues

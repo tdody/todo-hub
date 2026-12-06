@@ -74,7 +74,7 @@ class CandidateEdit(BaseModel):
 
 class ApproveIn(CandidateEdit):
     for_today: bool = False          # also put the issue on today's Today list
-    private: bool = False            # in the private team, with no quote, no new client label and no project
+    private: bool = False            # in the private team, with no excerpt, no new client label and no project
 
 
 class MergeIn(ApproveIn):
@@ -132,7 +132,7 @@ class LinearIn(BaseModel):
     """Settings → Linear; only the fields sent change."""
     team_key: str = Field(default="", min_length=1)
     private_team_key: str = ""       # "" = no private team, so no Private box on the cards
-    quote_source: bool = True
+    quote_excerpt: bool = True
     due_today: bool = True
 
 
@@ -247,11 +247,11 @@ def _md(text: str) -> str:
     return text.replace("[", "(").replace("]", ")")
 
 
-def issue_description(c: dict, quote: bool = True) -> str:
+def issue_description(c: dict) -> str:
     lines: list[str] = []
     if c.get("why"):
         lines += [c["why"], ""]
-    if quote and c.get("excerpt"):
+    if c.get("excerpt"):
         lines += ["> " + line for line in c["excerpt"].splitlines()] + [""]
     if c.get("steps"):
         lines += ["**Steps**", *(f"- [ ] {step}" for step in c["steps"]), ""]
@@ -412,11 +412,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         completed = [s for s in states if s["type"] == "completed"]
         return next((s for s in completed if s["name"] == settings.done_state), None) or next(iter(completed), None)
 
+    def issue_team_states(l: Linear, m: TeamMeta, team_id: str | None) -> list[dict]:
+        """The statuses of an issue's team: the team's from the cache, another team's from Linear."""
+        return m.states if team_id in (None, m.team_id) else l.team_states(team_id)
+
     def sub_issue_team(l: Linear, m: TeamMeta, parent: dict) -> tuple[str, str]:
         """The team a sub-issue of ``parent`` goes in (the parent's, so its project fits) and the id of its Todo
         status there (todo_status). Raises LinearError when that team has no not-started status."""
         team_id = (parent.get("team") or {}).get("id") or m.team_id
-        todo = todo_status(m.states if team_id == m.team_id else l.team_states(team_id))
+        todo = todo_status(issue_team_states(l, m, team_id))
         if not todo:
             raise LinearError("the parent's team has no not-started status")
         return team_id, todo["id"]
@@ -426,10 +430,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         with the same name, else the first one of the same type."""
         m = team_meta()
         picked = next((s for s in m.states if s["id"] == state_id), None)
-        team_id = (issue.get("team") or {}).get("id")
-        if not picked or team_id in (None, m.team_id):
+        if not picked:
             return state_id
-        states = l.team_states(team_id)
+        states = issue_team_states(l, m, (issue.get("team") or {}).get("id"))
         same = next((s for s in states if s["name"] == picked["name"]), None) or \
             next((s for s in states if s["type"] == picked["type"]), None)
         if not same:
@@ -466,7 +469,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta(refresh)
         return {
             "team_key": settings.team_key,
-            "teams": m.teams,
             "viewer_name": m.viewer_name,          # the Linear key's owner: whose tasks the sweep looks for
             "states": m.states,
             "client_labels": [l["name"] for l in m.client_labels],
@@ -541,7 +543,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "about_me": settings.about_me,
             "slack_groups": settings.slack_groups,
             "linear": {"team_key": settings.team_key, "private_team_key": settings.private_team_key,
-                       "quote_source": settings.quote_source, "due_today": settings.due_today},
+                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
@@ -598,14 +600,19 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         save_override(about_me=" ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
         return settings_body()
 
+    @app.get("/api/teams", dependencies=auth)
+    def linear_teams() -> list[dict]:
+        """The Linear teams you can see, for Settings → Linear. It works when the saved team is gone."""
+        return linear_call(lambda l: l.teams())
+
     @app.put("/api/settings/linear", dependencies=auth)
     def set_linear(body: LinearIn) -> dict:
         """Where an approved task goes (your team, the private team) and what it shows (the quote, a due date)."""
         changes = body.model_dump(include=body.model_fields_set)
-        keys = [t["key"] for t in team_meta().teams]
-        bad = next((changes[k] for k in ("team_key", "private_team_key") if changes.get(k) and changes[k] not in keys), None)
-        if bad:
-            raise HTTPException(400, f"No Linear team with key {bad!r}")
+        if picked := [changes[k] for k in ("team_key", "private_team_key") if changes.get(k)]:
+            known = [t["key"] for t in linear_call(lambda l: l.teams())]
+            if bad := next((k for k in picked if k not in known), None):
+                raise HTTPException(400, f"No Linear team with key {bad!r}")
         if changes.get("team_key") == settings.private_team_key:      # your team is not also your private team
             changes["private_team_key"] = ""
         save_override(linear=changes)
@@ -751,14 +758,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             target = l.get_issue(c["target_issue"])
             undo["issue"] = target["id"]
             if c["kind"] == "close":
-                team_id = (target.get("team") or {}).get("id")
-                states = m.states if team_id in (None, m.team_id) else l.team_states(team_id)
-                done = done_status(states)
+                done = done_status(issue_team_states(l, m, (target.get("team") or {}).get("id")))
                 if not done:
                     raise LinearError(f"{c['target_issue']}'s team has no completed status")
                 closed = l.update_issue(target["id"], {"stateId": done["id"]})
                 undo["restore"] = {"stateId": target["state"]["id"]}
-                quote = "\n".join("> " + line for line in (c.get("excerpt") or "").splitlines()) if settings.quote_source else ""
+                quote = "\n".join("> " + line for line in (c.get("excerpt") or "").splitlines())
                 try:
                     undo["comments"].append(l.create_comment(target["id"], "\n\n".join(
                         part for part in (f"Closed from TodoHub: {c.get('why') or 'done'}", quote, source_line(c)) if part)))
@@ -806,19 +811,25 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def approve_claimed(c: dict, edit: ApproveIn) -> dict:
         cid = c["id"]
         m = team_meta()
+        if not settings.quote_excerpt:
+            c = {**c, "excerpt": None}      # a local copy: the card keeps its excerpt
         if c["kind"] in ("close", "comment"):
             return act_on_issue(c, m)
 
-        private = edit.private
         warnings: list[str] = []
         team_key, team_id, states = settings.team_key, m.team_id, m.states
-        if private:
+        if edit.private:
+            c = {**c, "excerpt": None, "new_client_label": None, "project": None}
             team_key = settings.private_team_key
-            team = next((t for t in m.teams if t["key"] == team_key), None)
-            if not team:
+
+            def private_team(l: Linear) -> tuple[str, list[dict]] | None:
+                team = next((t for t in l.teams() if t["key"] == team_key), None)
+                return team and (team["id"], l.team_states(team["id"]))
+
+            found = linear_call(private_team)
+            if not found:
                 raise HTTPException(400, f"No private team {team_key!r} in Linear: pick one in Settings → Linear")
-            team_id = team["id"]
-            states = linear_call(lambda l: l.team_states(team_id))
+            team_id, states = found
         state_name = settings.waiting_state if c["kind"] == "waiting" else settings.todo_state
         state = next((s for s in states if s["name"] == state_name), None) or todo_status(states)
         if not state:
@@ -826,8 +837,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if state["name"] != state_name:
             warnings.append(f"Team {team_key} has no {state_name} status, so the issue is in {state['name']}.")
         label_ids = [l["id"] for l in m.client_labels if l["name"] == c["client_label"]]
+        # A client label group made in your team has labels that another team can't use.
+        if label_ids and (m.client_group or {}).get("team_id") not in (None, team_id):
+            warnings.append(f"The client label {c['client_label']} belongs to team {settings.team_key}, "
+                            "so the issue has no client label.")
+            label_ids = []
         created_label = None
-        if c.get("new_client_label") and not private:
+        if c.get("new_client_label"):
             label, created = ensure_client_label(c["new_client_label"])
             label_ids = [label["id"]]
             created_label = label["name"] if created else None
@@ -838,8 +854,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 if other["id"] != cid and other.get("new_client_label") \
                         and matching_client_labels(other["new_client_label"], names) == [label["name"]]:
                     db.update_candidate(other["id"], client_label=label["name"])
-        # The team's projects may not include the private team.
-        project_id = None if private else next((p["id"] for p in m.projects if p["name"] == c.get("project")), None)
+        project_id = next((p["id"] for p in m.projects if p["name"] == c.get("project")), None)
         # A priority picked in the card wins, even "No priority" (0).
         chosen_priority = edit.priority if "priority" in edit.model_fields_set else None
         priority = chosen_priority if chosen_priority is not None else (c["priority"] or settings.default_priority)
@@ -848,7 +863,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if not due_date and c["kind"] == "task" and "due_date" not in edit.model_fields_set and settings.due_today:
             due_date = today_str()
         issue = linear_call(lambda l: l.create_issue(
-            team_id=team_id, title=c["title"], description=issue_description(c, settings.quote_source and not private),
+            team_id=team_id, title=c["title"], description=issue_description(c),
             assignee_id=m.viewer_id, state_id=state["id"], priority=priority,
             due_date=due_date, label_ids=label_ids, project_id=project_id,
         ))
@@ -1249,7 +1264,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         raw = linear_call(lambda l: l.issue_preview(ident))
         nodes = sorted((raw.get("comments") or {}).get("nodes", []), key=lambda n: n.get("createdAt") or "")
         description = (raw.get("description") or "").strip()
-        own_team = team_meta().team_id
         return {
             **shape_issue(raw, settings),
             "assignee": (raw.get("assignee") or {}).get("name"),
@@ -1264,11 +1278,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                  "body": (n.get("body") or "").strip()[:PREVIEW_COMMENT]}
                 for n in nodes[-3:]
             ],
-            # Done ones too. A sub-issue in another team has statuses the app doesn't know, so the
-            # pane shows its status without a checkbox.
+            # Done ones too. A tick in another team gets that team's status (team_status).
             "sub_issues": [
-                {**shape_issue(n, settings), "assignee": (n.get("assignee") or {}).get("name"),
-                 "own_team": (n.get("team") or {}).get("id") == own_team}
+                {**shape_issue(n, settings), "assignee": (n.get("assignee") or {}).get("name")}
                 for n in sorted((raw.get("children") or {}).get("nodes", []), key=lambda n: n.get("createdAt") or "")
             ],
         }

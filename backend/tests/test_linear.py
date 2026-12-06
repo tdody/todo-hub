@@ -28,9 +28,7 @@ def test_team_meta_paginates_labels_and_sends_raw_key():
                     {"id": "g1", "color": "#f7c8c1", "isGroup": True, "team": None}]},
                 "teams": {"nodes": [{"id": "t1", "states": {"nodes": [
                     {"id": "b", "name": "Todo", "type": "unstarted", "position": 2},
-                    {"id": "a", "name": "Backlog", "type": "backlog", "position": 1}]}}]},
-                "allTeams": {"nodes": [{"id": "t2", "key": "ME", "name": "my tasks", "private": True},
-                                       {"id": "t1", "key": "ENG", "name": "Engineering", "private": False}]}}})
+                    {"id": "a", "name": "Backlog", "type": "backlog", "position": 1}]}}]}}})
         if "projects" in body["query"]:
             if "status" in body["query"]:      # pretend this workspace only has the older field
                 return httpx.Response(200, json={"errors": [{"message": "Cannot query field 'status'"}]})
@@ -48,7 +46,6 @@ def test_team_meta_paginates_labels_and_sends_raw_key():
     assert meta.viewer_id == "me" and meta.viewer_name == "Ada Lovelace" and len(calls) == 5
     assert meta.projects == [{"id": "p1", "name": "Globex"}]
     assert meta.client_group == {"id": "g1", "color": "#f7c8c1", "team_id": None}
-    assert [t["key"] for t in meta.teams] == ["ENG", "ME"]        # by name, as the Settings list shows them
 
 
 def test_team_meta_client_group_is_the_workspace_or_this_teams_group():
@@ -57,8 +54,7 @@ def test_team_meta_client_group_is_the_workspace_or_this_teams_group():
             body = json.loads(request.content)
             if "teams" in body["query"]:
                 return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"},
-                    "teams": {"nodes": [{"id": "t1", "states": {"nodes": []}}]}, "issueLabels": {"nodes": nodes},
-                    "allTeams": {"nodes": []}}})
+                    "teams": {"nodes": [{"id": "t1", "states": {"nodes": []}}]}, "issueLabels": {"nodes": nodes}}})
             if "projects" in body["query"]:
                 return httpx.Response(200, json={"data": {"team": {"projects": {"nodes": []}}}})
             return httpx.Response(200, json={"data": {"issueLabels": {
@@ -122,7 +118,7 @@ def test_team_meta_and_team_states_order_states_like_linear():
         body = json.loads(request.content)
         if "teams" in body["query"]:
             return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"}, "teams": {"nodes": [{"id": "t1", "states": states}]},
-                "issueLabels": {"nodes": []}, "allTeams": {"nodes": []}}})
+                "issueLabels": {"nodes": []}}})
         if "projects" in body["query"]:
             return httpx.Response(200, json={"data": {"team": {"projects": {"nodes": []}}}})
         if "states" in body["query"]:          # another team's statuses
@@ -338,3 +334,13 @@ def test_issue_comments_reads_every_page():
 
     comments = Linear("lin_key", transport=transport(handler)).issue_comments("id-ENG-1")
     assert [c["body"] for c in comments] == ["a", "b"]
+
+
+def test_teams_lists_the_teams_by_name():
+    def handler(request):
+        assert "teams(first: 250)" in json.loads(request.content)["query"]
+        return httpx.Response(200, json={"data": {"teams": {"nodes": [
+            {"id": "t2", "key": "ME", "name": "my tasks", "private": True},
+            {"id": "t1", "key": "ENG", "name": "Engineering", "private": False}]}}})
+
+    assert [t["key"] for t in Linear("k", transport=transport(handler)).teams()] == ["ENG", "ME"]

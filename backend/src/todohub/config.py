@@ -149,7 +149,7 @@ DEFAULT_CHAT_PROMPT = (
 class Settings:
     team_key: str = ""
     private_team_key: str = ""     # Settings → Linear: a card's Private box puts the issue in this team; "" = no box
-    quote_source: bool = True      # a new issue quotes the source text; off, it only links to the source
+    quote_excerpt: bool = True     # a new issue quotes the card's excerpt; off, it only links to the source
     due_today: bool = True         # a task with no date is due the day it is approved; off, it has no date
     client_label_group: str = "client"
     todo_state: str = "Todo"
@@ -392,7 +392,7 @@ def apply_overrides(s: Settings, data: dict) -> None:
             s.team_key = linear["team_key"]
         if isinstance(linear.get("private_team_key"), str):
             s.private_team_key = linear["private_team_key"]
-        for key in ("quote_source", "due_today"):
+        for key in ("quote_excerpt", "due_today"):
             if isinstance(linear.get(key), bool):
                 setattr(s, key, linear[key])
     if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty

@@ -922,8 +922,8 @@ def test_issue_preview_lists_sub_issues(env):
     other.update(parent=parent, team={"id": "team-ops"}, createdAt="2026-11-04T10:00:00Z")
     fake.issues += [mine, other]
     subs = client.get("/api/issues/ENG-1/preview").json()["sub_issues"]
-    assert [(s["identifier"], s["state"]["name"], s["assignee"], s["own_team"]) for s in subs] == [
-        ("OPS-7", "Todo", None, False), ("ENG-5", "Done", "Sam", True)]
+    assert [(s["identifier"], s["state"]["name"], s["assignee"]) for s in subs] == [
+        ("OPS-7", "Todo", None), ("ENG-5", "Done", "Sam")]
     assert client.get("/api/issues/ENG-2/preview").json()["sub_issues"] == []
 
 
@@ -1535,7 +1535,7 @@ def test_yesterday_without_a_list_or_without_linear(env, monkeypatch):
 
 
 # ---- Settings → Linear: where an approved task goes and what it shows --------------------------------
-def test_private_approve_goes_to_the_private_team_with_no_quote_new_label_or_project(env):
+def test_private_approve_goes_to_the_private_team_with_no_excerpt_new_label_or_project(env):
     client, db, fake, _ = env
     assert client.put("/api/settings/linear", json={"private_team_key": "ME"}).status_code == 200
     cid = seed(db, client_label="Hooli", project="Globex", subtasks=[{"title": "Pull the list"}])
@@ -1543,7 +1543,7 @@ def test_private_approve_goes_to_the_private_team_with_no_quote_new_label_or_pro
     r = client.post(f"/api/candidates/{cid}/approve", json={"private": True})
     assert r.status_code == 200, r.text
     issue, sub = fake.created
-    assert issue["team_id"] == sub["team_id"] == "team-me" and issue["state_id"] == "me-Todo"
+    assert issue["team_id"] == sub["team_id"] == "team-me" and issue["state_id"] == sub["state_id"] == "me-Todo"
     assert "> the file?" not in issue["description"] and "[Slack message](https://" in issue["description"]
     assert issue["label_ids"] == [] and fake.created_labels == [] and r.json()["created_label"] is None
     assert issue["project_id"] is None
@@ -1554,6 +1554,16 @@ def test_private_approve_goes_to_the_private_team_with_no_quote_new_label_or_pro
     assert r.json()["warnings"] == ["Team ME has no Pending status, so the issue is in Todo."]
 
 
+def test_private_approve_leaves_out_a_client_label_that_only_your_team_can_use(env):
+    client, db, fake, _ = env
+    fake.client_group = {"id": "g-client", "color": "#f7c8c1", "team_id": "team-eng"}     # made in ENG, not the workspace
+    client.put("/api/settings/linear", json={"team_key": "ENG", "private_team_key": "ME"})
+    cid = seed(db, client_label="Globex")
+    r = client.post(f"/api/candidates/{cid}/approve", json={"private": True})
+    assert r.status_code == 200 and fake.created[0]["label_ids"] == []
+    assert r.json()["warnings"] == ["The client label Globex belongs to team ENG, so the issue has no client label."]
+
+
 def test_private_approve_needs_a_private_team(env):
     client, db, fake, _ = env
     cid = seed(db)
@@ -1562,12 +1572,13 @@ def test_private_approve_needs_a_private_team(env):
     assert fake.created == [] and db.get_candidate(cid)["status"] == "pending"
 
 
-def test_with_the_quote_off_an_issue_and_a_close_comment_only_link_to_the_source(env):
+def test_with_the_excerpt_off_an_issue_and_a_close_comment_only_link_to_the_source(env):
     client, db, fake, _ = env
-    assert client.put("/api/settings/linear", json={"quote_source": False}).json()["linear"]["quote_source"] is False
+    assert client.put("/api/settings/linear", json={"quote_excerpt": False}).json()["linear"]["quote_excerpt"] is False
     cid = seed(db)
     client.post(f"/api/candidates/{cid}/approve")
     assert "> " not in fake.created[0]["description"] and "Sam asked for it." in fake.created[0]["description"]
+    assert db.get_candidate(cid)["excerpt"] == "can you send\nthe file?"       # the card keeps it
     db.set_meta("open_issues", [{"identifier": "ENG-2", "title": "Fix outcome report copy"}])
     close = tools.propose_close(db, None, source="slack", source_id="C:7", source_url="https://x.slack.com/archives/C/p7",
                                 target_issue="ENG-2", why="shipped", excerpt="it is live")["id"]
@@ -1585,15 +1596,45 @@ def test_with_due_today_off_a_task_with_no_date_has_none(env):
 
 def test_settings_linear_takes_only_teams_linear_has(env):
     client, db, fake, _ = env
-    assert client.get("/api/meta").json()["teams"][1] == {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True}
+    assert client.get("/api/teams").json()[1] == {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True}
     r = client.put("/api/settings/linear", json={"private_team_key": "NOPE"})
     assert r.status_code == 400 and "NOPE" in r.json()["error"]
     assert client.put("/api/settings/linear", json={"team_key": ""}).status_code == 422
     client.put("/api/settings/linear", json={"private_team_key": "ME"})
     # Your team can't also be your private team: picking it as your team clears the private one.
     linear = client.put("/api/settings/linear", json={"team_key": "ME"}).json()["linear"]
-    assert linear == {"team_key": "ME", "private_team_key": "", "quote_source": True, "due_today": True}
+    assert linear == {"team_key": "ME", "private_team_key": "", "quote_excerpt": True, "due_today": True}
     assert load_settings().team_key == "ME"          # settings.json wins over config.toml
+
+
+def test_after_a_team_change_approve_and_the_statuses_follow_the_new_team(env):
+    client, db, fake, _ = env
+    assert client.get("/api/meta").json()["states"][0]["id"] == "s-Backlog"        # fills the cache with ENG
+    client.put("/api/settings/linear", json={"team_key": "ME"})
+    assert client.get("/api/meta").json()["states"][0]["id"] == "me-Backlog"
+    cid = seed(db)
+    client.post(f"/api/candidates/{cid}/approve")
+    assert fake.created[0]["team_id"] == "team-me" and fake.created[0]["state_id"] == "me-Todo"
+
+
+def test_settings_linear_works_when_the_saved_team_is_gone(env):
+    client, db, fake, _ = env
+    client.put("/api/settings/linear", json={"team_key": "ME"})
+    fake.team_list = [t for t in fake.team_list if t["key"] != "ME"]        # the team was removed in Linear
+    r = client.get("/api/meta?refresh=true")
+    assert r.status_code == 502 and "Settings → Linear" in r.json()["error"]
+    assert [t["key"] for t in client.get("/api/teams").json()] == ["ENG"]
+    assert client.put("/api/settings/linear", json={"team_key": "ENG"}).status_code == 200
+    assert client.get("/api/meta").status_code == 200
+
+
+def test_the_excerpt_and_date_settings_save_without_linear(env):
+    client, db, fake, _ = env
+    def down():
+        raise LinearError("Linear is down")
+    fake.teams = down
+    r = client.put("/api/settings/linear", json={"quote_excerpt": False, "due_today": False})
+    assert r.status_code == 200 and r.json()["linear"]["due_today"] is False
 
 
 def test_a_status_change_on_an_issue_in_another_team_uses_that_teams_status(env):
@@ -1608,3 +1649,7 @@ def test_a_status_change_on_an_issue_in_another_team_uses_that_teams_status(env)
     assert client.patch("/api/issues/id-ME-4", json={"state_id": "me-Backlog"}).status_code == 200   # its own: as is
     assert client.patch("/api/issues/id-ENG-5", json={"state_id": "s-Done"}).status_code == 200
     assert [c["stateId"] for _, c in fake.updated] == ["me-Done", "me-Todo", "me-Backlog", "s-Done"]
+    # A team with no status of that name or kind: Linear is not asked to change anything.
+    fake.states["team-me"] = [s for s in fake.states["team-me"] if s["type"] == "backlog"]
+    r = client.patch("/api/issues/id-ME-4", json={"state_id": "s-Done"})
+    assert r.status_code == 502 and r.json()["error"] == "ME-4's team has no Done status" and len(fake.updated) == 4

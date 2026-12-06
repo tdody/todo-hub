@@ -45,7 +45,28 @@ export function currentSchedule(): Schedule | null {
 
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
-  return data?.linear ?? { team_key: "", private_team_key: "", quote_source: true, due_today: true };
+  return data?.linear ?? { team_key: "", private_team_key: "", quote_excerpt: true, due_today: true };
+}
+
+let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
+let teamsError = "";
+let teamsLoading = false;
+
+function loadTeams(ctx: SettingsCtx) {
+  teamsLoading = true;
+  teamsError = "";
+  api.teams()
+    .then((t) => { teams = t; })
+    .catch((e) => { teamsError = e instanceof ApiError ? e.message : String(e); })
+    .finally(() => { teamsLoading = false; ctx.rerender(); });
+}
+
+/** A Settings select that saves through ``key``: it is disabled while that save runs. */
+function setSelect(key: string, label: string, value: string | number, options: [string | number, string][],
+                   onPick: (v: string) => void): HTMLElement {
+  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key,
+    onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
+    ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
 }
 
 const CONNECTORS_URL = "https://claude.ai/settings/connectors";
@@ -162,39 +183,46 @@ function youSection(ctx: SettingsCtx): HTMLElement {
 // ---- linear -------------------------------------------------------------------------------------
 function linearSection(ctx: SettingsCtx): HTMLElement {
   const l = data!.linear;
-  const teams = ctx.meta()?.teams;
+  if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
     if ("team_key" in change) ctx.metaChanged();      // the statuses, projects and client labels follow the team
     return saved;
   }, done);
   const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
-  const select = (label: string, value: string, options: [string, string][], onPick: (v: string) => void) =>
-    h("select", { class: "set-select", "aria-label": label, disabled: busy === "linear",
-      onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
-      ...options.map(([v, text]) => h("option", { value: v, selected: v === value }, text)));
+  // A saved team that Linear no longer lists still shows, so that picking another one saves.
+  const options = (key: string, list: Team[]): [string, string][] => [
+    ...(key && !list.some((t) => t.key === key) ? [[key, `${key} (not found in Linear)`] as [string, string]] : []),
+    ...list.map((t): [string, string] => [t.key, name(t)])];
   const part = (label: string, sub: Node | string, control: Node | "") =>
     h("div", { class: "set-start-part" }, h("div", { class: "set-label" }, label),
       typeof sub === "string" ? h("p", { class: "set-sub" }, sub) : sub, control);
   const privateTeam = teams?.find((t) => t.key === l.private_team_key);
+  const pickPrivate = (key: string) => {
+    const team = teams?.find((t) => t.key === key);
+    set({ private_team_key: key }, !key ? "No private team."
+      : team && !team.private ? `${team.name} is not private in Linear: its members see these issues.`
+      : "Private team saved. Each card has a Private box.");
+  };
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
     teams ? part("Team", "Approve puts new issues here, assigned to you.",
-      select("Team", l.team_key, teams.map((t) => [t.key, name(t)]),
+      setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
         (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
     teams ? part("Private team", privateTeam && !privateTeam.private
       ? h("p", { class: "set-sub set-warn" }, `${privateTeam.name} is not a private team in Linear, so its members see these issues.`)
-      : "Each card gets a Private box. A private issue goes here, with no quote, no new client label and no project.",
-      select("Private team", l.private_team_key, [["", "None"], ...teams.filter((t) => t.key !== l.team_key)
-        .map((t): [string, string] => [t.key, name(t)])],
-        (v) => set({ private_team_key: v }, v ? "Private team saved. Each card has a Private box." : "No private team."))) : "",
-    teams ? "" : h("p", { class: "set-sub" }, "Linear has not answered, so the teams can't be listed."),
-    part("What the issue shows", "Off: the issue only links to the message, email or meeting.",
+      : "Each card gets a Private box. A private issue goes here, with no excerpt, no new client label and no project.",
+      setSelect("linear", "Private team", l.private_team_key,
+        [["", "None"], ...options(l.private_team_key, teams.filter((t) => t.key !== l.team_key))], pickPrivate)) : "",
+    teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
+      : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
+      teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),
+    part("What the issue shows", "The excerpt is the message text on the card. Off: the issue only links to the message, email or meeting.",
       h("label", { class: "set-row-inline" },
-        h("input", { type: "checkbox", class: "set-check", checked: l.quote_source, disabled: busy === "linear",
-          onchange: () => set({ quote_source: !l.quote_source }, l.quote_source ? "Issues link to the source only." : "Issues quote the source.") }),
-        "Quote the source text")),
+        h("input", { type: "checkbox", class: "set-check", checked: l.quote_excerpt, disabled: busy === "linear",
+          onchange: () => set({ quote_excerpt: !l.quote_excerpt }, l.quote_excerpt ? "Issues link to the source only." : "Issues quote the excerpt.") }),
+        "Quote the excerpt")),
     part("A task with no date", "Due today shows late in Linear the next day if it is not done.",
-      select("Due date of a task with no date", l.due_today ? "today" : "none",
+      setSelect("linear", "Due date of a task with no date", l.due_today ? "today" : "none",
         [["today", "Due the day you approve it"], ["none", "No due date"]],
         (v) => set({ due_today: v === "today" }, "Saved."))));
 }
@@ -498,9 +526,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
       s.installed ? "Schedule saved. The Mac uses the new hours from now on." : "Schedule saved.");
   };
   const select = (label: string, value: string | number, options: [string | number, string][], onPick: (v: string) => void) =>
-    h("select", { class: "set-select", "aria-label": label, disabled: busy === "schedule",
-      onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
-      ...options.map(([v, t]) => h("option", { value: String(v), selected: String(v) === String(value) }, t)));
+    setSelect("schedule", label, value, options, onPick);
   const hours: [number, string][] = Array.from({ length: 18 }, (_, n) => n + 5).map((x) => [x, hourLabel(x)]);
   const controls = h("div", { class: "set-sched-form" },
     h("div", { class: "set-f" }, h("label", {}, "Sweep"),

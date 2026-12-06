@@ -349,6 +349,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean } = {}): Promise<vo
   render();
   try {
     const edit = { ...(state.drafts.get(c.id) ?? {}) };
+    if (!isPrivate(edit)) delete edit.private;      // a tick left from before the private team was cleared
     if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const { candidate, issue, subtasks, warnings, created_label } = await api.approve(c.id, edit);
@@ -1009,8 +1010,8 @@ function bulkBar(): HTMLElement | "" {
   return h("div", { class: "bulk" },
     h("span", {}, `${picked.length} selected`),
     left ? h("span", { class: "muted small" }, approvable
-      ? `${left} card${left === 1 ? "" : "s"} with a link or a new client label left out`
-      : "Decide cards with a link or a new client label one at a time") : "",
+      ? `${left} linked card${left === 1 ? "" : "s"} or new client label${left === 1 ? "" : "s"} left out`
+      : "Decide linked cards and new client labels one at a time") : "",
     h("span", { class: "spacer" }),
     h("button", { class: "ghost", onclick: () => { state.selected.clear(); render(); } }, "Clear"),
     drop,
@@ -1442,7 +1443,7 @@ function mergeComment(c: Candidate, d: CandidateEdit): string {
   return [
     `**More from ${c.source === "manual" ? "a capture" : SOURCE_NAME[c.source]}${c.who ? ` · ${c.who}` : ""}:** ${title}`,
     c.why ?? "",
-    c.excerpt && linearChoices().quote_source ? c.excerpt.split("\n").map((line) => `> ${line}`).join("\n") : "",
+    c.excerpt && linearChoices().quote_excerpt ? c.excerpt.split("\n").map((line) => `> ${line}`).join("\n") : "",
     steps.length ? ["**Steps**", ...steps.map((s) => `- [ ] ${s}`)].join("\n") : "",
     due ? `**Due:** ${due}` : "",
   ].filter(Boolean).join("\n\n");
@@ -1549,10 +1550,15 @@ function decide(c: Candidate) {
   else void approve(c);
 }
 
+/** The card's Private box is ticked, and Settings → Linear still has a private team. */
+function isPrivate(d: ApproveIn): boolean {
+  return !!d.private && !!linearChoices().private_team_key;
+}
+
 /** The client label that approving this card creates first: the proposed one, unless the card picked
  *  a client, is Private, or its action creates no issue (close, update, a merge or drop plan). */
 function newClientLabel(c: Candidate, d: ApproveIn): string | null {
-  if ("client_label" in d || d.private || c.kind === "close" || c.kind === "comment") return null;
+  if ("client_label" in d || isPrivate(d) || c.kind === "close" || c.kind === "comment") return null;
   if (isLinked(c) && linkChoice(c).pick !== "new") return null;
   return c.new_client_label;
 }
@@ -1572,8 +1578,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
     : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind];
   const newClient = newClientLabel(c, d);
   const action = newClient ? `${label}, add label` : label;
-  const privateKey = linearChoices().private_team_key;
-  const privateTeam = state.meta?.teams.find((t) => t.key === privateKey)?.name ?? privateKey;
+  const privateOn = showFields && !!linearChoices().private_team_key;
 
   const titleEl = acting
     ? h("div", { class: "title-static" },
@@ -1633,8 +1638,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && clientSelect(newClient ? NEW_CLIENT : val("client_label") ?? null, (v) => {
         if (v === NEW_CLIENT) delete d.client_label; else d.client_label = v;
         render();          // the box, the button and the list chip follow the pick
-      }, c.new_client_label, `client-${c.id}`),
-      showFields && !d.private && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
+      }, isPrivate(d) ? null : c.new_client_label, `client-${c.id}`),
+      showFields && !isPrivate(d) && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
       // A task with no date shows the date approve gives it (today, unless Settings says none). A cleared field stays empty.
@@ -1645,8 +1650,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
         h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
           onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
         "For today"),
-      showFields && privateKey && h("label", { class: "for-today", title: `Create the issue in ${privateTeam}, with no quote, no new client label and no project` },
-        h("input", { type: "checkbox", checked: !!d.private, disabled: busy,
+      privateOn && h("label", { class: "for-today", title: "Create the issue in your private team, with no excerpt, no new client label and no project" },
+        h("input", { type: "checkbox", checked: !!d.private, disabled: busy, "data-focus": `private-${c.id}`,
           onchange: (e: Event) => { d.private = (e.target as HTMLInputElement).checked; render(); } }),
         "Private"),
       h("span", { class: "spacer" }),
@@ -1656,7 +1661,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩`
-            : showFields && d.private ? `Creates the issue in ${privateTeam}. ⌘↩` : "⌘↩",
+            : showFields && isPrivate(d) ? "Creates the issue in your private team. ⌘↩" : "⌘↩",
         }, busy ? "Working…" : action),
       ),
     ),
@@ -4320,7 +4325,8 @@ async function start() {
   invalidateInsights();          // a kept Insights tab loaded before the backend answered
   // Daylight theme: a location from config.toml, if set; otherwise it stays on the time zone.
   onDaylightPhase(() => renderHeader());
-  void loadSettings().then(() => renderHeader());       // the sweep's schedule, for "next 12pm"
+  // The sweep's schedule (for "next 12pm"), and Settings → Linear for the Inbox cards.
+  void loadSettings().then(() => { if (editing()) renderHeader(); else render(); });
   api.daylight().then(({ location }) => {
     setDaylightLocation(location);
     if (currentTheme() === "daylight") { applyTheme(); renderHeader(); }
