@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from todohub import claude_code, config, schedule
+from todohub import claude_code, config, schedule, sweep
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
@@ -183,6 +183,54 @@ def test_settings_api_prompts():
     assert client.put("/api/settings/prompts/other", json={"prompt": "x"}).status_code == 422
     client.put("/api/settings/prompts/code", json={"prompt": config.DEFAULT_CODE_PROMPT})
     assert config.read_overrides()["start"]["code_prompt"] == ""      # a later default still reaches this user
+
+
+def test_settings_api_source_prompts():
+    client, settings, _ = client_for()
+    client.get("/api/meta")                                             # the app reads the name from Linear on start
+    sources = {s["key"]: s for s in client.get("/api/settings").json()["sources"]}
+    assert sources["github"]["prompt"] is None                          # Claude never reads GitHub
+    slack = sources["slack"]["prompt"]
+    assert slack["text"] == slack["default"] == sweep.SOURCE_PROMPTS["slack"] and not slack["custom"]
+    assert slack["values"]["first_name"] == "Ada" and slack["values"]["since"] and slack["after"] == ""
+    assert sources["linear"]["prompt"]["after"] == "(the new mentions, read when the sweep runs)"
+    custom = slack["default"].replace("@-mention him;", "@-mention him or @data-team;")
+    r = client.put("/api/settings/source-prompts/slack", json={"prompt": f" {custom}\n"})
+    assert r.status_code == 200
+    saved = next(s for s in r.json()["sources"] if s["key"] == "slack")["prompt"]
+    assert saved["text"] == custom and saved["custom"]
+    client.put("/api/settings/source-prompts/grain", json={"prompt": "### Grain\nRead {first_name}'s meetings."})
+    assert load_settings().source_prompts == {"slack": custom, "grain": "### Grain\nRead {first_name}'s meetings."}
+    client.put("/api/settings/source-prompts/slack", json={"prompt": sweep.SOURCE_PROMPTS["slack"]})
+    assert config.read_overrides()["source_prompts"]["slack"] == ""     # a later default still reaches this user
+    r = client.put("/api/settings/source-prompts/grain", json={"prompt": ""})
+    assert next(s for s in r.json()["sources"] if s["key"] == "grain")["prompt"]["text"] == sweep.SOURCE_PROMPTS["grain"]
+    assert settings.source_prompts == {}
+    assert client.get("/api/settings").json()["every_source"] == {
+        "text": "", "default": "", "values": {"first_name": "Ada"}, "after": "", "custom": False, "default_changed": False}
+    r = client.put("/api/settings/every-source", json={"prompt": " Board topics go in the Exec project. "})
+    assert r.json()["every_source"]["text"] == "Board topics go in the Exec project." and r.json()["every_source"]["custom"]
+    assert load_settings().every_source_rules == "Board topics go in the Exec project."
+    assert client.put("/api/settings/every-source", json={"prompt": ""}).json()["every_source"]["text"] == ""
+    assert "every" not in config.read_overrides().get("replaced_defaults", {})
+    for key in ("github", "every"):
+        assert client.put(f"/api/settings/source-prompts/{key}", json={"prompt": "x"}).status_code == 404
+    assert client.put("/api/settings/source-prompts/slack", json={"prompt": "x" * 8001}).status_code == 422
+
+
+def test_a_new_default_shows_on_a_custom_prompt_until_the_next_save(monkeypatch):
+    client, settings, _ = client_for()
+    slack = lambda: next(s for s in client.get("/api/settings").json()["sources"] if s["key"] == "slack")["prompt"]
+    client.put("/api/settings/source-prompts/slack", json={"prompt": "### Slack\nRead @data-team too."})
+    assert settings.replaced_defaults == {"slack": sweep.SOURCE_PROMPTS["slack"]} and not slack()["default_changed"]
+    monkeypatch.setitem(sweep.SOURCE_PROMPTS, "slack", "### Slack: a new default\n{since}")    # a later release
+    assert slack()["default_changed"] and slack()["default"] == "### Slack: a new default\n{since}"
+    client.put("/api/settings/source-prompts/slack", json={"prompt": "### Slack\nRead @data-team too."})
+    assert not slack()["default_changed"]
+    client.put("/api/settings/source-prompts/slack", json={"prompt": ""})
+    assert settings.replaced_defaults == {} and config.read_overrides()["replaced_defaults"] == {"slack": ""}
+    monkeypatch.setitem(sweep.SOURCE_PROMPTS, "slack", "### Slack: a third default")
+    assert not slack()["default_changed"]                                   # no custom prompt: the default applies
 
 
 def test_settings_api_about_you(tmp_home):

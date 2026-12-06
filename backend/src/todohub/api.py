@@ -41,7 +41,7 @@ from .selfcmd import self_command
 from .sources import SourceError
 from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
-from .sweep import _env, next_working_day
+from .sweep import SOURCE_PROMPTS, User, _env, next_working_day, rules_values, source_prompt, sweep_starts
 from .tools import ToolError
 from .wrapup import previous_working_day
 
@@ -470,12 +470,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def reload_settings() -> None:
         settings.__dict__.update(load_settings().__dict__)
 
-    def save_override(section: str, value) -> None:
+    def save_override(**sections) -> None:
+        """Write these sections of settings.json in one write. A dict merges into a section that is a map of keys."""
         data = read_overrides()
-        if isinstance(value, dict) and isinstance(data.get(section), dict) and section in ("sources", "start"):
-            data[section] = {**data[section], **value}
-        else:
-            data[section] = value
+        for section, value in sections.items():
+            if (isinstance(value, dict) and isinstance(data.get(section), dict)
+                    and section in ("sources", "start", "source_prompts", "replaced_defaults")):
+                data[section] = {**data[section], **value}
+            else:
+                data[section] = value
         write_overrides(data)
         reload_settings()
 
@@ -484,9 +487,24 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def settings_body() -> dict:
         status = {o["source"]: o for o in db.source_overview([k for k, *_ in SOURCE_INFO])}
+        since, sinces = sweep_starts(settings, db)
+        user = User(db.get_meta("viewer_name", "").strip(), settings.about_me)     # run_user's warning is for runs
+
+        def prompt(k: str) -> dict | None:
+            """What the sweep sends for source k, its default, whether the prompt is yours, and whether the default
+            changed after you saved it; None for GitHub."""
+            if k not in SOURCE_PROMPTS:
+                return None
+            default, custom = SOURCE_PROMPTS[k], k in settings.source_prompts
+            return source_prompt(settings, user, k, sinces.get(k, since), "(the new mentions, read when the sweep runs)") | {
+                "default": default, "custom": custom,
+                "default_changed": custom and settings.replaced_defaults.get(k, default) != default}
+
         return {
             "sources": [{"key": k, "name": name, "reads": reads, "via": via, "state": source_state(settings, k),
-                         "status": status.get(k)} for k, name, reads, via in SOURCE_INFO],
+                         "status": status.get(k), "prompt": prompt(k)} for k, name, reads, via in SOURCE_INFO],
+            "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
+                             "custom": bool(settings.every_source_rules), "default_changed": False},
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
@@ -505,7 +523,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_source(key: str, body: SourceStateIn) -> dict:
         if key not in SOURCE_FIELDS:
             raise HTTPException(404, f"No source called {key}")
-        save_override("sources", {key: body.state})
+        save_override(sources={key: body.state})
         return settings_body()
 
     @app.put("/api/settings/schedule", dependencies=auth)
@@ -517,7 +535,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "The last sweep can't be before the first")
         if body.days not in SCHEDULE_DAYS:
             raise HTTPException(400, "days must be weekdays or every day")
-        save_override("schedule", body.model_dump())
+        save_override(schedule=body.model_dump())
         if scheduler.installed():
             try:
                 scheduler.install(settings)
@@ -538,13 +556,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Where Daylight follows the sun. Without both coordinates it uses the Mac's time zone."""
         if (body.latitude is None) != (body.longitude is None):
             raise HTTPException(400, "Give both latitude and longitude, or neither")
-        save_override("daylight", body.model_dump())
+        save_override(daylight=body.model_dump())
         return settings_body()
 
     @app.put("/api/settings/about-me", dependencies=auth)
     def set_about_me(body: AboutMeIn) -> dict:
         """What you do, which each Claude run reads after your name. It replaces about_me in config.toml."""
-        save_override("about_me", " ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
+        save_override(about_me=" ".join(body.about_me.split()))      # one line: it goes in a prompt's first sentence
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)
@@ -556,7 +574,24 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if kind == "chat" and prompt.startswith("/"):
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
         default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
-        save_override("start", {f"{kind}_prompt": "" if prompt == default else prompt})
+        save_override(start={f"{kind}_prompt": "" if prompt == default else prompt})
+        return settings_body()
+
+    @app.put("/api/settings/source-prompts/{key}", dependencies=auth)
+    def set_source_prompt(key: str, body: PromptIn) -> dict:
+        """Save the sweep prompt of a source, and the default it replaces. An empty prompt, or the default's text,
+        follows the default."""
+        if key not in SOURCE_PROMPTS:
+            raise HTTPException(404, f"{key} has no sweep prompt.")
+        prompt = body.prompt.strip()
+        custom = "" if prompt == SOURCE_PROMPTS[key] else prompt
+        save_override(source_prompts={key: custom}, replaced_defaults={key: custom and SOURCE_PROMPTS[key]})
+        return settings_body()
+
+    @app.put("/api/settings/every-source", dependencies=auth)
+    def set_every_source_rules(body: PromptIn) -> dict:
+        """Save the rules for every source, which Claude reads after the prompts of all sources. Empty: no rules."""
+        save_override(every_source_rules=body.prompt.strip())
         return settings_body()
 
     @app.post("/api/settings/repos", dependencies=auth)
@@ -567,12 +602,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if top is None:
             raise HTTPException(400, f"Not a git repo: {claude_code.tilde(path)}")
         if top not in settings.repos:
-            save_override("start", {"repos": [*settings.repos, top]})
+            save_override(start={"repos": [*settings.repos, top]})
         return settings_body()
 
     @app.delete("/api/settings/repos", dependencies=auth)
     def remove_repo(repo: str) -> dict:
-        save_override("start", {"repos": [r for r in settings.repos if r != repo]})
+        save_override(start={"repos": [r for r in settings.repos if r != repo]})
         return settings_body()
 
     # ---- review queue -----------------------------------------------------------------

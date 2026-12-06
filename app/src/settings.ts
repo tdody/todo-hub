@@ -3,9 +3,9 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AppSettings, Meta, Schedule, SettingsSource, Source, SourceState } from "./api";
+import type { AppSettings, Meta, Schedule, SettingsSource, Source, SourcePrompt, SourceState } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { h, link, pageHead, svg } from "./dom";
+import { h, link, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
@@ -248,12 +248,17 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
   const rows = listed.map((s) => {
     const on = s.state === "on";
     const key = `src-${s.key}`;
+    const status = statusLine(s, ctx);
+    if (s.prompt?.custom) status.append(h("span", { class: "set-custom" }, "custom prompt"));
+    if (s.prompt?.default_changed) status.append(h("span", { class: "set-custom set-stale" }, "default changed"));
     return h("div", { class: `set-src${on ? "" : " paused"}` },
       badge(s),
-      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), statusLine(s, ctx)),
+      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status),
       h("span", { class: "set-src-acts" },
         h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === key,
           onclick: () => setState(s, "removed", ctx) }, "Remove"),
+        s.prompt ? h("button", { type: "button", class: "link-btn set-prompt-btn", "aria-haspopup": "dialog",
+          "data-focus": `prompt-${s.key}`, onclick: () => openPrompt(s.key, s.name, s.prompt!, ctx) }, "Prompt") : "",
         s.status?.ok === false && s.via.includes("claude.ai")
           ? link("Open claude.ai ↗", CONNECTORS_URL, "link-btn") : "",
         h("button", { type: "button", class: "link-btn", disabled: !on || running,
@@ -267,10 +272,158 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
     addMenu,
     rows.length ? h("div", { class: "set-src-list" }, ...rows)
       : h("p", { class: "set-sub" }, "No sources: the sweep has nothing to read. Use + Add a source."),
+    listed.some((s) => s.prompt) ? h("div", { class: "set-every" },
+      h("div", { class: "set-every-main" }, h("span", { class: "set-src-name" }, "Every source"),
+        h("span", { class: "set-sub set-every-text" }, d.every_source.text || "No rules. Claude reads rules here after the prompts of all sources.")),
+      h("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", "data-focus": "prompt-every",
+        onclick: () => openPrompt("every", "Every source", d.every_source, ctx) }, d.every_source.text ? "Edit rules" : "Add rules")) : "",
     h("div", { class: "set-btns" },
       h("button", { type: "button", class: "ghost small-btn", disabled: running || !listed.some((s) => s.state === "on"),
         onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Check all now"),
       link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "ghost-btn small-btn")));
+}
+
+// ---- sweep prompts ------------------------------------------------------------------------------
+const PLACEHOLDER = /\{(\w+)\}/g;
+// What Claude misses when a prompt drops a placeholder that its default has.
+const NEEDS: Record<string, string> = {
+  since: "Claude does not know where to start reading",
+  since_utc: "Claude does not know where to start reading",
+  prep_day: "Claude does not know which day to prepare",
+  prep_date: "Claude does not know which day to prepare",
+  today: "Claude does not know today's date for the agenda",
+  time_zone: "Claude reads the calendar in the wrong time zone",
+};
+const sourcePromptDrafts: Record<string, string> = {};   // typed, not saved yet; kept when the dialog closes
+
+function placeholders(text: string): string[] {
+  return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1]))];
+}
+
+/** Warnings for a prompt: placeholders of the default that it lacks, and braces that are not placeholders. */
+function promptWarnings(text: string, p: SourcePrompt): HTMLElement[] {
+  if (!text.trim()) return [];
+  const has = placeholders(text);
+  const line = (...children: (string | Node)[]) => h("p", { class: "set-sub set-warn" }, ...children);
+  return [
+    ...placeholders(p.default).filter((n) => n !== "first_name" && !has.includes(n))
+      .map((n) => line("Without ", h("code", {}, `{${n}}`), `, ${NEEDS[n] ?? "Claude does not get its value"}.`)),
+    ...has.filter((n) => !Object.hasOwn(p.values, n))
+      .map((n) => line(h("code", {}, `{${n}}`), " is not a placeholder. Claude gets it as typed.")),
+  ];
+}
+
+/** The prompt as the sweep sends it: each placeholder filled in and marked. */
+function filledPrompt(text: string, values: Record<string, string>): Node[] {
+  const out: Node[] = [];
+  let at = 0;
+  for (const m of text.matchAll(PLACEHOLDER)) {
+    if (!Object.hasOwn(values, m[1])) continue;
+    out.push(document.createTextNode(text.slice(at, m.index)), h("mark", { class: "set-fill", title: m[0] }, values[m[1]]));
+    at = m.index! + m[0].length;
+  }
+  out.push(document.createTextNode(text.slice(at)));
+  return out;
+}
+
+/** The Prompt dialog: Edit the source's part of the sweep prompt (``key`` "every": the rules for every source), or
+ *  see what Claude gets now. Saving an empty box, or the default's text, goes back to the default. Esc, × and the
+ *  backdrop keep what you typed for the next open; Cancel drops it. */
+function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx) {
+  const every = key === "every";
+  const draft = sourcePromptDrafts[key];
+  const grow = () => { box.style.height = "auto"; box.style.height = `${Math.min(box.scrollHeight + 2, 440)}px`; };
+  let shown = "";
+  const warn = () => {
+    const now = promptWarnings(box.value, p);
+    const text = now.map((e) => e.textContent).join("\n");
+    if (text !== shown) { shown = text; warnings.replaceChildren(...now); }   // a live region: change it only when it changes
+  };
+  const box = h("textarea", {
+    class: "set-input set-prompt", rows: 3, value: draft ?? p.text, maxLength: 8000,
+    "aria-label": every ? "Rules for every source" : `${name} prompt`,
+    placeholder: every ? "Anything about the board goes in the Exec project, whatever the source." : "",
+    oninput: () => { sourcePromptDrafts[key] = box.value; grow(); warn(); },
+    onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(box.value); } },
+  }) as HTMLTextAreaElement;
+  box.spellcheck = false;          // not a prop: h() would set the string "false", which is true
+  const warnings = h("div", { role: "status" });
+  const tokens = Object.keys(p.values).map((t) => h("button", {
+    type: "button", class: "set-token", title: `Put {${t}} at the cursor`,
+    onclick: () => { box.setRangeText(`{${t}}`, box.selectionStart, box.selectionEnd, "end"); box.focus(); box.dispatchEvent(new Event("input")); },
+  }, h("code", {}, `{${t}}`), h("span", {}, (p.values[t] ?? "").split("\n")[0])));
+  const newDefault = h("pre", { class: "set-prompt-preview", hidden: true }, p.default);
+  const showDefault = h("button", { type: "button", class: "link-btn", "aria-expanded": "false", onclick: () => {
+    newDefault.hidden = !newDefault.hidden;
+    showDefault.textContent = newDefault.hidden ? "Show the new default" : "Hide the new default";
+    showDefault.setAttribute("aria-expanded", String(!newDefault.hidden));
+  } }, "Show the new default");
+  const edit = [
+    h("p", { class: "set-sub" }, every
+      ? "Claude reads these rules after the prompts of all sources: for example, where a kind of task goes, or what never goes in an excerpt."
+      : `What Claude is told when it reads ${name}. The rest of the sweep prompt stays the same.${p.after ? " What TodoHub fetched comes after it, as data." : ""}`),
+    p.default_changed ? h("div", { class: "set-stale-note" }, h("p", { class: "set-sub set-warn" },
+      "The default changed after you saved this prompt. A new save removes this note. ", showDefault), newDefault) : "",
+    draft !== undefined && draft !== p.text ? h("p", { class: "set-sub" }, "These edits are not saved yet. Cancel drops them.") : "",
+    box, tokens.length ? h("div", { class: "set-tokens" }, h("span", { class: "set-sub" }, "Placeholders"), ...tokens) : "", warnings,
+  ];
+  const body = h("div", { class: "set-prompt-body", role: "tabpanel", id: "prompt-panel" });
+  let tab: "edit" | "see" = "edit";
+  const tabButton = (id: "edit" | "see", label: string) => h("button", {
+    type: "button", role: "tab", id: `prompt-tab-${id}`, "aria-controls": "prompt-panel", onclick: () => { tab = id; show(); },
+  }, label);
+  const tabs = [tabButton("edit", "Edit"), tabButton("see", "What Claude gets now")];
+  const show = () => {
+    tabs.forEach((t, n) => {
+      const on = (n === 0) === (tab === "edit");
+      t.classList.toggle("on", on); t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1;
+    });
+    body.setAttribute("aria-labelledby", `prompt-tab-${tab}`);
+    const text = box.value.trim() || p.default;
+    body.replaceChildren(...(tab === "edit" ? edit : !text ? [h("p", { class: "set-sub" }, "No rules: Claude gets nothing more.")] : [
+      h("p", { class: "set-sub" }, every
+        ? "The rules as the next sweep sends them, under a heading, after the prompts of all sources. The marked parts are their values now."
+        : "The prompt as the next sweep sends it. The marked parts are its values now."),
+      h("pre", { class: "set-prompt-preview" }, ...filledPrompt(text, p.values),
+        ...(p.after ? ["\n\n", h("mark", { class: "set-fill" }, p.after)] : [])),
+    ]));
+  };
+  // The tabs are one Tab stop; the arrow keys move between them.
+  const tablist = h("div", { class: "page-tabs", role: "tablist", "aria-label": "Prompt view", onkeydown: (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    tab = tab === "edit" ? "see" : "edit";
+    show();
+    tabs[tab === "edit" ? 0 : 1].focus();
+  } }, ...tabs);
+  const saveBtn = h("button", { type: "button", class: "primary", onclick: () => void submit(box.value) }, "Save") as HTMLButtonElement;
+  const submit = async (text: string) => {
+    if (saveBtn.disabled) return;
+    const back = !text.trim() || text.trim() === p.default;
+    saveBtn.disabled = true;
+    await save(`prompt-${key}`, ctx, async () => {
+      const saved = await (every ? api.setEverySourceRules(text) : api.setSourcePrompt(key, text));
+      delete sourcePromptDrafts[key];
+      close();
+      return saved;
+    }, every ? (back ? "No rules for every source." : "Rules saved. The next sweep follows them for every source.")
+      : back ? `${name} prompt back to the default.` : `${name} prompt saved. The next sweep uses it.`);
+    saveBtn.disabled = false;
+    if (box.isConnected) box.focus();          // the save failed: the dialog is still open
+    else document.querySelector<HTMLElement>(`[data-focus="prompt-${key}"]`)?.focus();
+  };
+  const close = modal(every ? "Rules for every source" : `${name} prompt`, h("div", { class: "set-prompt-wrap" }, tablist, body), [
+    p.custom ? h("button", { type: "button", class: "link-btn small", onclick: () => void submit("") },
+      every ? "Clear the rules" : "Reset to default") : "",
+    h("span", { class: "spacer" }),
+    h("span", { class: "set-sub set-keys" }, h("kbd", {}, "⌘↵"), " saves"),
+    h("button", { type: "button", class: "ghost", onclick: () => { delete sourcePromptDrafts[key]; close(); } }, "Cancel"),
+    saveBtn,
+  ].filter(Boolean) as Node[], "set-prompt-dialog");
+  show();
+  warn();
+  grow();
+  box.focus();
 }
 
 // ---- schedule -----------------------------------------------------------------------------------
