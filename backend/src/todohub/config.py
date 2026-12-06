@@ -148,6 +148,9 @@ DEFAULT_CHAT_PROMPT = (
 @dataclass
 class Settings:
     team_key: str = ""
+    private_team_key: str = ""     # Settings → Linear: a card's Private box puts the issue in this team; "" = no box
+    quote_excerpt: bool = True     # a new issue quotes the card's excerpt; off, it only links to the source
+    due_today: bool = True         # a task with no date is due the day it is approved; off, it has no date
     client_label_group: str = "client"
     todo_state: str = "Todo"
     waiting_state: str = "Pending"
@@ -383,6 +386,15 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.daylight_place = str(day.get("place") or "")[:80]
         s.daylight_latitude = _coord(day.get("latitude"), 90)
         s.daylight_longitude = _coord(day.get("longitude"), 180)
+    linear = data.get("linear")
+    if isinstance(linear, dict):
+        if isinstance(linear.get("team_key"), str) and linear["team_key"]:
+            s.team_key = linear["team_key"]
+        if isinstance(linear.get("private_team_key"), str):
+            s.private_team_key = linear["private_team_key"]
+        for key in ("quote_excerpt", "due_today"):
+            if isinstance(linear.get(key), bool):
+                setattr(s, key, linear[key])
     if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty
         s.about_me = data["about_me"].strip()
     if isinstance(data.get("slack_groups"), list):

@@ -334,3 +334,13 @@ def test_issue_comments_reads_every_page():
 
     comments = Linear("lin_key", transport=transport(handler)).issue_comments("id-ENG-1")
     assert [c["body"] for c in comments] == ["a", "b"]
+
+
+def test_teams_lists_the_teams_by_name():
+    def handler(request):
+        assert "teams(first: 250)" in json.loads(request.content)["query"]
+        return httpx.Response(200, json={"data": {"teams": {"nodes": [
+            {"id": "t2", "key": "ME", "name": "my tasks", "private": True},
+            {"id": "t1", "key": "ENG", "name": "Engineering", "private": False}]}}})
+
+    assert [t["key"] for t in Linear("k", transport=transport(handler)).teams()] == ["ENG", "ME"]

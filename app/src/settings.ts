@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AppSettings, Meta, Schedule, SettingsSource, Source, SourcePrompt, SourceState } from "./api";
+import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -43,6 +43,32 @@ export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
 }
 
+/** Settings → Linear, once loaded; until then the defaults. */
+export function linearChoices(): LinearSettings {
+  return data?.linear ?? { team_key: "", private_team_key: "", quote_excerpt: true, due_today: true };
+}
+
+let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
+let teamsError = "";
+let teamsLoading = false;
+
+function loadTeams(ctx: SettingsCtx) {
+  teamsLoading = true;
+  teamsError = "";
+  api.teams()
+    .then((t) => { teams = t; })
+    .catch((e) => { teamsError = e instanceof ApiError ? e.message : String(e); })
+    .finally(() => { teamsLoading = false; ctx.rerender(); });
+}
+
+/** A Settings select that saves through ``key``: it is disabled while that save runs. */
+function setSelect(key: string, label: string, value: string | number, options: [string | number, string][],
+                   onPick: (v: string) => void): HTMLElement {
+  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key,
+    onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
+    ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
+}
+
 const CONNECTORS_URL = "https://claude.ai/settings/connectors";
 
 export function hourLabel(h: number): string {
@@ -76,6 +102,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
     ["you", "You", () => youSection(ctx)],
     ["appearance", "Appearance", () => appearance(ctx)],
     ["sources", "Sources", () => sources(data!, ctx)],
+    ["linear", "Linear", () => linearSection(ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
     ["tools", "Agent tools", () => toolsSection(ctx)],
     ["start", "Repos and prompts", () => startSection(ctx)],
@@ -98,7 +125,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
+    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -151,6 +178,53 @@ function youSection(ctx: SettingsCtx): HTMLElement {
         ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
       : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. ↵ saves."),
       data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
+}
+
+// ---- linear -------------------------------------------------------------------------------------
+function linearSection(ctx: SettingsCtx): HTMLElement {
+  const l = data!.linear;
+  if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
+  const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
+    const saved = await api.setLinear(change);
+    if ("team_key" in change) ctx.metaChanged();      // the statuses, projects and client labels follow the team
+    return saved;
+  }, done);
+  const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
+  // A saved team that Linear no longer lists still shows, so that picking another one saves.
+  const options = (key: string, list: Team[]): [string, string][] => [
+    ...(key && !list.some((t) => t.key === key) ? [[key, `${key} (not found in Linear)`] as [string, string]] : []),
+    ...list.map((t): [string, string] => [t.key, name(t)])];
+  const part = (label: string, sub: Node | string, control: Node | "") =>
+    h("div", { class: "set-start-part" }, h("div", { class: "set-label" }, label),
+      typeof sub === "string" ? h("p", { class: "set-sub" }, sub) : sub, control);
+  const privateTeam = teams?.find((t) => t.key === l.private_team_key);
+  const pickPrivate = (key: string) => {
+    const team = teams?.find((t) => t.key === key);
+    set({ private_team_key: key }, !key ? "No private team."
+      : team && !team.private ? `${team.name} is not private in Linear: its members see these issues.`
+      : "Private team saved. Each card has a Private box.");
+  };
+  return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
+    teams ? part("Team", "Approve puts new issues here, assigned to you.",
+      setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
+        (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
+    teams ? part("Private team", privateTeam && !privateTeam.private
+      ? h("p", { class: "set-sub set-warn" }, `${privateTeam.name} is not a private team in Linear, so its members see these issues.`)
+      : "Each card gets a Private box. A private issue goes here, with no excerpt, no new client label and no project.",
+      setSelect("linear", "Private team", l.private_team_key,
+        [["", "None"], ...options(l.private_team_key, teams.filter((t) => t.key !== l.team_key))], pickPrivate)) : "",
+    teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
+      : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
+      teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),
+    part("What the issue shows", "The excerpt is the message text on the card. Off: the issue only links to the message, email or meeting.",
+      h("label", { class: "set-row-inline" },
+        h("input", { type: "checkbox", class: "set-check", checked: l.quote_excerpt, disabled: busy === "linear",
+          onchange: () => set({ quote_excerpt: !l.quote_excerpt }, l.quote_excerpt ? "Issues link to the source only." : "Issues quote the excerpt.") }),
+        "Quote the excerpt")),
+    part("A task with no date", "Due today shows late in Linear the next day if it is not done.",
+      setSelect("linear", "Due date of a task with no date", l.due_today ? "today" : "none",
+        [["today", "Due the day you approve it"], ["none", "No due date"]],
+        (v) => set({ due_today: v === "today" }, "Saved."))));
 }
 
 // ---- appearance ---------------------------------------------------------------------------------
@@ -452,9 +526,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
       s.installed ? "Schedule saved. The Mac uses the new hours from now on." : "Schedule saved.");
   };
   const select = (label: string, value: string | number, options: [string | number, string][], onPick: (v: string) => void) =>
-    h("select", { class: "set-select", "aria-label": label, disabled: busy === "schedule",
-      onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
-      ...options.map(([v, t]) => h("option", { value: String(v), selected: String(v) === String(value) }, t)));
+    setSelect("schedule", label, value, options, onPick);
   const hours: [number, string][] = Array.from({ length: 18 }, (_, n) => n + 5).map((x) => [x, hourLabel(x)]);
   const controls = h("div", { class: "set-sched-form" },
     h("div", { class: "set-f" }, h("label", {}, "Sweep"),
