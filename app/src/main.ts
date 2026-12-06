@@ -12,7 +12,7 @@ import { currentSchedule, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
-import { closedType, dueLabel, isoDay, isOpen, localToday, when } from "./issues";
+import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
 import { detailBody, details, loadDetail, paneKey, postToUndoIn, rebuildKeepingPane, setDescription, setupPane, titleField } from "./pane";
 import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setupStart, startItems, startPopover } from "./start";
 import { renderMarkdown } from "./markdown";
@@ -533,6 +533,7 @@ async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerende
       : "title" in change ? "renamed"
       : "description" in change ? "description saved"
       : "client" in change ? `moved to ${updated.client ?? "Dev"}`
+        + ("project" in change ? `, project ${updated.project ? `set to ${updated.project}` : "cleared"}` : "")
       : "project" in change ? (updated.project ? `project set to ${updated.project}` : "project cleared")
       : updated.due_date ? `due ${dayAndDate(updated.due_date)}${issue.due_date ? ` · was ${dayAndDate(issue.due_date)}` : ""}` : "due date cleared";
     offerUndo(`${issue.identifier} ${what}`, `${issue.identifier} change reverted`, async () => {
@@ -2248,14 +2249,20 @@ function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
 }
 
 // ---- the reading pane's fields row (the rest of the pane is in pane.ts) --------------------------
-/** Status, priority, due date, client and project: the fields both reading panes edit in place. */
+/** Status, priority, due date, client and project: the fields both reading panes edit in place.
+ *  In the client's own project, the project follows the client and its field stays quiet. */
 function issueFields(i: Issue): HTMLElement[] {
+  const own = isInOwnProject(i);
+  const project = projectSelect(i.project, (v) => void editIssue(i, { project: v }));
+  project.classList.toggle("own-project", own);
   return [
     statusPill(i, (id) => { details.delete(i.id); void editIssue(i, { state_id: id }); }),
     priorityPill(i.priority, (v) => void editIssue(i, { priority: v })),
     dateInput(i.due_date, (v) => void editIssue(i, { due_date: v }), dueClass(i.due_date)),
-    clientSelect(i.client, (v) => void editIssue(i, { client: v })),
-    projectSelect(i.project, (v) => void editIssue(i, { project: v })),
+    clientSelect(i.client, (v) => void editIssue(i, own
+      ? { client: v, project: v && state.meta?.projects.includes(v) ? v : null }
+      : { client: v })),
+    project,
   ];
 }
 
@@ -3303,9 +3310,9 @@ function todayView(): HTMLElement {
       : h("div", { class: "td-cols" }, todayQueue(ctx), todayStage(ctx)));
 }
 
-/** The reading pane for one issue (Today, Client and Dev): its ID, client or project and slips,
- *  the title, one row with status, priority, due date, client and project, then Block time (on
- *  Today) or Add to Today, and ⋯; below, the description, sub-issues and comments. */
+/** The reading pane for one issue (Today, Client, Dev and Calendar): its ID, client or project and
+ *  slips, the title, one row with issueFields, then Block time (on Today) or Add to Today, and ⋯;
+ *  below, the description, sub-issues and comments. */
 function issuePane(i: Issue): HTMLElement {
   const t = state.today.find((x) => x.issue_id === i.id);
   loadDetail(i.id);
@@ -3323,7 +3330,7 @@ function issuePane(i: Issue): HTMLElement {
     h("span", { class: "tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"), [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
       state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id])),
     titleField(i, "h3"),
-    // One row: status, priority, due date, client, project, then Block time (or Add to Today) and ⋯.
+    // One row: issueFields, then Block time (or Add to Today) and ⋯.
     h("div", { class: "tl-fields" }, ...issueFields(i),
       h("span", { class: "tl-actions" },
         t ? blockControls(t) : h("button", { class: "ghost small-btn", title: "Star it for Today (then you can block time for it)",
@@ -3566,7 +3573,7 @@ function sidebarProjects(): { name: string; open: number; late: number }[] {
   const today = localToday();
   const by = new Map<string, { open: number; late: number }>();
   for (const i of state.issues) {
-    if (!i.project || !isOpen(i) || i.project === i.client) continue;
+    if (!i.project || !isOpen(i) || isInOwnProject(i)) continue;
     const p = by.get(i.project) ?? { open: 0, late: 0 };
     p.open += 1;
     if (i.due_date && i.due_date < today) p.late += 1;
