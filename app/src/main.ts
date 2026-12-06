@@ -4274,6 +4274,7 @@ async function start() {
     render();
     return;
   }
+  invalidateInsights();          // a kept Insights tab loaded before the backend answered
   // Daylight theme: a location from config.toml, if set; otherwise it stays on the time zone.
   onDaylightPhase(() => renderHeader());
   void loadSettings().then(() => renderHeader());       // the sweep's schedule, for "next 12pm"

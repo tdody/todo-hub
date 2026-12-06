@@ -6,6 +6,7 @@ use std::fs;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -18,8 +19,8 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 const HIDDEN: &str = "--hidden";
 /// The argument that Update and restart adds: open on this tab.
 const TAB: &str = "--tab=";
-/// The window's size and position are kept between runs. Not VISIBLE: Open at Login starts with no window.
-const WINDOW_STATE: StateFlags = StateFlags::all().difference(StateFlags::VISIBLE);
+/// The window's size and position are kept between runs.
+const WINDOW_STATE: StateFlags = StateFlags::SIZE.union(StateFlags::POSITION);
 
 /// The running backend. It sits behind a lock because View → Reload restarts it.
 struct Backend(Mutex<BackendState>);
@@ -169,9 +170,13 @@ fn set_tray_count(app: tauri::AppHandle, count: u32) {
     }
 }
 
-/// The tab that Update and restart asked for, if any.
+/// The tab that Update and restart asked for, if any. Only the first page load gets it, so a reload opens on Inbox.
 #[tauri::command]
 fn start_tab() -> Option<String> {
+    static GIVEN: AtomicBool = AtomicBool::new(false);
+    if GIVEN.swap(true, Ordering::Relaxed) {
+        return None;
+    }
     std::env::args().find_map(|a| a.strip_prefix(TAB).map(String::from))
 }
 
@@ -365,7 +370,13 @@ fn main() {
             Some(vec![HIDDEN]),
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(WINDOW_STATE).build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(WINDOW_STATE)
+                // An absolute path: the plugin joins it to its own folder, so the file goes to the TodoHub folder.
+                .with_filename(todohub_home().join("window-state.json").to_string_lossy())
+                .build(),
+        )
         .manage(start_backend())
         .invoke_handler(tauri::generate_handler![backend_info, set_tray_count, start_tab, restart_shown])
         .setup(|app| {
