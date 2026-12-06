@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from todohub import stats, tools
 from todohub.config import load_settings
@@ -166,3 +166,27 @@ def test_sky_groups_issues_and_pull_requests():
     assert stars[1] == {"kind": "closed", "group": "Forecast models", "at": "2026-11-12T14:00:00Z", "ref": "ENG-2",
                         "title": "Title ENG-2", "weight": 2}
     assert stars[0]["weight"] == 120
+
+
+def test_last_touched_counts_only_my_work_before_today():
+    before = datetime(2026, 12, 8, tzinfo=stats.local_tz())          # Tuesday's midnight in New York
+    h = lambda at, who="me", **change: {"createdAt": at, "actor": {"id": who} if who else None, **change}
+    c = lambda at, who="me": {"createdAt": at, "user": {"id": who}}
+    node = lambda ident, history=(), comments=(): {"id": f"id-{ident}", "identifier": ident,
+                                                    "history": {"nodes": list(history)}, "comments": {"nodes": list(comments)}}
+    data = {"viewer": {"id": "me"}, "issues": {"nodes": [
+        node("ENG-427", [h("2026-12-07T23:31:00.000Z", toStateId="s-ip")]),                        # Mon 6:31 PM
+        node("ENG-418", [h("2026-12-07T20:10:00.000Z", toTitle="Fix the export"),                  # Mon 3:10 PM
+                         h("2026-12-07T23:45:00.000Z", fromDueDate="2026-12-08", toDueDate="2026-12-10")],   # Set due: planning
+             [c("2026-12-08T02:00:00.000Z", "jordan")]),                                           # a teammate, 9 PM
+        node("ENG-433", [h("2026-12-08T13:00:00.000Z", toStateId="s-rev")],                        # Tue 8 AM: today
+             [c("2026-12-07T15:05:00.000Z")]),                                                     # Mon 10:05 AM
+        node("ENG-421", [h("2026-12-07T19:00:00.000Z", None, toStateId="s-ip"),                    # an integration
+                         h("2026-12-07T18:20:00.000Z", fromDueDate="2026-12-07", toDueDate="2026-12-09", toStateId="s-ip")]),
+        node("ENG-409"),
+    ]}}
+    out = stats.last_touched(data, before)
+    assert [i["identifier"] for i in out] == ["ENG-409", "ENG-433", "ENG-421", "ENG-418", "ENG-427"]
+    assert [i["touched_at"] for i in out] == [None, "2026-12-07T15:05:00.000Z", "2026-12-07T18:20:00.000Z",
+                                              "2026-12-07T20:10:00.000Z", "2026-12-07T23:31:00.000Z"]
+    assert out[0]["id"] == "id-ENG-409"

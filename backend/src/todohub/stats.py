@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .linear import name_key
@@ -115,6 +115,29 @@ def due_slips(issues: list[dict], client_group: str = "client") -> dict:
             "changes": changes,
         }
     return out
+
+
+def _utc(iso: str) -> datetime:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def last_touched(data: dict, before: datetime) -> list[dict]:
+    """The issues of ``data`` (Linear.touches) as {id, identifier, touched_at}, oldest touch first, no touch first.
+    ``touched_at`` is the later of my newest history entry and my newest comment before ``before``. An entry that
+    changes only the due date is planning (the "Set due" buttons), so it does not count."""
+    me = data["viewer"]["id"]
+
+    def planning(h: dict) -> bool:
+        return bool(h.get("fromDueDate") or h.get("toDueDate")) and not (
+            h.get("toStateId") or h.get("toTitle") or h.get("updatedDescription") or h.get("toPriority") is not None)
+
+    out = []
+    for n in data["issues"]["nodes"]:
+        times = [h["createdAt"] for h in n["history"]["nodes"] if (h.get("actor") or {}).get("id") == me and not planning(h)]
+        times += [c["createdAt"] for c in n["comments"]["nodes"] if (c.get("user") or {}).get("id") == me]
+        mine = [t for t in times if _utc(t) < before]
+        out.append({"id": n["id"], "identifier": n["identifier"], "touched_at": max(mine, key=_utc) if mine else None})
+    return sorted(out, key=lambda i: _utc(i["touched_at"]) if i["touched_at"] else datetime.min.replace(tzinfo=timezone.utc))
 
 
 def balance(completed: list[dict], weeks: int = 8, today: date | None = None, target: float = 0.5) -> dict:

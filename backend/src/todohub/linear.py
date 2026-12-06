@@ -262,6 +262,25 @@ class Linear:
             ["viewer", "assignedIssues"],
         )
 
+    def touches(self, ids: list[str]) -> dict:
+        """The viewer's id, and these issues while open, with their history and comments (stats.last_touched)."""
+        # shortcut: reads 100 history entries and 100 comments per issue, the newest; enough for a day's work
+        return self.gql(
+            """
+            query($ids: [ID!]) {
+              viewer { id }
+              issues(first: 50, filter: { id: { in: $ids }, state: { type: { nin: ["completed", "canceled", "duplicate"] } } }) {
+                nodes {
+                  id identifier
+                  history(first: 100) { nodes { createdAt actor { id } fromDueDate toDueDate toStateId toTitle updatedDescription toPriority } }
+                  comments(first: 100) { nodes { createdAt user { id } } }
+                }
+              }
+            }
+            """,
+            {"ids": ids},
+        )
+
     def my_completed_issues(self, since_iso: str) -> list[dict]:
         """Issues assigned to me that were completed (not canceled) since ``since_iso``."""
         return self._paginate(
