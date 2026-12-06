@@ -126,6 +126,30 @@ def test_gmail_section_when_configured(settings):
     assert "### Gmail" not in sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
 
 
+def test_a_custom_source_prompt_replaces_the_default(settings):
+    settings.source_prompts = {"slack": "### Slack since {since}\nAlso read @data-team for {first_name}. Keep {other}."}
+    text = sweep.source_sections(settings, ADA, datetime(2026, 11, 4, 15, 0, tzinfo=timezone.utc))
+    assert "Also read @data-team for Ada. Keep {other}." in text       # a name that is not a placeholder stays
+    assert "{since}" not in text and "slack_search_public_and_private" not in text
+    assert "### Grain: meetings since" in text                          # the other sources keep their default
+
+
+def test_the_rules_for_every_source_come_after_the_source_prompts(settings):
+    now = datetime.now(timezone.utc)
+    assert "### Rules for every source" not in sweep.source_sections(settings, ADA, now)
+    settings.source_prompts = {"every": "Board topics go in the Exec project. {first_name} decides."}
+    text = sweep.source_sections(settings, ADA, now)
+    assert text.endswith("### Rules for every source\nBoard topics go in the Exec project. Ada decides.")
+    assert "### Slack" in text
+    assert sweep.source_sections(settings.only("github"), ADA, now) == ""    # no source for Claude: no rules either
+
+
+def test_the_linear_prompt_gets_the_mentions_once(settings):
+    settings.source_prompts = {"linear": "### Linear for {first_name}\n{mentions}"}
+    text = sweep.source_sections(settings, ADA, datetime.now(timezone.utc), mentions="- ENG-1: \"{since}?\"")
+    assert "### Linear for Ada\n- ENG-1: \"{since}?\"" in text             # data from Linear is not filled in
+
+
 def test_capture_run(settings):
     run = sweep.run_capture(settings, "https://example.slack.com/archives/C9/p20")
     assert run["status"] == "ok" and run["trigger"] == "capture" and run["added"] == 1

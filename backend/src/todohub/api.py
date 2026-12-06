@@ -41,7 +41,7 @@ from .selfcmd import self_command
 from .sources import SourceError
 from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
-from .sweep import _env, next_working_day
+from .sweep import EVERY_SOURCE, SOURCE_PROMPTS, _env, next_working_day, prompt_values, run_user, sweep_starts
 from .tools import ToolError
 from .wrapup import previous_working_day
 
@@ -472,7 +472,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def save_override(section: str, value) -> None:
         data = read_overrides()
-        if isinstance(value, dict) and isinstance(data.get(section), dict) and section in ("sources", "start"):
+        if (isinstance(value, dict) and isinstance(data.get(section), dict)
+                and section in ("sources", "start", "source_prompts", "replaced_defaults")):
             data[section] = {**data[section], **value}
         else:
             data[section] = value
@@ -484,9 +485,24 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def settings_body() -> dict:
         status = {o["source"]: o for o in db.source_overview([k for k, *_ in SOURCE_INFO])}
+        since, sinces = sweep_starts(settings, db)
+        user = run_user(settings, db)
+
+        def prompt(k: str) -> dict | None:
+            """The sweep prompt of source k, its default, what each placeholder is now, and whether the default
+            changed after the prompt was saved; None for GitHub."""
+            if k not in SOURCE_PROMPTS:
+                return None
+            default = SOURCE_PROMPTS[k]
+            values = prompt_values(user, k, sinces.get(k, since), "(the new mentions, read when the sweep runs)")
+            return {"text": settings.source_prompts.get(k, default), "default": default, "values": values,
+                    "default_changed": k in settings.source_prompts and settings.replaced_defaults.get(k, default) != default}
+
         return {
             "sources": [{"key": k, "name": name, "reads": reads, "via": via, "state": source_state(settings, k),
-                         "status": status.get(k)} for k, name, reads, via in SOURCE_INFO],
+                         "status": status.get(k), "prompt": prompt(k)} for k, name, reads, via in SOURCE_INFO],
+            "every_source": {"text": settings.source_prompts.get(EVERY_SOURCE, ""), "default": "",
+                             "values": {"first_name": user.first_name}, "default_changed": False},
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
@@ -557,6 +573,18 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
         default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
         save_override("start", {f"{kind}_prompt": "" if prompt == default else prompt})
+        return settings_body()
+
+    @app.put("/api/settings/source-prompts/{key}", dependencies=auth)
+    def set_source_prompt(key: str, body: PromptIn) -> dict:
+        """Save the sweep prompt of a source, or the rules for every source ("every"). An empty prompt, or the
+        default's text, follows the default."""
+        if key not in SOURCE_PROMPTS and key != EVERY_SOURCE:
+            raise HTTPException(404, f"{key} has no sweep prompt.")
+        prompt = body.prompt.strip()
+        custom = "" if prompt == SOURCE_PROMPTS.get(key, "") else prompt
+        save_override("source_prompts", {key: custom})
+        save_override("replaced_defaults", {key: custom and SOURCE_PROMPTS.get(key, "")})
         return settings_body()
 
     @app.post("/api/settings/repos", dependencies=auth)

@@ -186,6 +186,8 @@ class Settings:
     review_prompt: str = DEFAULT_REVIEW_PROMPT
     chat_prompt: str = DEFAULT_CHAT_PROMPT
     repos: list[str] = field(default_factory=list)     # Start in Claude Code's repos: absolute top folders
+    source_prompts: dict[str, str] = field(default_factory=dict)   # Settings → Sources: a source's prompt, or "every"
+    replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each source prompt replaced, at its save
     # Settings page: each source's state ("on", "paused", "removed"); a source not listed follows
     # config.toml. And when the sweep runs on its own.
     source_states: dict[str, str] = field(default_factory=dict)
@@ -388,6 +390,10 @@ def apply_overrides(s: Settings, data: dict) -> None:
         for key in ("code_prompt", "review_prompt", "chat_prompt"):
             if isinstance(start.get(key), str) and start[key].strip():
                 setattr(s, key, start[key])
+    for section in ("source_prompts", "replaced_defaults"):
+        prompts = data.get(section)
+        if isinstance(prompts, dict):    # "" is a prompt reset to the default
+            setattr(s, section, {k: v for k, v in prompts.items() if isinstance(v, str) and v.strip()})
 
 
 def source_state(s: Settings, key: str) -> str:

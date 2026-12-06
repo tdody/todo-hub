@@ -313,6 +313,15 @@ export interface SettingsSource {
   via: string;                 // "claude.ai connector", "gh command", ...
   state: SourceState;
   status: SourceOverview | null;
+  prompt: SourcePrompt | null;   // its part of the sweep prompt; null for GitHub, which Claude never reads
+}
+
+/** A source's part of the sweep prompt: the text the sweep sends, the default, and what each {placeholder} is now. */
+export interface SourcePrompt {
+  text: string;
+  default: string;
+  values: Record<string, string>;
+  default_changed: boolean;  // a release changed the default after this custom prompt was saved
 }
 
 export interface Schedule {
@@ -329,6 +338,7 @@ export interface Schedule {
 
 export interface AppSettings {
   sources: SettingsSource[];
+  every_source: SourcePrompt;     // rules Claude reads after the prompts of all sources; empty by default
   schedule: Schedule;
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
@@ -709,6 +719,8 @@ export const api = {
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
+  setSourcePrompt: (key: string, prompt: string) =>
+    call<AppSettings>("PUT", `/api/settings/source-prompts/${key}`, { prompt }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
   removeRepo: (repo: string) => call<AppSettings>("DELETE", `/api/settings/repos?repo=${encodeURIComponent(repo)}`),
   daylight: () => call<{ location: { lat: number; lon: number; place: string } | null }>("GET", "/api/daylight"),

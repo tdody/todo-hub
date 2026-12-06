@@ -13,7 +13,7 @@ from datetime import datetime
 from .calendar_block import safe_title
 from .config import Settings
 from .db import DB
-from .sweep import ClaudeCodeError, hardening_flags, run_claude_code
+from .sweep import ClaudeCodeError, fill, hardening_flags, run_claude_code
 
 log = logging.getLogger("todohub.start")
 
@@ -93,7 +93,7 @@ def fill_prompt(template: str, issue: dict, pr: str = "") -> str:
     values = {"identifier": issue["identifier"], "title": issue["title"], "url": issue["url"]}
     if pr:
         values["pr"] = pr
-    return _TOKEN.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+    return fill(template, values)
 
 
 def fill_review_prompt(template: str, issue: dict | None, pr: str) -> str:
