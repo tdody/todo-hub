@@ -2,6 +2,17 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.15.0
+
+- **Your own sweep prompt for each source:** in **Settings → Sources**, a **Prompt** link (on hover) in each source row opens what the sweep tells Claude about that source. Change it to fit how you work: for example, add the Slack group handles that you belong to, or send one kind of task to a private project. Your text replaces the default. GitHub has no prompt, because Claude does not read it.
+  - **Edit** shows the full text with its placeholders, such as `{first_name}` and `{since}`, each with its value now. Click a placeholder to put it at the cursor. **What Claude gets now** shows the text with the values filled in.
+  - **Save** or **⌘↵** keeps your text, and the row then says "custom prompt". **Reset to default** goes back to the default.
+  - A warning shows when your text drops a placeholder of the default, such as `{since}`. The Linear mentions always come after your Linear prompt.
+  - Esc keeps what you typed for the next time you open the prompt. **Cancel** drops it.
+  - When a release changes a default that you replaced, the row also says "default changed", and the prompt has **Show the new default**. Save again to remove the note.
+- **Rules for every source:** **Every source**, under the list, holds rules that Claude reads after the prompts of all sources, for example "Anything about the board goes in the Exec project". It is empty at first: **Add rules** opens it.
+- **Dialogs:** when a dialog closes, the focus goes back to the button that opened it.
+
 ## v0.14.0
 
 - **Where you stopped yesterday:** the morning cover now shows the work left open on your last working day. Each issue from that day's Today list that is still open stands on the horizon as a moon, left to right in the order you last worked on it. A moon's phase is its status: new until work starts, half in progress, nearly full in review. Over the last moon, a small note says **You stopped here** with the time, then Claude's next step for it.
