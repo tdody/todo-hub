@@ -2536,7 +2536,9 @@ function ensureYesterday(day: string) {
       if (state.tab !== "today" || editing()) return;
       const row = document.activeElement?.closest<HTMLElement>(".td-sky.cover .pk")?.dataset.id;   // render() drops the focus
       render();
-      if (row) document.querySelector<HTMLElement>(`.td-sky.cover .pk[data-id="${row}"]`)?.focus({ preventScroll: true });
+      const el = row ? document.querySelector<HTMLElement>(`.td-sky.cover .pk[data-id="${row}"]`) : null;
+      el?.scrollIntoView({ block: "nearest" });                   // render() also resets the checklist's scroll
+      el?.focus({ preventScroll: true });
     })
     .catch(failed);
 }
