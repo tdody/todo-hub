@@ -1463,3 +1463,47 @@ def test_no_client_label_group_creates_no_issue(env):
     assert r.status_code == 502
     assert r.json()["error"] == "Couldn't create the client label Hooli: Linear has no label group named 'client'."
     assert fake.created == [] and db.get_candidate(cid)["new_client_label"] == "Hooli"
+
+
+# ---- the morning cover's moons ------------------------------------------------------------------
+def _touched(ident, at):
+    return {"id": f"id-{ident}", "identifier": ident, "comments": {"nodes": []},
+            "history": {"nodes": [{"createdAt": at, "actor": {"id": "me"}}]}}
+
+
+def _last_working_day(client):
+    from datetime import date
+    from todohub.wrapup import previous_working_day
+    return previous_working_day(date.fromisoformat(client.get("/api/today").json()["day"])).isoformat()
+
+
+def test_yesterday_orders_open_issues_by_my_last_touch(env):
+    client, db, fake, _ = env
+    day = _last_working_day(client)
+    db.set_today(day, ["id-ENG-1", "id-ENG-2", "id-ENG-3"])
+    db.set_meta("wrapups", {day: {"items": [{"identifier": "ENG-2", "action": "carry", "why": "", "next": "Rerun the export"}]}})
+    fake.touch_nodes = [_touched("ENG-1", "2020-01-03T10:00:00.000Z"), _touched("ENG-2", "2020-01-02T10:00:00.000Z")]  # ENG-3 closed
+    r = client.get("/api/yesterday").json()
+    assert fake.touches_asked == ["id-ENG-1", "id-ENG-2", "id-ENG-3"]
+    assert r == {"day": day, "error": None, "issues": [
+        {"issue_id": "id-ENG-2", "touched_at": "2020-01-02T10:00:00.000Z", "next": "Rerun the export"},
+        {"issue_id": "id-ENG-1", "touched_at": "2020-01-03T10:00:00.000Z", "next": None}]}
+
+
+def test_yesterday_keeps_the_seven_touched_last(env):
+    client, db, fake, _ = env
+    day = _last_working_day(client)
+    db.set_today(day, [f"id-ENG-{n}" for n in range(1, 10)])
+    fake.touch_nodes = [_touched(f"ENG-{n}", f"2020-01-0{n}T10:00:00.000Z") for n in range(1, 10)]
+    assert [i["issue_id"] for i in client.get("/api/yesterday").json()["issues"]] == [f"id-ENG-{n}" for n in range(3, 10)]
+
+
+def test_yesterday_without_a_list_or_without_linear(env, monkeypatch):
+    client, db, fake, _ = env
+    r = client.get("/api/yesterday").json()
+    assert r["issues"] == [] and r["error"] is None and not hasattr(fake, "touches_asked")     # no list: no Linear call
+    db.set_today(r["day"], ["id-ENG-1"])
+    def down(ids):
+        raise LinearError("Linear is down.")
+    monkeypatch.setattr(fake, "touches", down)
+    assert client.get("/api/yesterday").json() == {"day": r["day"], "issues": [], "error": "Linear is down."}

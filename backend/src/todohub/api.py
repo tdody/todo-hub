@@ -43,6 +43,7 @@ from .start import (StartError, claude_name, default_repo, fill_prompt, fill_rev
                     remember_repo, session_comment)
 from .sweep import _env, next_working_day
 from .tools import ToolError
+from .wrapup import previous_working_day
 
 TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 META_TTL_SECONDS = 600
@@ -1674,6 +1675,24 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "wrapup_run": todays_run("wrapup"),
             "checkin": (db.get_meta("checkins", {}) or {}).get(stats.week_start(date.fromisoformat(day)).isoformat()),
         }
+
+    @app.get("/api/yesterday", dependencies=auth)
+    def yesterday() -> dict:
+        """The morning cover's moons: the last working day's Today list, still open, in the order I last touched each
+        issue (stats.last_touched), with the wrap-up's next step. The 7 touched last, at most."""
+        today = date.fromisoformat(today_str())
+        day = previous_working_day(today).isoformat()
+        ids = [i["issue_id"] for i in db.get_today(day)]
+        if not ids:
+            return {"day": day, "issues": [], "error": None}
+        try:
+            data = linear_call(lambda l: l.touches(ids))
+        except HTTPException as exc:
+            return {"day": day, "issues": [], "error": str(exc.detail)}
+        steps = {i["identifier"]: i.get("next") for i in ((db.get_meta("wrapups", {}) or {}).get(day) or {}).get("items", [])}
+        return {"day": day, "error": None, "issues": [
+            {"issue_id": i["id"], "touched_at": i["touched_at"], "next": steps.get(i["identifier"])}
+            for i in stats.last_touched(data, stats.midnight(today))[-7:]]}
 
     def todays_run(kind: str) -> dict | None:
         """The latest "Re-plan" (or note or wrap-up "Redo") run, if it's from today: running, or how it ended."""
