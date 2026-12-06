@@ -412,20 +412,20 @@ Daylight's Day phase is the Light theme. Night sits on the Dark base, so its sta
 
 ## Layout
 
-The window is the sidebar beside the page. The sidebar is 224px wide by default: a drag on its right edge sets 200–400px, and the hide button shrinks it to the 60px icon column. It always leaves the page 600px of the window. The page is centered with a 1020px maximum and 16px/20px padding (80px at the bottom so toasts never cover the last row). The wide pages (Inbox, Today, Client, Dev and Pull requests) widen to 1560px with 28px sides, because a wide window should show more, not more empty margin.
+The window is the sidebar beside the page. The sidebar is 224px wide by default: a drag on its right edge sets 200–400px, and the hide button shrinks it to the 60px icon column. It always leaves the page 600px of the window. The page is centered with a 1020px maximum and 16px/20px padding (80px at the bottom so toasts never cover the last row). The wide pages (Inbox, Today, Client, Dev, Calendar and Pull requests) widen to 1560px with 28px sides, because a wide window should show more, not more empty margin.
 
 **List and reading pane.** The list takes the left column and the selected item opens on the right (columns 1fr and 1.05fr, 16px gap). The pane is sticky 12px from the top and scrolls on its own. Rows in the list sit 2px apart; groups are 22px apart, each led by a heading with a logo or initial, a bold name, a short summary and a hairline rule running to its action.
 
-**Today fits the window.** Today alone does not scroll as a page: the sky, Claude's note and the two columns fill the window height (480px minimum), and the list and the pane each scroll on their own. The list and the pane take the same columns as Client and Dev (1fr and 1.05fr, 16px apart).
+**Today and Calendar fit the window.** They do not scroll as a page. On Today the sky, Claude's note and the two columns fill the window height (480px minimum); on Calendar the head, then the day strip and the list beside the pane (List), or the late tray beside the grid (Month). The list and the pane each scroll on their own, in the same columns as Client and Dev (1fr and 1.05fr, 16px apart).
 
 **Page header.** Title and count on one line (32px minimum height), then underline tabs 22px apart on a hairline, with the filter (220px) at the right end of the tab line. There is no refresh button, except **Refresh all** on Pull requests, which sits before the filter, after the Group control.
 
 **Rhythm.** 2px between list rows, 6–10px between controls and inside rows, 12px around groups of controls, 16px between page sections, 22px between groups. The spacing tokens in the frontmatter are these steps.
 
-**Responsive behavior.** The window can shrink to 760×520. The width rules are container queries on the page, so they hold at every sidebar width. The numbers below are page widths: the window, less the sidebar, less the side padding. With the 224px sidebar, a 1120px window gives an 840px page on Inbox, Today, Client, Dev and Pull requests.
+**Responsive behavior.** The window can shrink to 760×520. The width rules are container queries on the page, so they hold at every sidebar width. The numbers below are page widths: the window, less the sidebar, less the side padding. With the 224px sidebar, a 1120px window gives an 840px page on Inbox, Today, Client, Dev, Calendar and Pull requests.
 
 - At a 1000px page and wider, Inbox rows add a clipped line of "why".
-- At a 720px page and narrower, the reading pane moves under the list. On Today the list is capped at 236px tall above the pane, the band drops its later meeting, and the morning cover's side margins narrow from 44px to 24px.
+- At a 720px page and narrower, the reading pane moves under the list. On Today the list is capped at 236px tall above the pane, the band drops its later meeting, and the morning cover's side margins narrow from 44px to 24px. On Calendar the list takes 45% of the height above the pane, the strip drops its weekday letters, and Month's late tray runs along the top.
 - In a window 820px or narrower, the sidebar is always the 60px column of icons, keeping only the urgent counts as small badges. The hide button gives the same column in a wider window.
 - At a 496px page and narrower, two-column panels stack.
 
@@ -520,6 +520,20 @@ A card for a customer that has no client label yet. Approving it creates the lab
 - **List item:** no border or fill at rest; hover shows a 60% Paper wash; selected becomes Paper with an accent-tinted border, the Selected row shadow and a 600 title. One line of 12px meta under the title.
 - **Reading pane:** Paper, Hairline border, 12px corners, 16px × 18px padding. The ID (a link), client or project, the 18px title, then one row of pills and fields, then actions above a hairline, then sections under uppercase labels.
 - **Links in Markdown:** accent text with a 75% accent underline, 3px below the text. Hover makes the line full accent and 2px thick. Never color alone: the accent is too close to Ink.
+
+### Calendar
+
+Due dates as a load you can see: the late pile and the busy day show before any one issue. List and Month show the same three working weeks, from this Monday (next Monday on a weekend).
+
+- **Day strip (List):** a cell for each working day, 3px apart and 9px between weeks, with **Late** first and **Later** last, each 1.35 times as wide. A cell is Paper with a Hairline border, 8px corners and the Whisper shadow, 66px tall: the weekday letter and date at 12px, the count at 16px and 700 (tabular), then a 7px dot for each issue, 3px apart: accent for Client, `--dev-dot` for Dev (the Insights Dev fill, darkened in Light and lightened in Dark to 3:1 on Paper). Today's date sits in an accent pill. Late is the late wash (`bad-bg`) with its count and dots in Alarm Red (Dev dots 70% red on the wash, 3:1 or more); Later sits on the Desk with no shadow. A ring (a 1.5px page-color gap, then the accent) marks the dot of the selected or just-moved issue. A key line under the strip names the dots.
+- **Day groups (List):** Client's group heading with the day's name (Late in Alarm Red, Today in Morning Amber ink), "Dec 10 · 6 due · 4 Client · 2 Dev" and the hairline rule; then Client's rows, with the due date in the meta line only under Late and Later.
+- **Month grid:** five weekday columns and two 28px weekend columns, three rows that fill the height, 1px Hairline gaps, 8px corners. Cells are Paper (past days 55% Paper on the Desk, weekends the Desk) with a 24px date line: today in an accent pill with "Today", and a count from 3 issues. A chip is 12px text on two lines at most, after the task avatar at 16px, 5px corners; hover is Shaded Paper; selected is an 8% accent wash, a 1px inset line tinted 45% toward the accent, and 600. Urgent and High chips take the 3px inset stripe. A full day folds the rest into **+N more**, never the selected or a moved chip.
+- **Late tray (Month):** a 188px column: "Late" in Alarm Red with its count, the drag hint under it, then short rows (avatar, the title on two lines, the date in Alarm Red, the ID, the client and the "pushed N×" pill). At a 720px page and narrower it is a row of 210px items that scrolls sideways.
+- **Popover (Month):** the reading pane, 380px wide, beside its day with the Popover shadow; a day's **+N more** opens the same popover with the day's rows.
+- **A moved issue** travels from its old place to its new one (420ms, exponential ease-out; skipped with Reduce motion), then keeps a 1.5px outline at 60% accent and an 8% accent wash until the pointer rests on it for 0.7s. In a drag, a copy of the row follows the pointer with the Menu shadow, and the day under it takes a 2px accent outline and a 7% accent wash.
+- **Quick dates:** small ghost buttons under the pane's fields, after "Move to": the next working day, the lightest working day this week and next Monday, each with its load ("Wed · 0 due, lightest"), and the `[` `]` keys at the right.
+- **The List / Month toggle** is the segmented control before the filter on the tab line; the All, Client and Dev tabs carry their counts. Month's range row sits above the grid: drawn chevrons around "Dec 7 – Dec 25", and "N due after … · Next 3 weeks ›" at the right.
+- **Toasts:** these pages fit the window, so the toasts sit over the bottom of the lists. Each list ends in 64px of space, and a row brought into view (a move, j/k, a switch of view) stops 104px above the bottom, clear of two toasts. Nothing that stays is placed at the bottom.
 
 ### The view strip (Pull requests)
 

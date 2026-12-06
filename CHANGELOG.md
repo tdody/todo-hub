@@ -2,6 +2,16 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.13.0
+
+- **Calendar:** a new page in the sidebar (⌘5) shows your open issues that have a due date, Client and Dev together, for the next three working weeks. The **List / Month** switch (or **v**) picks the view, and the app remembers it.
+  - **List:** a strip of days, with a dot for each issue and the late ones first. Under the strip, the issues are grouped by due day, beside the reading pane.
+  - **Month:** the late issues in a tray, and three weeks on a grid. Click an issue to read it in a popover.
+  - **Move a due date:** drag the issue onto a day. Or select it and press **]** or **[** to move it one working day, or **}** or **{** to move it one week. The pane also has quick dates. The date changes in Linear at once, and the toast has **Undo** (**⌘Z**).
+- **New shortcuts:** Calendar takes ⌘5, so Pull requests is now ⌘6, Insights is ⌘7 and Settings is ⌘8.
+- **Due date toast:** when you change a due date on any page, the toast now also gives the old date: "ENG-123 due Wed, Dec 9 · was Fri, Dec 4".
+- **Hide in Mine:** the **×** (or **x**) now also hides a pull request in **Pull requests → Mine**, as in To review. Under the list, "N hidden" now has a **Show** link, as the Inbox's snoozed list does.
+
 ## v0.12.0
 
 - **Due today by default:** a task card in the Inbox with no due date now shows today. **Approve**, and bulk approve, make the issue due on the day you approve it. To change that, clear the date or pick another one first. A date from the source stays, a waiting card keeps its follow-up date, and a merge never moves an issue's due date to today.
