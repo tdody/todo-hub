@@ -2,6 +2,12 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.17.0
+
+- **Updates keep your window:** after **Update and restart**, TodoHub opens on the tab that you had open, with the window at the same size and position. The window also keeps its size and position when you quit TodoHub and open it again. The update to v0.17.0 itself still opens on Inbox at the default size, because it runs the old code. The updates after it keep the window and the tab.
+- **The client's own project follows the client:** in the reading pane, an issue can be in its client's own project (the project with the client's name). There, the project dropdown stays hidden until you point at the row or move to it with Tab. When you change the client, the project changes to the new client's own project too, or to no project. The toast names both changes, and ⌘Z undoes both.
+- **Client and project dropdowns:** the clients with open work come first, in the sidebar's order, then the other clients, then **Dev / internal** at the end. The project list starts with the client's own project, then the projects with open work. A client issue no longer lists the own projects of other clients. A letter key on a closed dropdown no longer changes its value, so a page key such as **j** cannot change an issue's client by mistake. Point at a dropdown to read a long name.
+
 ## v0.16.0
 
 - **Slack groups:** **Settings → You** has a new field, **Slack groups**: the Slack user groups that include you, such as `@data-team, @analytics`. The sweep then also reads the messages that @-mention those groups. An ask to a group becomes a task for you, unless someone else in the thread took it on. A Slack prompt of your own can use the new placeholder `{slack_groups}`, and **Settings → You** tells you when it does not.
