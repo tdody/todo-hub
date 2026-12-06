@@ -194,7 +194,7 @@ def test_settings_api_source_prompts():
     assert slack["text"] == slack["default"] == sweep.SOURCE_PROMPTS["slack"] and not slack["custom"]
     assert slack["values"]["first_name"] == "Ada" and slack["values"]["since"] and slack["after"] == ""
     assert sources["linear"]["prompt"]["after"] == "(the new mentions, read when the sweep runs)"
-    custom = slack["default"].replace("@-mention him;", "@-mention him or @data-team;")
+    custom = slack["default"].replace("@-mention {first_name};", "@-mention {first_name} or @data-team;")
     r = client.put("/api/settings/source-prompts/slack", json={"prompt": f" {custom}\n"})
     assert r.status_code == 200
     saved = next(s for s in r.json()["sources"] if s["key"] == "slack")["prompt"]
@@ -231,6 +231,20 @@ def test_a_new_default_shows_on_a_custom_prompt_until_the_next_save(monkeypatch)
     assert settings.replaced_defaults == {} and config.read_overrides()["replaced_defaults"] == {"slack": ""}
     monkeypatch.setitem(sweep.SOURCE_PROMPTS, "slack", "### Slack: a third default")
     assert not slack()["default_changed"]                                   # no custom prompt: the default applies
+
+
+def test_settings_api_slack_groups():
+    client, settings, _ = client_for()
+    assert client.get("/api/settings").json()["slack_groups"] == []
+    r = client.put("/api/settings/slack-groups", json={"slack_groups": " data-team, @analytics  @data-team "})
+    assert r.status_code == 200 and r.json()["slack_groups"] == ["@data-team", "@analytics"]     # one @, no repeats
+    assert load_settings().slack_groups == ["@data-team", "@analytics"]
+    slack = next(s for s in r.json()["sources"] if s["key"] == "slack")["prompt"]
+    assert "@data-team, @analytics (search for each handle)" in slack["values"]["slack_groups"]
+    r = client.put("/api/settings/slack-groups", json={"slack_groups": "@data team!"})
+    assert r.status_code == 400 and r.json()["error"].startswith("@team! is not a Slack handle")
+    assert settings.slack_groups == ["@data-team", "@analytics"]                                  # unchanged
+    assert client.put("/api/settings/slack-groups", json={"slack_groups": ""}).json()["slack_groups"] == []
 
 
 def test_settings_api_about_you(tmp_home):

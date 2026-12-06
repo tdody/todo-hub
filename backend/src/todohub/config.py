@@ -164,6 +164,7 @@ class Settings:
     snitch_url: str = ""
     restricted: bool = True
     about_me: str = ""
+    slack_groups: list[str] = field(default_factory=list)   # Settings → You: "@data-team", the groups that include you
     slack_tools: list[str] = field(default_factory=lambda: list(DEFAULT_SLACK_TOOLS))
     grain_tools: list[str] = field(default_factory=lambda: list(DEFAULT_GRAIN_TOOLS))
     gmail_tools: list[str] = field(default_factory=lambda: list(DEFAULT_GMAIL_TOOLS))
@@ -384,6 +385,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.daylight_longitude = _coord(day.get("longitude"), 180)
     if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty
         s.about_me = data["about_me"].strip()
+    if isinstance(data.get("slack_groups"), list):
+        s.slack_groups = [g for g in data["slack_groups"] if isinstance(g, str)]
     if isinstance(data.get("every_source_rules"), str):
         s.every_source_rules = data["every_source_rules"].strip()
     start = data.get("start")

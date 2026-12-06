@@ -1,4 +1,5 @@
 import json
+import re
 import stat
 import sys
 import textwrap
@@ -84,16 +85,16 @@ def test_plan_recap_reads_the_last_working_day(monkeypatch):
     assert ctx["prev_day"] == date(2026, 11, 6) and [i["identifier"] for i in ctx["done_prev"]] == ["ENG-5"]
     assert ctx["done"] == 1                                                        # the week's balance starts Monday
     assert [i["identifier"] for i in ctx["on_today"]] == ["ENG-2"]
-    text = plan.section(ctx, agenda_from_this_run=False)
+    text = plan.section(ctx, "Ada", agenda_from_this_run=False)
     assert "Friday's wrap-up said: \"[The Globex scores](ENG-5) went out. Sam hasn't answered.\"" in text
     assert "Closed Friday:\n  - ENG-5 [client: Globex] Send Globex the scores" in text
     assert "carried over from Friday):\n  - ENG-2 [dev] Fix outcome report copy" in text
-    assert "on Friday: how many issues he closed" in text
+    assert "on Friday: how many issues Ada closed" in text
 
     ctx = plan.gather(load_settings(), db, datetime(2026, 11, 11, 8, 0, tzinfo=stats.local_tz()))  # Wednesday
     assert fake.completed_since == "2026-11-09T05:00:00+00:00"                     # the week's start
     assert ctx["prev_day"] == date(2026, 11, 10) and ctx["done_prev"] == []
-    assert "No wrap-up was saved for Tuesday." in plan.section(ctx, agenda_from_this_run=False)
+    assert "No wrap-up was saved for Tuesday." in plan.section(ctx, "Ada", agenda_from_this_run=False)
 
 
 def test_free_minutes():
@@ -141,16 +142,18 @@ def test_candidates_and_section():
            "slips": {"id-ENG-6": {"count": 3}}, "agenda": [{"start": "14:00", "end": "14:45", "title": "Globex review", "external": True}],
            "free": 300, "client_done": 0, "done": 4, "prev_day": date(2026, 11, 4), "prev_wrapup_summary": None,
            "done_prev": [], "on_today": []}
-    text = plan.section(ctx, agenda_from_this_run=False)
+    text = plan.section(ctx, "Ada", agenda_from_this_run=False)
     assert "ENG-6 [dev] Late one | due 2026-11-01 (4 days late) | Todo | due date pushed 3×" in text
     assert "ENG-1 [client: Globex] Grades | due today | Todo | high" in text
-    assert "a follow-up: he's waiting on someone" in text
-    assert "14:00–14:45 Globex review (external)" in text and "about 300 minutes free" in text
-    assert "0 of the 4 issues he closed this week were client work" in text
+    assert "a follow-up: waiting on someone" in text
+    assert "14:00–14:45 Globex review (external)" in text and "About 300 minutes are free for Ada" in text
+    assert "0 of the 4 issues closed this week were client work" in text
     assert "`summary`" in text and "`set_aside`" in text and "`recap`" in text and "[short label](IDENTIFIER)" in text
     assert "No wrap-up was saved for Wednesday." in text and "Closed Wednesday:\n  (none)" in text
+    assert not re.search(r"(^|[.!?] )the user", plan.section(ctx, sweep.UNNAMED, False), re.M)   # no name saved yet
     ctx["agenda"] = None
-    assert "listed for `report_agenda` above" in plan.section(ctx, agenda_from_this_run=True)
+    assert "listed for `report_agenda` above" in plan.section(ctx, "Ada", agenda_from_this_run=True)
+    assert not re.search(r"(^|[.!?] )the user", plan.section(ctx, sweep.UNNAMED, False), re.M)
 
 
 FAKE_PLANNER = textwrap.dedent("""\
@@ -198,7 +201,7 @@ def test_run_plan(tmp_path, monkeypatch):
     assert db.latest_run("plan")["id"] == run["id"] and db.latest_run() is None   # not a sweep
     argv = json.loads((s.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
-    assert prompt.startswith("You are planning the day for Ada Lovelace, a staff engineer. He asked")
+    assert prompt.startswith("You are planning the day for Ada Lovelace, a staff engineer, who asked")
     assert "### Plan the day" in prompt and "$" not in prompt
     assert "## First: today's calendar" in prompt           # no agenda saved yet
     assert "mcp__todo-db__report_plan" in argv[argv.index("--allowedTools") + 1].split(",")

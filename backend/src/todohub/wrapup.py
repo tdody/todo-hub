@@ -3,7 +3,7 @@
 The 4 PM sweep of a working day also writes the wrap-up, using what it just read; "Redo" in the app
 runs one on its own (``todohub sweep --wrapup``). Either way Claude only suggests: it saves the
 wrap-up with the ``report_wrapup`` tool, and nothing is carried, re-dated, closed or sent until
-Thibault clicks.
+the user clicks.
 
 What Claude writes:
   - a short summary of the day (what moved, what's stuck, how the next day starts);
@@ -13,8 +13,8 @@ What Claude writes:
   - the issue to start the next working day with (the next morning's plan sees it);
   - a few lines on what got done today, kept for the week;
   - the week's mission check-in draft (work by mission, next week, deliverables to review, health
-    of the missions he leads), rebuilt each day from the week so far. He pastes it into the
-    /mission-checkin skill, which posts his words as they are.
+    of the missions the user leads), rebuilt each day from the week so far. The user pastes it into the
+    /mission-checkin skill, which posts the words as they are.
 """
 
 from __future__ import annotations
@@ -147,7 +147,7 @@ def _events(agenda: list[dict] | None) -> str:
                      for e in agenda) or "  (no meetings)"
 
 
-def section(ctx: dict) -> str:
+def section(ctx: dict, first_name: str) -> str:
     """The "wrap up the day" part of the prompt."""
     today: date = ctx["today"]
     nxt: date = ctx["next_day"]
@@ -156,14 +156,7 @@ def section(ctx: dict) -> str:
 
     rows = []
     for i in ctx["still_open"]:
-        slip = ctx["slips"].get(i["id"])
-        bits = [plan._due_note(i.get("due_date"), today), i["state"]["name"]]
-        if i.get("priority") in plan.PRIORITY:
-            bits.append(plan.PRIORITY[i["priority"]])
-        if slip and slip["count"]:
-            bits.append(f"due date pushed {slip['count']}×")
-        if i["state"]["name"] == ctx["waiting_state"]:
-            bits.append("a follow-up: he's waiting on someone")
+        bits = plan.issue_bits(i, today, ctx["waiting_state"], (ctx["slips"].get(i["id"]) or {}).get("count", 0))
         if ctx["why"].get(i["identifier"]):
             bits.append(f"this morning's reason: {ctx['why'][i['identifier']]}")
         rows.append(f"  - {i['identifier']} {_tag(i)} {i['title']} | " + " | ".join(bits))
@@ -181,20 +174,19 @@ def section(ctx: dict) -> str:
     upcoming = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']} | {plan._due_note(i.get('due_date'), today)} | {i['state']['name']}"
                          for i in ctx["upcoming"]) or "  (none)"
     if ctx["missions"]:
-        missions = "\n".join(f"  - {m['name']}" + (" (he leads it: give its health)" if m["mine"] else "")
+        missions = "\n".join(f"  - {m['name']}" + (f" ({first_name} leads it: give its health)" if m["mine"] else "")
                              + (f" [{m['status']}]" if m.get("status") else "") for m in ctx["missions"])
         missions_note = f"Missions (projects in the \"{ctx['initiative']}\" initiative):\n{missions}"
     else:
         missions_note = (f"The \"{ctx['initiative']}\" missions couldn't be read from Linear. Group the work by "
                          "each issue's project name, and leave `health` empty.")
-    balance = (f"{ctx['client_done']} of the {ctx['done']} issues he closed this week were client work"
-               if ctx["done"] else "he hasn't closed any issues yet this week")
-    week_word = ("Today is the last working day of the week, so this is the draft he'll paste."
+    balance = plan.week_balance(ctx)
+    week_word = (f"Today is the last working day of the week, so this is the draft {first_name} will paste."
                  if friday else "The week isn't over: write it as the week so far; it's rebuilt each day.")
 
     return (
         f"### Wrap up the day ({today.strftime('%A %Y-%m-%d')})\n"
-        "He closes his day in TodoHub late in the afternoon. Call `report_wrapup` once, after the sources "
+        f"Wrap up the day for {first_name}, who closes it in TodoHub late in the afternoon. Call `report_wrapup` once, after the sources "
         "above, with:\n"
         f"- `summary`: two or three short sentences, the way a colleague would say it: what moved today, "
         f"what's stuck and why, how {next_name} starts. One idea per sentence, under 15 words each; the app "
@@ -203,19 +195,19 @@ def section(ctx: dict) -> str:
         "words, with the concrete reason from what you read) and an `action`:\n"
         f"  - `carry`: it's still the right thing to do next; it goes on {next_name}'s Today list.\n"
         f"  - `move` with `move_to` (a realistic new due date after today) when it won't happen {next_name}.\n"
-        "  - `ask` with `message` when someone else is blocking it: a short, friendly note in his voice.\n"
+        f"  - `ask` with `message` when someone else is blocking it: a short, friendly note in {first_name}'s voice.\n"
         "  - `close` when what you read shows it's already done (say what shows it: who said what, where). "
         "Only with real evidence.\n"
         "  For each `carry` and `move` item, also give `next`: the first concrete step on it, at most 160 "
         "characters, from what you read (\"Rerun the export with the new bins\"). The next morning's cover shows it.\n"
         f"- `start_with`: the one open issue to start {next_name} with, and `why` in one sentence. "
         f"{next_name}'s morning plan will see it.\n"
-        "- `notes`: zero to three short first-person lines on what he accomplished today, each naming the "
+        f"- `notes`: zero to three short first-person lines on what {first_name} accomplished today, each naming the "
         "issue identifier. Accomplishments only, as defined under `checkin`; leave it empty on a day without "
         "one. Kept for the week's check-in.\n"
-        "- `checkin`: his weekly mission check-in draft, Monday to today, rebuilt from scratch. He pastes it "
-        "into a check-in that posts his words exactly as written, and the main reader is a leader who "
-        "isn't technical. Write in his voice, first person, plain and short, no hype, nothing you can't back "
+        f"- `checkin`: {first_name}'s weekly mission check-in draft, Monday to today, rebuilt from scratch, which {first_name} "
+        "pastes into a check-in that posts the words exactly as written, and the main reader is a leader who "
+        f"isn't technical. Write in {first_name}'s voice, first person, plain and short, no hype, nothing you can't back "
         "up, so that anyone at the company understands every line.\n"
         "  - What counts: real accomplishments only. **Releases**: code that shipped (merged and released, or "
         "live), described by what it does for clients or the team, not how it works. **Client results**: "
@@ -232,14 +224,14 @@ def section(ctx: dict) -> str:
         "in no mission go in one group named \"Other\"). Each group lists those lines. A mission with no "
         "accomplishment this week gets no group. Use the closed issues, the notes from earlier days and what "
         "you read.\n"
-        "  - `next_week`: short plain lines with identifiers: the results he expects to deliver by next "
+        f"  - `next_week`: short plain lines with identifiers: the results {first_name} expects to deliver by next "
         "Friday (from what's open and due, or in flight), worded the same way.\n"
-        "  - `review`: documents, decks or dashboards he finished this week that the reader should look at, "
+        f"  - `review`: documents, decks or dashboards {first_name} finished this week that the reader should look at, "
         "each \"title: link\". Never a pull request or code link. Empty if none.\n"
-        "  - `health`: for each mission he leads, `status` (on_track, at_risk or off_track) and `why` in one "
-        "plain sentence. He confirms or changes it.\n"
+        f"  - `health`: for each mission {first_name} leads, `status` (on_track, at_risk or off_track) and `why` in one "
+        f"plain sentence, which {first_name} confirms or changes.\n"
         f"  {week_word}\n"
-        "Don't write how his week went, help needed, highlights or shoutouts: he writes those himself.\n"
+        f"Don't write how the week went, help needed, highlights or shoutouts: {first_name} writes those.\n"
         "You may open a Slack thread, email or Grain meeting to check an item (read-only). Wrapping up never "
         "adds candidates.\n\n"
         f"{plan_text}\n\n"

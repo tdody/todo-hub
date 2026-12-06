@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import stat
 import sys
 import textwrap
@@ -77,11 +78,11 @@ def test_gather_and_section(db, monkeypatch):
     assert [i["identifier"] for i in ctx["on_today"]] == ["ENG-2", "ENG-1"]        # ENG-5 is closed
     assert [i["identifier"] for i in ctx["done_today"]] == ["ENG-5"]
     assert [e["title"] for e in ctx["agenda_left"]] == ["Globex weekly", "Initech & Co sync"]
-    text = note.section(ctx, agenda_from_this_run=False)
+    text = note.section(ctx, "Ada", agenda_from_this_run=False)
     assert "### Midday note (Tuesday 2026-11-10, 12:05)" in text
     assert "This morning's plan picked:\n  - ENG-1: Globex review at 2." in text
     assert "Done today:\n  - ENG-5 [dev] Send Hooli the scores" in text
-    assert "  - ENG-2 [dev] Fix outcome report copy | no due date | Pending | a follow-up: he's waiting on someone" in text
+    assert "  - ENG-2 [dev] Fix outcome report copy | no due date | Pending | a follow-up: waiting on someone" in text
     assert "11:45–12:30 Globex weekly (external)" in text and "Standup" not in text
     assert "`report_note`" in text and "[short label](IDENTIFIER)" in text
 
@@ -89,9 +90,10 @@ def test_gather_and_section(db, monkeypatch):
     db.set_meta("plans", {})
     ctx = note.gather(load_settings(), db, datetime(2026, 11, 10, 12, 5, tzinfo=stats.local_tz()))
     assert ctx["agenda_left"] is None and ctx["picks"] == []
-    assert "No plan was made this morning." in note.section(ctx, agenda_from_this_run=False)
-    assert "His calendar for today isn't available." in note.section(ctx, agenda_from_this_run=False)
-    assert "listed for `report_agenda` above, from 12:05 on" in note.section(ctx, agenda_from_this_run=True)
+    assert "No plan was made this morning." in note.section(ctx, "Ada", agenda_from_this_run=False)
+    assert "Today's calendar for Ada isn't available." in note.section(ctx, "Ada", agenda_from_this_run=False)
+    assert not re.search(r"(^|[.!?] )the user", note.section(ctx, sweep.UNNAMED, False), re.M)     # no name saved yet
+    assert "listed for `report_agenda` above, from 12:05 on" in note.section(ctx, "Ada", agenda_from_this_run=True)
 
 
 FAKE = textwrap.dedent("""\
@@ -138,7 +140,7 @@ def test_run_note(tmp_path, monkeypatch):
     assert db.latest_run("note")["id"] == run["id"] and db.latest_run() is None
     argv = json.loads((s.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
-    assert prompt.startswith("You are writing a midday note for Ada Lovelace, a staff engineer. He asked")
+    assert prompt.startswith("You are writing a midday note for Ada Lovelace, a staff engineer, who asked")
     assert "### Midday note" in prompt and "$" not in prompt
     assert "## First: today's calendar" in prompt                                  # no agenda saved yet
     assert "mcp__todo-db__report_note" in argv[argv.index("--allowedTools") + 1].split(",")

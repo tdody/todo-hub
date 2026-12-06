@@ -109,35 +109,48 @@ function card(id: string, title: string, hint: string, right: Node | "", ...body
 }
 
 // ---- you ----------------------------------------------------------------------------------------
-let aboutDraft: string | null = null;     // the About you box as typed, until it is saved
+const youDrafts: Record<string, string> = {};    // a You box as typed, until it is saved
 
 function youSection(ctx: SettingsCtx): HTMLElement {
-  const key = "about-me", name = ctx.meta()?.viewer_name;
-  const saveAbout = () => void save(key, ctx, async () => {
-    const saved = await api.setAboutMe(box.value);
-    aboutDraft = null;
-    return saved;
-  }, "About you saved");
-  const box = h("input", {
-    type: "text", class: "set-input set-about", value: aboutDraft ?? data!.about_me, "aria-label": "About you", "data-edit": key,
-    placeholder: "a staff engineer (about half client work, half development)", readOnly: busy === key,
-    oninput: () => { aboutDraft = box.value; },
-    onkeydown: (e: KeyboardEvent) => {
-      // keyCode 229: WebKit's Enter that commits an IME composition, with isComposing false.
-      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); saveAbout(); }
-    },
-  });
+  const name = ctx.meta()?.viewer_name;
+  const slackPrompt = data!.sources.find((s) => s.key === "slack")?.prompt;
+  // One line of text, saved with ↵ or Save.
+  const field = (key: string, label: string, sub: Node, value: string, placeholder: string,
+                 send: (text: string) => Promise<AppSettings>) => {
+    const submit = () => void save(key, ctx, async () => {
+      const saved = await send(box.value);
+      delete youDrafts[key];
+      return saved;
+    }, `${label} saved`);
+    const box = h("input", {
+      type: "text", class: "set-input set-about", value: youDrafts[key] ?? value, "aria-label": label, "data-edit": key,
+      placeholder, readOnly: busy === key,
+      oninput: () => { youDrafts[key] = box.value; },
+      onkeydown: (e: KeyboardEvent) => {
+        // keyCode 229: WebKit's Enter that commits an IME composition, with isComposing false.
+        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
+      },
+    });
+    return h("div", { class: "set-start-part" },
+      h("div", { class: "set-label" }, label),
+      sub,
+      h("div", { class: "set-row-inline" }, box, h("button", {
+        type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": `Save ${label}`, onclick: submit,
+        "data-focus": `save-${key}`,
+      }, busy === key ? "Saving…" : "Save")));
+  };
   return card("you", "You", "Whose tasks the sweep looks for. Each Claude run starts with your name, then what you do.", "",
     h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Name"),
       h("p", { class: "set-sub" }, name ? `${name}, from the Linear account of your key.`
         : "Linear has not answered. Claude uses the name it read last, or \"the user\".")),
-    h("div", { class: "set-start-part" },
-      h("div", { class: "set-label" }, "About you"),
-      h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."),
-      h("div", { class: "set-row-inline" }, box, h("button", {
-        type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": "Save About you", onclick: saveAbout,
-      }, busy === key ? "Saving…" : "Save"))));
+    field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
+      "a staff engineer (about half client work, half development)", api.setAboutMe),
+    field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
+      ? h("p", { class: "set-sub set-warn" }, "Your Slack prompt has no ", h("code", {}, "{slack_groups}"),
+        ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
+      : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. ↵ saves."),
+      data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
 }
 
 // ---- appearance ---------------------------------------------------------------------------------
@@ -293,6 +306,7 @@ const NEEDS: Record<string, string> = {
   prep_date: "Claude does not know which day to prepare",
   today: "Claude does not know today's date for the agenda",
   time_zone: "Claude reads the calendar in the wrong time zone",
+  slack_groups: "Claude does not read what is sent to your Slack groups",
 };
 const sourcePromptDrafts: Record<string, string> = {};   // typed, not saved yet; kept when the dialog closes
 
@@ -306,7 +320,7 @@ function promptWarnings(text: string, p: SourcePrompt): HTMLElement[] {
   const has = placeholders(text);
   const line = (...children: (string | Node)[]) => h("p", { class: "set-sub set-warn" }, ...children);
   return [
-    ...placeholders(p.default).filter((n) => n !== "first_name" && !has.includes(n))
+    ...placeholders(p.default).filter((n) => n !== "first_name" && p.values[n] !== "" && !has.includes(n))
       .map((n) => line("Without ", h("code", {}, `{${n}}`), `, ${NEEDS[n] ?? "Claude does not get its value"}.`)),
     ...has.filter((n) => !Object.hasOwn(p.values, n))
       .map((n) => line(h("code", {}, `{${n}}`), " is not a placeholder. Claude gets it as typed.")),
@@ -319,7 +333,8 @@ function filledPrompt(text: string, values: Record<string, string>): Node[] {
   let at = 0;
   for (const m of text.matchAll(PLACEHOLDER)) {
     if (!Object.hasOwn(values, m[1])) continue;
-    out.push(document.createTextNode(text.slice(at, m.index)), h("mark", { class: "set-fill", title: m[0] }, values[m[1]]));
+    out.push(document.createTextNode(text.slice(at, m.index)));
+    if (values[m[1]]) out.push(h("mark", { class: "set-fill", title: m[0] }, values[m[1]]));
     at = m.index! + m[0].length;
   }
   out.push(document.createTextNode(text.slice(at)));
@@ -351,7 +366,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
   const tokens = Object.keys(p.values).map((t) => h("button", {
     type: "button", class: "set-token", title: `Put {${t}} at the cursor`,
     onclick: () => { box.setRangeText(`{${t}}`, box.selectionStart, box.selectionEnd, "end"); box.focus(); box.dispatchEvent(new Event("input")); },
-  }, h("code", {}, `{${t}}`), h("span", {}, (p.values[t] ?? "").split("\n")[0])));
+  }, h("code", {}, `{${t}}`), h("span", {}, p.values[t].split("\n")[0] || "(none)")));
   const newDefault = h("pre", { class: "set-prompt-preview", hidden: true }, p.default);
   const showDefault = h("button", { type: "button", class: "link-btn", "aria-expanded": "false", onclick: () => {
     newDefault.hidden = !newDefault.hidden;

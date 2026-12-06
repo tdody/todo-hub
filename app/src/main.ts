@@ -2055,9 +2055,9 @@ async function rewrap(btn?: HTMLButtonElement) {
 
 // ---- the weekly mission check-in ---------------------------------------------------------------
 // Each wrap-up rebuilds the week's check-in draft. The dialog shows it as text to edit, with four
-// short fields only he can answer (how the week went, help, highlights, shoutouts). Copy puts it
+// short fields only the user can answer (how the week went, help, highlights, shoutouts). Copy puts it
 // all on the clipboard, in the order /mission-checkin asks; empty fields are left out. Edits stay
-// in this browser for the week, until Claude writes a newer draft (his four answers are kept).
+// in this browser for the week, until Claude writes a newer draft (the four answers are kept).
 const CHECKIN_PREF = "todohub.checkin";
 const HEALTH_WORD = { on_track: "on track", at_risk: "at risk", off_track: "off track" } as const;
 type CheckinDraft = { week: string; base: string; text: string; how: string; help: string; highlights: string; shoutouts: string };

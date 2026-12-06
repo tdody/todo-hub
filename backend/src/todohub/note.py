@@ -62,7 +62,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     }
 
 
-def section(ctx: dict, agenda_from_this_run: bool) -> str:
+def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
     """The "midday note" part of the prompt."""
     today: date = ctx["today"]
     listed = "\n".join(plan.issue_row(i, today, ctx["waiting_state"]) for i in ctx["on_today"]) or "  (empty)"
@@ -74,14 +74,14 @@ def section(ctx: dict, agenda_from_this_run: bool) -> str:
     elif agenda_from_this_run:
         meetings = f"Use today's events you listed for `report_agenda` above, from {ctx['now']} on."
     else:
-        meetings = "His calendar for today isn't available."
+        meetings = f"Today's calendar for {first_name} isn't available."
 
     return (
         f"### Midday note ({today.strftime('%A %Y-%m-%d')}, {ctx['now']})\n"
-        "He checks TodoHub between meetings. Call `report_note` once, after the sources above, with:\n"
+        f"Write the note for {first_name}, who checks TodoHub between meetings. Call `report_note` once, after the sources above, with:\n"
         "- `headline`: one plain line on what to do next, like \"Finish the Globex grades before the 2:00 "
         "review.\" No links.\n"
-        "- `summary`: at most two short sentences, about 35 words in all, on the rest of his day: what's "
+        "- `summary`: at most two short sentences, about 35 words in all, on the rest of the day: what's "
         "still open on today's list, the next meeting and what to do before it, and who to nudge. "
         f"{plan.ISSUE_REFS}\n"
         "Use what you read in Slack, email and meetings. You may open a Slack thread, email or Grain meeting "
