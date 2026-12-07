@@ -2466,19 +2466,20 @@ function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
 
 // ---- the reading pane's fields row (the rest of the pane is in pane.ts) --------------------------
 /** Status, priority, due date, client and project: the fields both reading panes edit in place.
- *  In the client's own project, the project follows the client and its field stays quiet. */
+ *  Client and project have a label, because the client's own project has the client's name.
+ *  In the client's own project, the project follows the client. */
 function issueFields(i: Issue): HTMLElement[] {
   const own = isInOwnProject(i);
-  const project = projectSelect(i.project, i.client, (v) => void editIssue(i, { project: v }), "pane-project");
-  project.classList.toggle("own-project", own);
   return [
     statusPill(i, (id) => { details.delete(i.id); void editIssue(i, { state_id: id }); }),
     priorityPill(i.priority, (v) => void editIssue(i, { priority: v })),
     dateInput(i.due_date, (v) => void editIssue(i, { due_date: v }), dueClass(i.due_date)),
-    clientSelect(i.client, (v) => void editIssue(i, own
-      ? { client: v, project: v && state.meta?.projects.includes(v) ? v : null }
-      : { client: v }), null, "pane-client"),
-    project,
+    h("label", { class: "field-label" }, h("span", {}, "Client"),
+      clientSelect(i.client, (v) => void editIssue(i, own
+        ? { client: v, project: v && state.meta?.projects.includes(v) ? v : null }
+        : { client: v }), null, "pane-client")),
+    h("label", { class: "field-label" }, h("span", {}, "Project"),
+      projectSelect(i.project, i.client, (v) => void editIssue(i, { project: v }), "pane-project")),
   ];
 }
 
