@@ -263,7 +263,7 @@ export interface PullWeeks {
 
 export interface Meta {
   team_key: string;
-  teams: Team[];                  // the teams a card can go to: yours first, then Settings → Linear's other teams
+  teams: CardTeam[];                  // the teams a card can go to: yours first, then Settings → Linear's other teams
   viewer_name: string;            // the Linear key's owner: whose tasks the sweep looks for
   states: State[];
   client_labels: string[];
@@ -283,6 +283,11 @@ export interface Team {
   key: string;
   name: string;
   private: boolean;
+}
+
+/** A team a card can go to. `other_members`: who else sees an issue in a private team other than yours. */
+export interface CardTeam extends Team {
+  other_members: string[];
 }
 
 /** Settings → Linear: where an approved task goes and what it shows. */

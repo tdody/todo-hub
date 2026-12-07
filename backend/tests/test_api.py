@@ -1630,10 +1630,11 @@ def test_settings_linear_takes_only_teams_linear_has(env):
 def test_meta_lists_the_teams_a_card_can_go_to_your_team_first(env):
     client, db, fake, _ = env
     assert client.get("/api/meta").json()["teams"] == [
-        {"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False}]
+        {"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False, "other_members": []}]
     client.put("/api/settings/linear", json={"other_team_keys": ["LEAD", "ME"]})
-    assert [(t["key"], t["private"]) for t in client.get("/api/meta").json()["teams"]] == [
-        ("ENG", False), ("LEAD", True), ("ME", True)]
+    # A private team other than yours names its members but you: the card says who sees the issue.
+    assert [(t["key"], t["private"], t["other_members"]) for t in client.get("/api/meta").json()["teams"]] == [
+        ("ENG", False, []), ("LEAD", True, ["Kim Park"]), ("ME", True, [])]
 
 
 def test_after_a_team_change_approve_and_the_statuses_follow_the_new_team(env):

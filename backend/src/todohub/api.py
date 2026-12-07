@@ -365,9 +365,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def team_meta(refresh: bool = False) -> TeamMeta:
         with lock:
             if refresh or cache["meta"] is None or time.time() - cache["at"] > META_TTL_SECONDS:
-                cache["meta"], teams = linear_call(
-                    lambda l: (l.team_meta(settings.team_key, settings.client_label_group), l.teams()))
-                cache["teams"] = card_teams(teams, cache["meta"].team_id, settings.other_team_keys)
+                def read(l: Linear) -> tuple[TeamMeta, list[dict]]:
+                    meta = l.team_meta(settings.team_key, settings.client_label_group)
+                    yours, *others = card_teams(l.teams(), meta.team_id, settings.other_team_keys)
+                    # The card says who else sees an issue in a private team other than yours.
+                    return meta, [{**yours, "other_members": []}, *(
+                        {**t, "other_members": [u["name"] for u in l.team_members(t["id"]) if u["id"] != meta.viewer_id]
+                         if t["private"] else []} for t in others)]
+
+                cache["meta"], cache["teams"] = linear_call(read)
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()

@@ -24,7 +24,7 @@ import type { Moon } from "./moons";
 import type { Box as SkyBox, SkyDay } from "./sky";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, Team, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
+import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -1629,18 +1629,60 @@ function decide(c: Candidate) {
   else void approve(c);
 }
 
-/** The other team this card's issue goes in: the one picked on the card, else the one the sweep recommends.
- *  Null for your own team, and for a team that Settings → Linear no longer lists. */
-function otherTeam(c: Candidate, d: ApproveIn): Team | null {
-  const key = d.team_key ?? c.team_key;
+/** A team of Settings → Linear other than yours. Null for your own team, and for a team that is no longer listed. */
+function otherTeamByKey(key: string | null | undefined): CardTeam | null {
   return (state.meta?.teams ?? []).slice(1).find((t) => t.key === key) ?? null;
 }
 
+/** The other team this card's issue goes in: the one picked on the card, else the one the sweep recommends. */
+function otherTeam(c: Candidate, d: ApproveIn): CardTeam | null {
+  return otherTeamByKey(d.team_key ?? c.team_key);
+}
+
 /** The team field of a card, when Settings → Linear lists other teams. */
-function teamSelect(teams: Team[], value: string, onChange: (key: string) => void, focusKey: string): HTMLElement {
+function teamSelect(teams: CardTeam[], value: string, onChange: (key: string) => void, focusKey: string): HTMLElement {
   return h("select", { class: "client", title: "The Linear team the issue goes in", "aria-label": "Team", "data-focus": focusKey,
       onkeydown: noTypeAhead, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },
     ...teams.map((t) => h("option", { value: t.key, selected: t.key === value }, t.private ? `${t.name} (private)` : t.name)));
+}
+
+function lockIcon(px: number): SVGElement {
+  return svg("svg", { class: "lock", width: px, height: px, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
+    svg("rect", { x: 3.25, y: 7.25, width: 9.5, height: 6.25, rx: 1.25 }), svg("path", { d: "M5.5 7.25v-2a2.5 2.5 0 0 1 5 0v2" }));
+}
+
+/** Who sees an issue in this team. */
+function seenBy(team: CardTeam): string {
+  if (!team.private) return "The whole workspace sees its issues.";
+  const others = team.other_members;
+  if (!others.length) return "Only you see its issues.";
+  return others.length > 2 ? `You and ${others.length} others see its issues.`
+    : `You${others.length === 2 ? `, ${others[0]}` : ""} and ${others[others.length - 1]} see its issues.`;
+}
+
+/** A card that goes to another team, or that the sweep recommends for one: who sees the issue there, the switch
+ *  (a select from 4 teams, where the names do not fit), and Claude's reason. */
+function teamBox(c: Candidate, d: ApproveIn, busy: boolean): HTMLElement {
+  const teams = state.meta?.teams ?? [];
+  const team = otherTeam(c, d);
+  const shown = team ?? teams[0];
+  const recommended = otherTeamByKey(c.team_key);
+  const pickTeam = (key: string) => { d.team_key = key; render(); };
+  return h("div", { class: "link-box team-box" },
+    h("div", { class: "link-head" }, "Team"),
+    h("div", { class: "link-issue" }, team?.private ? lockIcon(12) : "", h("strong", {}, shown.name),
+      team ? ` is a ${team.private ? "private" : "public"} team. ${seenBy(team)}`
+        : ` is your team.${shown.private ? "" : ` ${seenBy(shown)}`}`),
+    team ? h("div", { class: "link-facts" }, `The issue gets ${team.private ? "no excerpt and " : ""}no project.`) : "",
+    teams.length > 3 ? teamSelect(teams, shown.key, pickTeam, `team-${c.id}`)
+      : h("div", { class: "segmented link-switch", role: "group", "aria-label": "Team" },
+          ...teams.map((t) => h("button", {
+            class: `seg${t.key === shown.key ? " on" : ""}`, "aria-pressed": String(t.key === shown.key), disabled: busy,
+            "data-focus": `team-${c.id}-${t.key}`, title: t.name, onclick: () => pickTeam(t.key),
+          }, h("span", { class: "seg-name" }, t.name), t.key === recommended?.key ? h("span", { class: "rec-dot", title: "Claude's recommendation" }) : ""))),
+    recommended ? h("div", { class: "link-reason" },
+      h("strong", {}, `Claude recommends ${recommended.name}`), c.team_reason ? `: ${c.team_reason}` : ".") : "");
 }
 
 /** The client label that approving this card creates first: the proposed one, unless the card picked
@@ -1664,9 +1706,11 @@ function candidateCardBody(c: Candidate): HTMLElement {
     : pick === "new" && c.kind === "task" ? "Create issue"
     : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind];
   const newClient = newClientLabel(c, d);
-  const action = newClient ? `${label}, add label` : label;
   const teams = state.meta?.teams ?? [];
-  const team = otherTeam(c, d);
+  const team = showFields ? otherTeam(c, d) : null;
+  const teamBoxed = showFields && !!(team || otherTeamByKey(c.team_key));      // the box stays when you switch back to your team
+  const inTeam = team ? `${label} in ${team.name}` : label;
+  const action = newClient ? `${inTeam}, add label` : inTeam;
 
   const titleEl = acting
     ? h("div", { class: "title-static" },
@@ -1706,7 +1750,6 @@ function candidateCardBody(c: Candidate): HTMLElement {
     ),
     titleEl,
     c.why && h("p", { class: "why" }, c.why),
-    showFields && team && team.key === c.team_key && c.team_reason && h("p", { class: "why" }, `For ${team.name}: ${c.team_reason}`),
     c.excerpt && h("blockquote", {}, c.excerpt),
     !acting && c.handled?.identifier ? handledPanel(c, busy) : "",
     linked && linkBox(c, busy),
@@ -1721,6 +1764,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
     showFields && c.steps.length ? stepEditor(c, d) : "",
     showFields && subtaskEditor(c, d),
     newClient && newClientBox(newClient, label),
+    teamBoxed && teamBox(c, d, busy),
     h(
       "div",
       { class: "card-actions" },
@@ -1739,7 +1783,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
         h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
           onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
         "For today"),
-      showFields && teams.length > 1 && teamSelect(teams, (team ?? teams[0]).key, (key) => { d.team_key = key; render(); }, `team-${c.id}`),
+      showFields && teams.length > 1 && !teamBoxed && teamSelect(teams, teams[0].key, (key) => { d.team_key = key; render(); }, `team-${c.id}`),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
@@ -1751,8 +1795,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
           title: "Make the issue for a teammate, and follow it in Linear" }, "Delegate…"),
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
-          title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩`
-            : showFields && team ? `Creates the issue in ${team.name}. ⌘↩` : "⌘↩",
+          title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩` : "⌘↩",
         }, busy ? "Working…" : action),
       ),
     ),
@@ -1796,10 +1839,12 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   const newClient = newClientLabel(c, d);
   const priority = "priority" in d ? d.priority ?? 0 : c.priority;
   const due = "due_date" in d ? d.due_date ?? null : c.due_date;
+  const team = makesNewIssue(c) ? otherTeam(c, d) : null;
   const chips: (HTMLElement | "")[] = [];
   if (c.handled?.identifier) chips.push(h("span", { class: "ib-chip ok" }, "Looks handled"));
   else if (c.possible_duplicate) chips.push(h("span", { class: "ib-chip dup" },
     `${ADVICE_WORDS[c.duplicate_advice ?? "merge"]} ${c.possible_duplicate}`));
+  if (team) chips.push(h("span", { class: "ib-chip team" }, team.private ? lockIcon(10) : "", team.name));
   if (newClient) chips.push(h("span", { class: "ib-chip client new" }, `${newClient} (new)`));
   else if (client) chips.push(h("span", { class: "ib-chip client" }, client));
   if (priority === 1 || priority === 2) chips.push(priorityTag(priority));

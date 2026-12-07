@@ -510,6 +510,17 @@ A card for a customer that has no client label yet. Approving it creates the lab
 - **Decision group:** in every Inbox card, Snooze ▾, Drop ▾ (when the card has it) and the primary button stay together at the right edge. When they do not fit on one line, the primary button goes to the next line, also at the right edge.
 - **Other cards:** when approve creates or finds the label, the other cards for that customer get it, and their box goes.
 
+### Team box (Inbox)
+
+A card that goes to a team other than yours, or that Claude recommends for one. It has the linked issue box's style, and sits above the fields, under the new client label box.
+
+- **Box:** the heading "Team", then the team's name at 600 and who sees its issues ("is a private team. You and Kim Park see its issues."). A private team has a 12px lock before its name. A 12px Pencil line says what the issue leaves out ("The issue gets no excerpt and no project.").
+- **Switch:** the linked issue box's switch, with one part for each of your teams. Claude's recommendation has the dot. A long name is cut with an ellipsis, and the dot stays. From 4 teams, the team select takes the switch's place.
+- **Reason:** the linked issue box's 12px line: "Claude recommends Leadership" in Ink at 600, then the reason.
+- **Your own team:** when you switch back to your team on a card that Claude recommended for another one, the box stays. A card with no recommendation has the team select after For today, and no box.
+- **Button:** the primary button's name ends with the team ("Approve in Leadership").
+- **List chip:** the card's list item has a chip with the team's name, with a 10px lock for a private team.
+
 ### New project (Inbox cards and reading panes)
 
 - **Select:** the project select ends with "New project…". Picking it keeps the old pick and opens the dialog.
