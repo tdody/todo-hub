@@ -2216,3 +2216,6 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .delegate input { padding: 7px 10px; }
 .delegate-list { margin: 8px 0 10px; padding: 4px; }
 .delegate-list option { padding: 4px 6px; border-radius: 5px; }
+.set-side { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; cursor: pointer; }
+.set-side input { flex: none; margin-top: 2px; }
+.set-target { margin: 2px 0 6px 23px; gap: 8px; }

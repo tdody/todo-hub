@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from todohub import claude_code, config, schedule, sweep
+from todohub import claude_code, config, cursor, schedule, sweep
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
@@ -317,3 +317,32 @@ def test_a_repo_path_in_a_worktree_adds_nothing_new(git_repo):
     assert client.post("/api/settings/repos", json={"path": str(git_repo)}).status_code == 200
     assert client.post("/api/settings/repos", json={"path": path}).status_code == 200
     assert settings.repos == [str(git_repo)]
+
+
+def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
+    s = load_settings()                                   # a new config.toml
+    assert (s.client_side, s.dev_tools, s.client_target) == (True, True, 0)
+    (tmp_home / "config.toml").write_text('[app]\nperiscope_url = "http://127.0.0.1:17374"\n')      # from before the keys
+    assert load_settings().client_target == 50
+    monkeypatch.setattr(cursor, "is_installed", lambda: True)
+    client, settings, _ = client_for()
+    assert client.post("/api/settings/repos", json={"path": str(git_repo)}).status_code == 200
+    meta = client.get("/api/meta").json()
+    assert (meta["periscope"], meta["claude_code"]) == (True, True)
+    body = client.put("/api/settings/sides", json={"dev_tools": False}).json()
+    assert body["sides"] == {"client_side": True, "dev_tools": False, "client_target": 50}
+    assert "github" not in [x["key"] for x in body["sources"]] and not settings.github_reviews
+    meta = client.get("/api/meta").json()
+    assert (meta["periscope"], meta["claude_code"]) == (False, False)
+    start = {"repo": str(git_repo), "branch": "me/eng-1", "prompt": "Fix ENG-1."}
+    for r in (client.get("/api/pulls"), client.get("/api/issues/id-ENG-1/periscope"),
+              client.post("/api/issues/id-ENG-1/claude-code", json=start), client.post("/api/issues/id-ENG-1/cursor", json=start)):
+        assert r.status_code == 404 and r.json() == {"error": "Dev tools are off in Settings → You."}
+    assert client.put("/api/settings/sides", json={"client_target": 100}).status_code == 422
+    (tmp_home / "config.toml").write_text("[app]\nclient_target = 150\n")       # out of range: the default
+    assert load_settings().client_target == 50
+    body = client.put("/api/settings/sides", json={"client_side": False, "client_target": 40}).json()
+    assert body["sides"] == {"client_side": False, "dev_tools": False, "client_target": 40}
+    assert body["meeting_prep"] is False and load_settings().meeting_prep is False
+    body = client.put("/api/settings/sides", json={"client_side": True, "dev_tools": True}).json()
+    assert body["meeting_prep"] is True and "github" in [x["key"] for x in body["sources"]]     # back as they were

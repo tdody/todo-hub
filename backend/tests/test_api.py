@@ -544,6 +544,11 @@ def test_today_stats(env, monkeypatch):
     monkeypatch.setattr(pulls, "daily", gh_fails)
     assert client.get("/api/stats/today").json()["stars"] is None
 
+    monkeypatch.setattr(pulls, "daily", pytest.fail)                         # Dev tools off: TodoHub does not run gh
+    client.put("/api/settings/sides", json={"dev_tools": False})
+    body = client.get("/api/stats/today").json()
+    assert (body["reviewed"], body["merged"], body["github_error"]) == (None, None, None)
+
 
 def test_balance_summary_runs_and_logs(env):
     from datetime import datetime, timezone
@@ -1699,3 +1704,19 @@ def test_a_delegated_drop_does_not_count_against_the_sender(env):
         assert client.post(f"/api/candidates/{cid}/drop", json={"reason": "delegated"}).status_code == 200
     assert client.get(f"/api/candidates/{ids[-1]}/mute-suggestion").json()["suggestion"] is None
     assert client.get("/api/decided").json()["items"][0]["drop_reason"] == "delegated"
+
+
+def test_with_client_off_every_issue_is_internal_and_there_is_no_target(env):
+    client, db, fake, _ = env
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    fake.completed = [make_issue("ENG-9", "Send Globex the scores", client="Globex", completed=now)]
+    assert client.get("/api/stats/balance?weeks=1").json()["target"] is None          # a new config: no target
+    assert client.put("/api/settings/sides", json={"client_target": 50}).status_code == 200
+    week = client.get("/api/stats/balance?weeks=1").json()
+    assert week["target"] == 0.5 and (week["weeks"][-1]["client"], week["weeks"][-1]["dev"]) == (1, 0)
+    assert {i["identifier"]: i["list"] for i in client.get("/api/issues").json()}["ENG-1"] == "client"
+    client.put("/api/settings/sides", json={"client_side": False})
+    assert {i["identifier"]: i["list"] for i in client.get("/api/issues").json()}["ENG-1"] == "dev"     # Internal
+    week = client.get("/api/stats/balance?weeks=1").json()
+    assert week["target"] is None and (week["weeks"][-1]["client"], week["weeks"][-1]["dev"]) == (0, 1)

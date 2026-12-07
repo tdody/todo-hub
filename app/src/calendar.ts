@@ -1,4 +1,4 @@
-// Calendar: your open issues with a due date, Client and Dev together, over the next three working
+// Calendar: your open issues with a due date, Client and Internal together, over the next three working
 // weeks. Two views of the same dates, with a List / Month toggle (v) between them. List: a strip of
 // working days with a dot for each issue, over the issues grouped by due day beside the reading pane.
 // Month: a grid of chips, the late pile in a tray, and the pane in a popover by the chip. Drag an
@@ -8,6 +8,7 @@ import type { Issue } from "./api";
 import { taskAvatar } from "./avatars";
 import { h, loadPref, pageHead, savePref, svg } from "./dom";
 import { isoDay, localToday } from "./issues";
+import { currentSides } from "./settings";
 
 export interface CalendarCtx {
   render: () => void;
@@ -16,7 +17,7 @@ export interface CalendarCtx {
   issues: () => Issue[] | null;
   /** The filter box. */
   matches: (i: Issue) => boolean;
-  /** A Client and Dev row; ``due`` shows the due date in its meta line. */
+  /** A Client or Internal row; ``due`` shows the due date in its meta line. */
   row: (i: Issue, due: boolean) => HTMLElement;
   pane: (i: Issue) => HTMLElement;
   /** "pushed 2×" when the due date was moved later. */
@@ -74,14 +75,15 @@ const lastDay = () => workdays().at(-1)!;
 // ---- which issues -------------------------------------------------------------------------------
 const due = (i: Issue) => i.due_date!;
 const isLate = (i: Issue) => due(i) < localToday();
-const bySide = (i: Issue) => st.side === "all" || i.list === st.side;
+const bySide = (i: Issue) => st.side === "all" || !currentSides().client_side || i.list === st.side;
 const shown = () => (ctx.issues() ?? []).filter((i) => bySide(i) && ctx.matches(i));
 const byDay = (a: Issue, b: Issue) => due(a).localeCompare(due(b)) || (a.priority || 9) - (b.priority || 9)
   || b.updated_at.localeCompare(a.updated_at);
-/** "4 Client · 2 Dev". */
+/** "4 Client · 2 Internal"; nothing with no Client side. */
 function split(items: Issue[]): string {
+  if (!currentSides().client_side) return "";
   const c = items.filter((i) => i.list === "client").length, d = items.length - c;
-  return [c && `${c} Client`, d && `${d} Dev`].filter(Boolean).join(" · ");
+  return [c && `${c} Client`, d && `${d} Internal`].filter(Boolean).join(" · ");
 }
 
 type Group = { key: string; items: Issue[] };
@@ -207,7 +209,8 @@ export function calendarHead(filter: HTMLElement): HTMLElement {
     onclick: () => setMonth(month) }, label);
   const right = document.createDocumentFragment();
   right.append(h("span", { class: "segmented", role: "group", "aria-label": "View" }, seg(false, "List"), seg(true, "Month")), filter);
-  const head = pageHead("Calendar", { label: "Show", tabs: [tab("all", "All"), tab("client", "Client"), tab("dev", "Dev")], right,
+  const head = pageHead("Calendar", { label: "Show", right,
+    tabs: currentSides().client_side ? [tab("all", "All"), tab("client", "Client"), tab("dev", "Internal")] : undefined,
     sub: all ? `${all.length} due` : "" });
   if (late) head.querySelector(".page-sub")?.append(" · ", h("span", { class: "late" }, `${late} late`));
   return head;
@@ -220,7 +223,7 @@ export function calendarView(): HTMLElement {
   if (!all) return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
   if (!all.length) {
     return h("div", { class: "empty cal-empty" }, h("p", {}, h("b", {}, "No open issue has a due date.")),
-      h("p", { class: "muted" }, "Set one in the reading pane on Client or Dev, or in Linear."));
+      h("p", { class: "muted" }, `Set one in the reading pane on ${currentSides().client_side ? "Client or Internal" : "Internal"}, or in Linear.`));
   }
   const ids = order().map((i) => i.id);
   const sel = ctx.selected();
@@ -266,7 +269,7 @@ function strip(): HTMLElement {
   const late = all.filter(isLate), later = all.filter((i) => due(i) > end);
   const edge = (key: "late" | "later", items: Issue[]) => h("button", {
     class: `cal-cell ${key}`, disabled: !items.length, onclick: () => jumpTo(key),
-    title: `${key === "late" ? "Late" : `After ${short(end)}`}: ${items.length} due${items.length ? `, ${split(items).replace(" · ", ", ")}` : ""}`,
+    title: `${key === "late" ? "Late" : `After ${short(end)}`}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`,
   }, h("span", { class: "cal-d" }, h("b", {}, key === "late" ? "Late" : "Later")), h("span", { class: "cal-n" }, items.length ? String(items.length) : ""), dots(items));
   const cells: Node[] = [edge("late", late)];
   let week = "";
@@ -275,7 +278,7 @@ function strip(): HTMLElement {
     if (monday(d) !== week) { cells.push(h("span", { class: "cal-week", "aria-hidden": "true" })); week = monday(d); }
     cells.push(h("button", {
       class: `cal-cell${d === today ? " today" : ""}${d < today ? " past" : ""}`, "data-day": d, onclick: () => jumpTo(d),
-      title: `${full(d)}: ${items.length} due${items.length ? `, ${split(items).replace(" · ", ", ")}` : ""}`,
+      title: `${full(d)}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`,
     }, h("span", { class: "cal-d" }, h("span", { class: "cal-wd" }, wd(d).slice(0, 1)), h("span", { class: "cal-dn" }, String(parse(d).getDate()))),
       h("span", { class: "cal-n" }, items.length ? String(items.length) : ""), dots(items)));
   }
@@ -321,7 +324,8 @@ function listView(): HTMLElement {
   return h("div", { class: "cal" },
     strip(),
     h("div", { class: "cal-key muted small" },
-      h("span", {}, h("i", { class: "cal-sw" }), "Client"), h("span", {}, h("i", { class: "cal-sw dev" }), "Dev"),
+      currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw" }), "Client") : "",
+      currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw dev" }), "Internal") : "",
       h("span", {}, "Red when late"), h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved")),
     h("div", { class: "tl-grid ll-grid cal-cols" },
       h("div", { class: "tl-list ll-list cal-scroll", role: "listbox", "aria-label": "Issues by due day", "data-keep": "list" },
@@ -539,7 +543,10 @@ export function calendarKey(e: KeyboardEvent): boolean {
     case "}": if (i) moveTo(i, addDays(due(i), 7)); break;
     case "{": if (i) moveTo(i, addDays(due(i), -7)); break;
     case "v": setMonth(!st.month); break;
-    case "1": case "2": case "3": if (menu) return false; setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]); break;
+    case "1": case "2": case "3":
+      if (menu || !currentSides().client_side) return false;
+      setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]);
+      break;
     case "Enter": {      // Month: the focused chip, else the selected one
       const id = (e.target as Element).closest?.<HTMLElement>(".cm-chip, .cm-li")?.dataset.id ?? (st.month ? i?.id : undefined);
       if (!id) return false;
