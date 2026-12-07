@@ -69,7 +69,7 @@ def test_check_skips_gh_with_dev_tools_off(tmp_home, monkeypatch, capsys):
     monkeypatch.setattr(cli, "Linear", lambda key: FakeLinear())
     cli.cmd_check(None)
     out = capsys.readouterr().out
-    assert "GitHub (gh): not used, Dev tools are off (Settings → You)." in out and "not found as" not in out
+    assert [line for line in out.splitlines() if line.startswith("GitHub")] == ["GitHub (gh): not used, Dev tools are off (Settings → You)."]
 
 
 def test_check_warns_about_each_status_setting_linear_lacks(tmp_home, monkeypatch, capsys):
