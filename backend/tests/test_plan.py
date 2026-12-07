@@ -225,3 +225,22 @@ def test_morning_sweep_plans_the_day(tmp_path, monkeypatch):
     sweep.run_sweep(s, "schedule")
     prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
     assert "### Plan the day" not in prompt
+
+
+def test_a_sweep_that_runs_out_of_turns_before_the_plan_plans_in_its_own_run(tmp_path, monkeypatch):
+    s = _planner(tmp_path, monkeypatch, save=False)          # the sweep ends without saving a plan
+    s.gh_path = "/nonexistent/gh"
+    monkeypatch.setattr(plan, "plan_due", lambda db: True)
+    sweep.run_sweep(s, "schedule")
+    db = DB(s.db_path)
+    assert db.latest_run("plan") is not None                 # the plan ran alone after the sweep
+    prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
+    assert prompt.startswith("You are planning the day for")
+
+
+def test_a_sweep_that_saved_the_plan_starts_no_plan_run(tmp_path, monkeypatch):
+    s = _planner(tmp_path, monkeypatch)
+    s.gh_path = "/nonexistent/gh"
+    monkeypatch.setattr(plan, "plan_due", lambda db: True)
+    sweep.run_sweep(s, "schedule")
+    assert DB(s.db_path).latest_run("plan") is None

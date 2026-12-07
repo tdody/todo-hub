@@ -176,7 +176,8 @@ function youSection(ctx: SettingsCtx): HTMLElement {
     field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
       ? h("p", { class: "set-sub set-warn" }, "Your Slack prompt has no ", h("code", {}, "{slack_groups}"),
         ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
-      : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. ↵ saves."),
+      : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. "
+        + "Leave out rotation groups such as on-call: each page would become a card. ↵ saves."),
       data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
 }
 
@@ -313,7 +314,7 @@ function statusLine(s: SettingsSource, ctx: SettingsCtx): HTMLElement {
       h("span", { class: "muted" }, streak >= 2 ? ` · failed ${streak} sweeps in a row` : "",
         st.last_ok_at ? ` · last worked ${ctx.when(st.last_ok_at)}` : " · hasn't worked yet"));
   }
-  if (isOff(st)) return h("div", { class: "set-sub" }, st.detail ?? "");
+  if (isOff(st) || st.stopped) return h("div", { class: "set-sub" }, st.detail ?? "");
   return h("div", { class: "set-sub" }, `OK · read ${ctx.when(st.last_ok_at ?? st.at)}`);
 }
 
@@ -338,9 +339,16 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
     const status = statusLine(s, ctx);
     if (s.prompt?.custom) status.append(h("span", { class: "set-custom" }, "custom prompt"));
     if (s.prompt?.default_changed) status.append(h("span", { class: "set-custom set-stale" }, "default changed"));
+    // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
+    const prep = s.key === "calendar" && on ? h("label", { class: "set-sub set-prep",
+      title: "A card to prepare each meeting with people from outside your company, the day before" },
+      h("input", { type: "checkbox", class: "set-check", checked: d.meeting_prep, disabled: busy === "meeting-prep",
+        onchange: () => void save("meeting-prep", ctx, () => api.setMeetingPrep(!d.meeting_prep),
+          d.meeting_prep ? "No more prep cards. The sweep still reads your agenda." : "Prep cards are on.") }),
+      "Meeting prep cards") : "";
     return h("div", { class: `set-src${on ? "" : " paused"}` },
       badge(s),
-      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status),
+      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status, prep),
       h("span", { class: "set-src-acts" },
         h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === key,
           onclick: () => setState(s, "removed", ctx) }, "Remove"),

@@ -156,6 +156,10 @@ MIGRATIONS = {
     "delegate": "ALTER TABLE candidates ADD COLUMN delegate TEXT",
 }
 KINDS = ("task", "waiting", "close", "comment")
+# A source that a sweep stopped at the card limit (Settings.max_cards): not an error, and not read to the end, so the
+# next sweep reads it again from its last full read.
+CARD_LIMIT_DETAIL = "Stopped at the card limit: the next sweep reads on from here"
+
 DROP_REASONS = ("not_mine", "already_done", "noise", "duplicate", "delegated", "other")
 
 
@@ -274,12 +278,13 @@ class DB:
         return row["started_at"] if row else None
 
     def last_ok_start(self, source: str) -> str | None:
-        """Start of the latest finished sweep in which ``source`` reported success."""
+        """Start of the latest finished sweep in which ``source`` reported success, read to the end."""
         with self.connect() as c:
             row = c.execute(
                 "SELECT r.started_at FROM runs r JOIN source_status s ON s.run_id = r.id "
-                "WHERE s.source = ? AND s.ok = 1 AND r.status = 'ok' AND r.trigger IN ('schedule', 'manual') "
-                "ORDER BY r.id DESC LIMIT 1", (source,)).fetchone()
+                "WHERE s.source = ? AND s.ok = 1 AND COALESCE(s.detail, '') != ? AND r.status = 'ok' "
+                "AND r.trigger IN ('schedule', 'manual') ORDER BY r.id DESC LIMIT 1",
+                (source, CARD_LIMIT_DETAIL)).fetchone()
         return row["started_at"] if row else None
 
     FAIL_STREAK_LOOKBACK = 20      # reports looked at when counting failures in a row
@@ -302,9 +307,15 @@ class DB:
                     streak += 1
                 out.append({"source": source, "ok": bool(row["ok"]) if row else None,
                             "detail": row["detail"] if row else None, "at": row["started_at"] if row else None,
+                            "stopped": bool(row) and row["detail"] == CARD_LIMIT_DETAIL,
                             "run_id": row["id"] if row else None, "last_ok_at": self.last_ok_start(source),
                             "fail_streak": streak, "failing_since": rows[streak - 1]["started_at"] if streak else None})
         return out
+
+    def stopped_at_card_limit(self, run_id: int) -> bool:
+        with self.connect() as c:
+            return c.execute("SELECT 1 FROM source_status WHERE run_id = ? AND detail = ? LIMIT 1",
+                             (run_id, CARD_LIMIT_DETAIL)).fetchone() is not None
 
     def has_reported(self, source: str) -> bool:
         with self.connect() as c:

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from todohub import stats, sweep, tools
 from todohub.api import create_app
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
-from todohub.db import DB
+from todohub.db import CARD_LIMIT_DETAIL, DB
 from todohub.linear import LinearError
 from conftest import FakeLinear
 from test_settings import FakeScheduler
@@ -60,6 +60,7 @@ def settings(tmp_path, monkeypatch):
     s = load_settings()
     s.claude_path = str(fake)
     s.gh_path = "/nonexistent/gh"          # GitHub is tested on its own below
+    s.github_reviews = True                # a new config.toml has it off
     return s
 
 
@@ -163,13 +164,29 @@ def test_slack_reads_the_groups_that_include_the_user(settings):
     text = sweep.source_sections(settings.only("slack"), groups, now)
     assert ("@-mention Ada;\n- channel messages that @-mention one of Ada's Slack groups, @data-team, @analytics "
             "(search for each handle). An ask to a group is a task for Ada, unless someone else in the thread took it "
-            "on;\n- Ada's own messages") in text
+            "on or the thread shows it is resolved;\n- Ada's own messages") in text
 
 
 def test_the_linear_mentions_follow_any_linear_prompt(settings):
     settings.source_prompts = {"linear": "### Linear for {first_name}\nOnly billing questions."}
     text = sweep.source_sections(settings, ADA, datetime.now(timezone.utc), mentions="- ENG-1: \"{since}?\"")
     assert "### Linear for Ada\nOnly billing questions.\n\n- ENG-1: \"{since}?\"" in text   # data: not filled in
+
+
+def test_linear_mentions_are_updates_to_your_own_issues_only(settings):
+    text = sweep.source_sections(settings.only("linear"), ADA, datetime.now(timezone.utc), mentions="- m1")
+    assert "only at the mentions on one of Ada's open issues" in text and "Skip the mentions on other issues" in text
+    assert "add_candidate" not in text
+
+
+def test_meeting_prep_off_still_reads_the_agenda(settings):
+    now = datetime.now(timezone.utc)
+    settings.meeting_prep = True
+    assert sweep.PREP_OFF not in sweep.source_sections(settings.only("calendar"), ADA, now)
+    settings.meeting_prep = False
+    settings.source_prompts = {"calendar": "### My calendar\nList the events."}       # a custom prompt too
+    text = sweep.source_sections(settings.only("calendar"), ADA, now)
+    assert text == "### My calendar\nList the events.\n\n" + sweep.PREP_OFF and "`report_agenda`" in text
 
 
 def test_capture_run(settings):
@@ -422,6 +439,24 @@ def test_prompt_leaves_out_stale_backlog(settings):
     ]
     kept = [i["identifier"] for i in sweep.prompt_issues(issues, now)]
     assert "ENG-1" not in kept and set(kept) == {"ENG-2", "ENG-3", "ENG-4", "ENG-5", "ENG-6"}
+
+
+def test_a_sweep_at_the_card_limit_reads_on_next_time(settings):
+    fake = __import__("pathlib").Path(settings.claude_path)       # the fake adds a second card past a limit of 1
+    fake.write_text(fake.read_text().replace(
+        'subtasks=[{"title": "Run the tests locally"}, {"title": "Leave review comments"}])',
+        'subtasks=[{"title": "Run the tests locally"}, {"title": "Leave review comments"}], max_cards=1)\n'
+        'r = tools.add_candidate(db, run_id, source="slack", source_id="C9:3.0", title="Send the deck", signal="ask", '
+        'why="w", excerpt="e", source_url="https://example.slack.com/archives/C9/p30", max_cards=1)\n'
+        'assert r["status"] == "limit", r'))
+    run = sweep.run_sweep(settings, "schedule")
+    assert run["status"] == "ok", run
+    by = {s["source"]: s for s in run["sources"]}
+    stopped = {s for s, v in by.items() if v["detail"] == CARD_LIMIT_DETAIL}
+    assert stopped == {"slack", "gmail", "grain", "calendar", "hubspot", "linear"} and all(by[s]["ok"] for s in stopped)
+    assert by["github"]["detail"] == "Off: gh is not installed"
+    since, sinces = sweep.sweep_starts(settings, DB(settings.db_path))
+    assert sinces["slack"] < datetime.fromisoformat(run["started_at"])        # the next sweep reads Slack again
 
 
 def test_one_source_sweep(settings):

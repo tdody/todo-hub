@@ -3784,7 +3784,7 @@ function sweepStatus(): HTMLElement {
     const name = SOURCE_NAME[o.source];
     const busy = running && (!r.scope || r.scope === o.source);
     const failed = o.ok === false;
-    const off = isOff(o);
+    const off = isOff(o) || !!o.stopped;      // a note, not a problem
     const timeText = busy ? "checking…" : failed ? (o.detail ? "" : "failed") : off ? ""
       : o.last_ok_at ? shortWhen(o.last_ok_at) : "not yet";
     const tip = failed

@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 
 from . import categories, mutes, stats
-from .db import DB, SOURCES, title_key
+from .db import CARD_LIMIT_DETAIL, DB, SOURCES, title_key
 from .linear import matching_client_labels
 
 DUPLICATE_ADVICE = ("drop", "merge", "new")
@@ -176,6 +176,7 @@ def add_candidate(
     reply_draft: str | None = None,
     sender: str | None = None,
     channel: str | None = None,
+    max_cards: int = 0,
 ) -> dict:
     notes: list[str] = []
     src = _source(source)
@@ -281,6 +282,13 @@ def add_candidate(
         if not advice:
             dup_title = next((i["title"] for i in db.get_meta("open_issues", []) if i["identifier"] == dup), None)
             advice, reason = advise_duplicate(clean_title, dup, dup_title)
+
+    if run_id is not None and max_cards and db.count_candidates_for_run(run_id) >= max_cards:
+        db.report_source_status(run_id, src, True, CARD_LIMIT_DETAIL, None)
+        return {"status": "limit", "notes": [
+            f"This sweep has added {max_cards} cards, the most for one sweep, so this one was not added. Read no more "
+            "sources and add no more candidates: the next sweep reads on from here. If this sweep also plans the day "
+            "or writes the note or the wrap-up, do that now. Then finish."]}
 
     added, cid = db.add_candidate(
         run_id,
@@ -600,5 +608,8 @@ def report_source_status(db: DB, run_id: int | None, *, source: str, ok: bool, d
                          items_scanned: int | None = None) -> dict:
     if run_id is None:
         raise ToolError("no active run")
-    db.report_source_status(run_id, _source(source), bool(ok), _clip(detail, MAX_TEXT) or "", items_scanned)
+    detail = _clip(detail, MAX_TEXT) or ""
+    if ok and db.stopped_at_card_limit(run_id):      # after the limit, no source was read to the end
+        detail = CARD_LIMIT_DETAIL
+    db.report_source_status(run_id, _source(source), bool(ok), detail, items_scanned)
     return {"status": "recorded"}
