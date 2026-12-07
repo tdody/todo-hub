@@ -72,7 +72,9 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
     if ctx["agenda_left"] is not None:
         meetings = f"Meetings left today:\n{wrapup._events(ctx['agenda_left'])}"
     elif agenda_from_this_run:
-        meetings = f"Use today's events you listed for `report_agenda` above, from {ctx['now']} on."
+        meetings = (f"Use today's events you listed for `report_agenda` above, from {ctx['now']} on. If you did not "
+                    "list them (the sweep stopped before the calendar), list today's events on the primary calendar "
+                    "and call `report_agenda` now.")
     else:
         meetings = f"Today's calendar for {first_name} isn't available."
 

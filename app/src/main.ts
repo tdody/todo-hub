@@ -3784,17 +3784,18 @@ function sweepStatus(): HTMLElement {
     const name = SOURCE_NAME[o.source];
     const busy = running && (!r.scope || r.scope === o.source);
     const failed = o.ok === false;
-    const off = isOff(o) || !!o.stopped;      // a note, not a problem
+    const off = isOff(o);
+    const note = off || !!o.stopped;          // a grey note, not a problem
     const timeText = busy ? "checking…" : failed ? (o.detail ? "" : "failed") : off ? ""
       : o.last_ok_at ? shortWhen(o.last_ok_at) : "not yet";
     const tip = failed
       ? `${name}: ${o.detail ?? "problem"} (${shortWhen(o.at)}).${o.last_ok_at ? ` Last worked ${shortWhen(o.last_ok_at)}; the next check catches up from there.` : ""}`
-      : off ? `${name}: ${o.detail}.`
+      : note ? `${name}: ${o.detail}.${o.stopped && o.last_ok_at ? ` Last full read ${shortWhen(o.last_ok_at)}.` : ""}`
       : o.last_ok_at ? `${name}: last checked ${shortWhen(o.last_ok_at)}.` : `${name}: not checked yet.`;
     return h("div", { class: `src-row${failed ? " bad" : ""}${busy ? " busy" : ""}`, title: tip },
-      h("span", { class: `src-dot${o.ok === null || off ? " none" : ""}` }),
+      h("span", { class: `src-dot${o.ok === null || note ? " none" : ""}` }),
       h("span", { class: "src-name" }, h("span", { class: "src-n" }, name),
-        (failed || off) && o.detail ? h("span", { class: `src-why${off ? " off" : ""}` }, o.detail) : ""),
+        (failed || note) && o.detail ? h("span", { class: `src-why${note ? " off" : ""}` }, o.detail) : ""),
       h("span", { class: "src-time" }, timeText),
       busy ? h("span", { class: "src-act" }, h("span", { class: "spinner" }))
         : h("button", {

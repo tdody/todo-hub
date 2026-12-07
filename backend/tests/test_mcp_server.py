@@ -57,5 +57,5 @@ def test_add_candidate_stops_at_the_card_limit_of_config_toml(monkeypatch, tmp_h
         asyncio.run(mcp_server.server.call_tool("add_candidate", {
             "source": "slack", "source_id": f"C1:{n}.0", "title": f"Ask {n}", "signal": "ask",
             "why": "w", "excerpt": "e", "source_url": f"https://example.slack.com/archives/C1/p{n}"}))
-    assert db.count_candidates_for_run(run) == 1 and db.stopped_at_card_limit(run)
+    assert db.count_candidates_for_run(run) == 1 and db.has_hit_card_limit(run)
     assert db.get_run(run, with_sources=True)["sources"][0]["detail"] == CARD_LIMIT_DETAIL

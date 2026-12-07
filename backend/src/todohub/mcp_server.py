@@ -176,7 +176,7 @@ def propose_close(
     s = load_settings()
     return _call(
         tools.propose_close, _get_db(), _run_id(), source=source, source_id=source_id, source_url=source_url,
-        target_issue=target_issue, why=why, excerpt=excerpt, gmail_account=s.gmail_account,
+        target_issue=target_issue, why=why, excerpt=excerpt, gmail_account=s.gmail_account, max_cards=s.max_cards,
     )
 
 
@@ -200,6 +200,7 @@ def propose_update(
     return _call(
         tools.propose_update, _get_db(), _run_id(), source=source, source_id=source_id, source_url=source_url,
         target_issue=target_issue, comment=comment, why=why, excerpt=excerpt, gmail_account=s.gmail_account,
+        max_cards=s.max_cards,
     )
 
 

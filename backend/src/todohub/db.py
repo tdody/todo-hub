@@ -312,10 +312,23 @@ class DB:
                             "fail_streak": streak, "failing_since": rows[streak - 1]["started_at"] if streak else None})
         return out
 
-    def stopped_at_card_limit(self, run_id: int) -> bool:
+    def note_card_limit(self, run_id: int) -> None:
+        """This run reached the card limit. Kept apart from the source reports, which a later report can replace."""
+        runs = self.get_meta("card_limit_runs", []) or []
+        if run_id not in runs:
+            self.set_meta("card_limit_runs", (runs + [run_id])[-50:])
+
+    def has_hit_card_limit(self, run_id: int) -> bool:
+        return run_id in (self.get_meta("card_limit_runs", []) or [])
+
+    def first_stopped_since(self, source: str) -> str | None:
+        """For a source that stopped at the card limit before any full read: the start of its oldest such sweep."""
         with self.connect() as c:
-            return c.execute("SELECT 1 FROM source_status WHERE run_id = ? AND detail = ? LIMIT 1",
-                             (run_id, CARD_LIMIT_DETAIL)).fetchone() is not None
+            row = c.execute(
+                "SELECT MIN(r.since) AS since FROM runs r JOIN source_status s ON s.run_id = r.id "
+                "WHERE s.source = ? AND s.detail = ? AND r.trigger IN ('schedule', 'manual')",
+                (source, CARD_LIMIT_DETAIL)).fetchone()
+        return row["since"] if row else None
 
     def has_reported(self, source: str) -> bool:
         with self.connect() as c:

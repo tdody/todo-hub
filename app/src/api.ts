@@ -346,7 +346,7 @@ export interface SourcePrompt {
   text: string;
   default: string;
   values: Record<string, string>;
-  after: string;             // the data the sweep puts after the prompt (the Linear mentions); "" for none
+  after: string;             // what TodoHub adds after the prompt, which no prompt can leave out; "" for none
   custom: boolean;           // the text is yours, not the default
   default_changed: boolean;  // a release changed the default after this custom prompt was saved
 }

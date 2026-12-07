@@ -119,13 +119,12 @@ def cmd_check(_: argparse.Namespace) -> int:
     print(f"Sources on: {', '.join(settings.enabled_sources()) or 'none'}")
     if not settings.gmail_tools:
         print("  Gmail is off (gmail_tools = [] in config.toml).")
-    if settings.github_reviews:
-        try:
-            gh = subprocess.run([settings.gh_path, "auth", "status"], capture_output=True, text=True, timeout=20)
-            print("GitHub (gh): signed in" if gh.returncode == 0 else
-                  f"GitHub (gh): not signed in. Run `gh auth login`. {gh.stderr.strip()[:200]}")
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            print(f"GitHub (gh): not found as {settings.gh_path!r}. Install it, or set github_reviews = false.")
+    try:            # the Pull requests tab, and the review cards when github_reviews is on
+        gh = subprocess.run([settings.gh_path, "auth", "status"], capture_output=True, text=True, timeout=20)
+        print("GitHub (gh): signed in" if gh.returncode == 0 else
+              f"GitHub (gh): not signed in. Run `gh auth login`. {gh.stderr.strip()[:200]}")
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        print(f"GitHub (gh): not found as {settings.gh_path!r}. The Pull requests tab and the review cards need it.")
     print(f"Schedule: {schedule.summary(settings) if schedule.installed() else 'not installed'}")
     print(f"Dead Man's Snitch: {'set' if settings.snitch_url else 'not set'}")
     return 0 if ok else 1

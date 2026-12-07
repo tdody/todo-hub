@@ -67,10 +67,12 @@ def test_check_warns_about_each_status_setting_linear_lacks(tmp_home, monkeypatc
     tmp_home.mkdir(parents=True, exist_ok=True)
     (tmp_home / "config.toml").write_text(
         '[linear]\ntodo_state = "Todo"\nwaiting_state = "Blocked"\ndone_state = "Pending"\n'
-        '[sweep]\ngithub_reviews = false\n')
+        '[sweep]\ngithub_reviews = false\ngh_path = "/nonexistent/gh"\n')
     monkeypatch.setattr(cli, "Linear", lambda key: FakeLinear())
     assert cli.cmd_check(None) == 1
-    warnings = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip().startswith("!")]
+    out = capsys.readouterr().out
+    assert "GitHub (gh): not found as '/nonexistent/gh'. The Pull requests tab and the review cards need it." in out
+    warnings = [line.strip() for line in out.splitlines() if line.strip().startswith("!")]
     assert warnings == [
         "! No status named 'Blocked' (linear.waiting_state). Statuses: Backlog, Todo, Pending, Done",
         "! 'Pending' (linear.done_state) isn't a completed status, so Mark done, ticks and closes use the team's "

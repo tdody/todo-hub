@@ -227,10 +227,17 @@ def test_morning_sweep_plans_the_day(tmp_path, monkeypatch):
     assert "### Plan the day" not in prompt
 
 
+def _only_plan_due(monkeypatch):
+    from todohub import note, wrapup
+    monkeypatch.setattr(plan, "plan_due", lambda db: True)
+    monkeypatch.setattr(note, "note_due", lambda db: False)
+    monkeypatch.setattr(wrapup, "wrapup_due", lambda db: False)
+
+
 def test_a_sweep_that_runs_out_of_turns_before_the_plan_plans_in_its_own_run(tmp_path, monkeypatch):
     s = _planner(tmp_path, monkeypatch, save=False)          # the sweep ends without saving a plan
     s.gh_path = "/nonexistent/gh"
-    monkeypatch.setattr(plan, "plan_due", lambda db: True)
+    _only_plan_due(monkeypatch)
     sweep.run_sweep(s, "schedule")
     db = DB(s.db_path)
     assert db.latest_run("plan") is not None                 # the plan ran alone after the sweep
@@ -241,6 +248,22 @@ def test_a_sweep_that_runs_out_of_turns_before_the_plan_plans_in_its_own_run(tmp
 def test_a_sweep_that_saved_the_plan_starts_no_plan_run(tmp_path, monkeypatch):
     s = _planner(tmp_path, monkeypatch)
     s.gh_path = "/nonexistent/gh"
-    monkeypatch.setattr(plan, "plan_due", lambda db: True)
+    _only_plan_due(monkeypatch)
     sweep.run_sweep(s, "schedule")
     assert DB(s.db_path).latest_run("plan") is None
+
+
+def test_the_plan_run_waits_for_the_sweep_lock_and_skips_a_plan_in_progress(tmp_path, monkeypatch):
+    s = _planner(tmp_path, monkeypatch, save=False)
+    s.gh_path = "/nonexistent/gh"
+    _only_plan_due(monkeypatch)
+    locks = []
+
+    def plan_alone(settings):
+        with sweep._exclusive(settings, "sweep"):         # free: the sweep has let it go
+            locks.append("sweep")
+        raise sweep.AlreadyRunning("A plan is already running.")     # a Re-plan in progress
+
+    monkeypatch.setattr(sweep, "run_plan", plan_alone)
+    run = sweep.run_sweep(s, "schedule")
+    assert run["status"] == "ok" and locks == ["sweep"]
