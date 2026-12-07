@@ -1680,9 +1680,13 @@ def test_after_a_team_change_approve_and_the_statuses_follow_the_new_team(env):
     assert client.get("/api/meta").json()["states"][0]["id"] == "s-Backlog"        # fills the cache with ENG
     client.put("/api/settings/linear", json={"team_key": "ME"})
     assert client.get("/api/meta").json()["states"][0]["id"] == "me-Backlog"
-    cid = seed(db)
+    cid = seed(db, client_label="Hooli", project="Globex")
     client.post(f"/api/candidates/{cid}/approve")
-    assert fake.created[0]["team_id"] == "team-me" and fake.created[0]["state_id"] == "me-Todo"
+    issue = fake.created[0]
+    assert issue["team_id"] == "team-me" and issue["state_id"] == "me-Todo"
+    # Your own team keeps the excerpt, a new client label and the project, also when it is private.
+    assert "> the file?" in issue["description"] and fake.created_labels == [("Hooli", "g-client")]
+    assert issue["project_id"] == "p-globex"
 
 
 def test_settings_linear_works_when_the_saved_team_is_gone(env):
