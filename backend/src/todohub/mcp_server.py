@@ -98,6 +98,8 @@ def add_candidate(
     reply_draft: str | None = None,
     sender: str | None = None,
     channel: str | None = None,
+    team: str | None = None,
+    team_reason: str | None = None,
 ) -> dict:
     """Add one candidate task to the user's review queue. The user approves or drops it later.
 
@@ -139,6 +141,8 @@ def add_candidate(
         for on Monday" or "New ask: the Q2 numbers, not Q1".
     asked_on: waiting_on only: YYYY-MM-DD date of the ask; the follow-up date is counted from it.
     project: exactly one active Linear project name from the prompt's list, when one clearly fits.
+    team: only when the prompt lists teams: the key of the team the issue belongs in, from who may see it.
+    team_reason: with team: one short sentence saying why, e.g. "It names the people you review".
     category: the kind of work: code (build/fix software), analysis (data, queries, audits, metrics),
         model (train/tune/score models), review (code or document review), meeting (prep or follow-up
         for a call), email (reply, send, follow up with someone), writing (docs, decks, reports), admin.
@@ -153,7 +157,7 @@ def add_candidate(
         gmail_account=load_settings().gmail_account, asked_on=asked_on,
         followup_days=load_settings().followup_days, project=project, category=category,
         duplicate_advice=duplicate_advice, duplicate_reason=duplicate_reason, reply_draft=reply_draft,
-        sender=sender, channel=channel, max_cards=load_settings().max_cards,
+        sender=sender, channel=channel, team=team, team_reason=team_reason, max_cards=load_settings().max_cards,
     )
 
 

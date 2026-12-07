@@ -46,6 +46,14 @@ def test_meeting_prep_is_off_for_a_new_install_and_on_for_an_older_config(tmp_ho
     assert settings.meeting_prep is False and load_settings().meeting_prep is False
 
 
+def test_the_private_team_of_an_older_release_is_your_first_other_team(tmp_home):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    config.write_overrides({"linear": {"private_team_key": "ME"}})
+    assert load_settings().other_team_keys == ["ME"]
+    config.write_overrides({"linear": {"private_team_key": "ME", "other_team_keys": ["LEAD"]}})
+    assert load_settings().other_team_keys == ["LEAD"]
+
+
 def test_overrides_turn_sources_off_and_back_on(tmp_home):
     tmp_home.mkdir(parents=True, exist_ok=True)
     (tmp_home / "config.toml").write_text("[sweep]\ngmail_tools = []\ngithub_reviews = false\n")

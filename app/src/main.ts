@@ -24,7 +24,7 @@ import type { Moon } from "./moons";
 import type { Box as SkyBox, SkyDay } from "./sky";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
+import type { AgendaEvent, ApproveIn, Team, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Run, Source, Star, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -349,7 +349,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
   render();
   try {
     const edit = { ...(state.drafts.get(c.id) ?? {}) };
-    if (!isPrivate(edit)) delete edit.private;      // a tick left from before the private team was cleared
+    edit.team_key = (otherTeam(c, edit) ?? state.meta?.teams[0])?.key;      // the team the card shows
     if (opts.delegate) edit.delegate_id = opts.delegate.id;
     if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
@@ -515,9 +515,10 @@ let teammates: Promise<Teammate[]> | null = null;
 
 /** Delegate to…: pick a teammate. Approve then makes the issue theirs, and you follow it in Linear. */
 async function delegateDialog(c: Candidate) {
+  const team = otherTeam(c, draft(c));
   let all: Teammate[];
   try {
-    all = await (teammates ??= api.teammates());
+    all = await (team?.private ? api.teammates(team.key) : (teammates ??= api.teammates()));
   } catch (e) {
     teammates = null;
     fail(e);
@@ -542,6 +543,7 @@ async function delegateDialog(c: Candidate) {
   show("");
   const close = modal(`Delegate "${c.title}"`, h("div", { class: "confirm-body delegate" }, filter, list, none,
     h("p", { class: "muted small" }, "TodoHub makes the issue in Linear, assigned to them, with you as a subscriber: Linear tells you about each change."),
+    team?.private && h("p", { class: "muted small" }, `${team.name} is a private team: only its members can have its issues.`),
     draft(c).for_today && h("p", { class: "muted small" }, "For today does not apply: the issue is theirs.")),
     [h("button", { class: "ghost", onclick: () => close() }, "Cancel"), h("button", { class: "primary", onclick: () => go() }, "Delegate")]);
   filter.focus();
@@ -1627,15 +1629,24 @@ function decide(c: Candidate) {
   else void approve(c);
 }
 
-/** The card's Private box is ticked, and Settings → Linear still has a private team. */
-function isPrivate(d: ApproveIn): boolean {
-  return !!d.private && !!linearChoices().private_team_key;
+/** The other team this card's issue goes in: the one picked on the card, else the one the sweep recommends.
+ *  Null for your own team, and for a team that Settings → Linear no longer lists. */
+function otherTeam(c: Candidate, d: ApproveIn): Team | null {
+  const key = d.team_key ?? c.team_key;
+  return (state.meta?.teams ?? []).slice(1).find((t) => t.key === key) ?? null;
+}
+
+/** The team field of a card, when Settings → Linear lists other teams. */
+function teamSelect(teams: Team[], value: string, onChange: (key: string) => void, focusKey: string): HTMLElement {
+  return h("select", { class: "client", title: "The Linear team the issue goes in", "aria-label": "Team", "data-focus": focusKey,
+      onkeydown: noTypeAhead, onchange: (e: Event) => onChange((e.target as HTMLSelectElement).value) },
+    ...teams.map((t) => h("option", { value: t.key, selected: t.key === value }, t.private ? `${t.name} (private)` : t.name)));
 }
 
 /** The client label that approving this card creates first: the proposed one, unless the card picked
- *  a client, is Private, or its action creates no issue (close, update, a merge or drop plan). */
+ *  a client, goes to a private team, or its action creates no issue (close, update, a merge or drop plan). */
 function newClientLabel(c: Candidate, d: ApproveIn): string | null {
-  if ("client_label" in d || isPrivate(d) || !makesNewIssue(c)) return null;
+  if ("client_label" in d || otherTeam(c, d)?.private || !makesNewIssue(c)) return null;
   return c.new_client_label;
 }
 
@@ -1654,7 +1665,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
     : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind];
   const newClient = newClientLabel(c, d);
   const action = newClient ? `${label}, add label` : label;
-  const privateOn = showFields && !!linearChoices().private_team_key;
+  const teams = state.meta?.teams ?? [];
+  const team = otherTeam(c, d);
 
   const titleEl = acting
     ? h("div", { class: "title-static" },
@@ -1694,6 +1706,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
     ),
     titleEl,
     c.why && h("p", { class: "why" }, c.why),
+    showFields && team && team.key === c.team_key && c.team_reason && h("p", { class: "why" }, `For ${team.name}: ${c.team_reason}`),
     c.excerpt && h("blockquote", {}, c.excerpt),
     !acting && c.handled?.identifier ? handledPanel(c, busy) : "",
     linked && linkBox(c, busy),
@@ -1714,8 +1727,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && clientSelect(newClient ? NEW_CLIENT : val("client_label") ?? null, (v) => {
         if (v === NEW_CLIENT) delete d.client_label; else d.client_label = v;
         render();          // the box, the button and the list chip follow the pick
-      }, isPrivate(d) ? null : c.new_client_label, `client-${c.id}`),
-      showFields && !isPrivate(d) && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
+      }, team?.private ? null : c.new_client_label, `client-${c.id}`),
+      showFields && !team && projectSelect(val("project") ?? null, newClient ?? val("client_label") ?? null, (v) => { d.project = v; }),
       showFields && priorityPill(val("priority") ?? 0, (v) => { d.priority = v; }),
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
       // A task with no date shows the date approve gives it (today, unless Settings says none). A cleared field stays empty.
@@ -1726,23 +1739,20 @@ function candidateCardBody(c: Candidate): HTMLElement {
         h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy,
           onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
         "For today"),
-      privateOn && h("label", { class: "for-today", title: "Create the issue in your private team, with no excerpt, no new client label and no project" },
-        h("input", { type: "checkbox", checked: !!d.private, disabled: busy, "data-focus": `private-${c.id}`,
-          onchange: (e: Event) => { d.private = (e.target as HTMLInputElement).checked; render(); } }),
-        "Private"),
+      showFields && teams.length > 1 && teamSelect(teams, (team ?? teams[0]).key, (key) => { d.team_key = key; render(); }, `team-${c.id}`),
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         snoozeMenu(c, busy),
         pick !== "drop" && dropMenu(c, busy),
         showFields && h("button", { class: "ghost", disabled: busy, onclick: () => void replied(c),
           title: "You answered it: approve the card with no Linear issue. ⇧R" }, "Replied"),
-        showFields && c.kind === "task" && !isPrivate(d) && h("button", { class: "ghost", disabled: busy, "aria-haspopup": "dialog",
+        showFields && c.kind === "task" && h("button", { class: "ghost", disabled: busy, "aria-haspopup": "dialog",
           "data-focus": `delegate-${c.id}`, onclick: () => void delegateDialog(c),
           title: "Make the issue for a teammate, and follow it in Linear" }, "Delegate…"),
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩`
-            : showFields && isPrivate(d) ? "Creates the issue in your private team. ⌘↩" : "⌘↩",
+            : showFields && team ? `Creates the issue in ${team.name}. ⌘↩` : "⌘↩",
         }, busy ? "Working…" : action),
       ),
     ),

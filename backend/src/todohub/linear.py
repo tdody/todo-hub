@@ -65,6 +65,12 @@ class TeamMeta:
     client_group: dict | None = None   # {id, color, team_id} of the client label group; None if Linear has none
 
 
+def card_teams(teams: list[dict], team_id: str, other_team_keys: list[str]) -> list[dict]:
+    """The teams a card can go to: yours (``team_id``) first, then the other teams in the order of Settings → Linear."""
+    others = [t for key in other_team_keys for t in teams if t["key"] == key and t["id"] != team_id]
+    return [t for t in teams if t["id"] == team_id] + others
+
+
 class Linear:
     def __init__(self, api_key: str, transport: httpx.BaseTransport | None = None):
         # Personal API keys go in the Authorization header as-is (no "Bearer").
@@ -190,6 +196,12 @@ class Linear:
         """The workspace's active members, by name: [{id, name}]."""
         data = self.gql("query { users(first: 250, filter: { active: { eq: true } }) { nodes { id name } } }")
         return sorted(data["users"]["nodes"], key=lambda u: u["name"].lower())
+
+    def team_members(self, team_id: str) -> list[dict]:
+        """A team's active members, by name: [{id, name}]. They are who sees the issues of a private team."""
+        data = self.gql("query($id: String!) { team(id: $id) { members(first: 250) { nodes { id name } } } }",
+                        {"id": team_id})
+        return sorted(data["team"]["members"]["nodes"], key=lambda u: u["name"].lower())
 
     def team_projects(self, team_id: str) -> list[dict]:
         """Active projects (not completed or canceled). Tries the current and the older Linear

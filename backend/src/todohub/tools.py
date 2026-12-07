@@ -176,6 +176,8 @@ def add_candidate(
     reply_draft: str | None = None,
     sender: str | None = None,
     channel: str | None = None,
+    team: str | None = None,
+    team_reason: str | None = None,
     max_cards: int = 0,
 ) -> dict:
     notes: list[str] = []
@@ -232,6 +234,15 @@ def add_candidate(
         else:
             notes.append(f"project {proj!r} is not an active Linear project; left empty")
             proj = None
+
+    team_key = (team or "").strip().upper() or None
+    if team_key:
+        keys = [t["key"] for t in db.get_meta("teams", [])]      # your team first
+        if team_key not in keys:
+            notes.append(f"team {team.strip()!r} is not one of your teams; left empty")
+            team_key = None
+        elif team_key == keys[0]:
+            team_key = None      # your own team is where an issue goes with no recommendation
 
     due = (due_date or "").strip() or None
     if due:
@@ -295,6 +306,7 @@ def add_candidate(
         subtasks=clean_subtasks(subtasks, notes), kind=kind,
         project=proj, duplicate_advice=advice, duplicate_reason=reason,
         sender=clean_sender, channel=clean_channel,
+        team_key=team_key, team_reason=_clip(team_reason, MAX_TITLE) if team_key else None,
         reply_draft=_clip(reply_draft, MAX_REPLY) if src in REPLY_SOURCES and sig in REPLY_SIGNALS else None,
         category=categories.clean(category) or categories.categorize(clean_title, signal=sig, source=src),
     )

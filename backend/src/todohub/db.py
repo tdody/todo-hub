@@ -117,7 +117,7 @@ NOTE_TRIGGERS = ("note",)
 CANDIDATE_FIELDS = (
     "id", "run_id", "source", "source_id", "source_url", "title", "signal", "why", "excerpt", "who",
     "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "kind", "target_issue", "comment", "project", "snooze_until", "category",
-    "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled",
+    "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled", "team_key", "team_reason",
     "linear_identifier", "linear_url", "replied", "delegate", "created_at", "decided_at",
 )
 EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "steps", "subtasks", "comment", "project",
@@ -154,6 +154,9 @@ MIGRATIONS = {
     "replied": "ALTER TABLE candidates ADD COLUMN replied INTEGER NOT NULL DEFAULT 0",
     # The teammate an approved task was delegated to: the issue's assignee.
     "delegate": "ALTER TABLE candidates ADD COLUMN delegate TEXT",
+    # The team the sweep recommends for the issue when it is not your own, and why; see tools.add_candidate.
+    "team_key": "ALTER TABLE candidates ADD COLUMN team_key TEXT",
+    "team_reason": "ALTER TABLE candidates ADD COLUMN team_reason TEXT",
 }
 KINDS = ("task", "waiting", "close", "comment")
 # A source that a sweep stopped at the card limit (Settings.max_cards): not an error, and not read to the end, so the
@@ -378,8 +381,8 @@ class DB:
                 "INSERT OR IGNORE INTO candidates (run_id, source, source_id, source_url, title, title_key, signal, "
                 "why, excerpt, who, client_label, new_client_label, due_date, priority, possible_duplicate, links, steps, "
                 "subtasks, kind, target_issue, comment, project, category, duplicate_advice, duplicate_reason, reply_draft, "
-                "sender, channel, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "sender, channel, team_key, team_reason, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id, f["source"], f["source_id"], f.get("source_url"), f["title"], key, f["signal"],
                     f.get("why"), f.get("excerpt"), f.get("who"), f.get("client_label"),
@@ -389,7 +392,8 @@ class DB:
                     json.dumps(f.get("subtasks") or []),
                     f.get("kind") or "task", f.get("target_issue"), f.get("comment"), f.get("project"),
                     f.get("category"), f.get("duplicate_advice"), f.get("duplicate_reason"),
-                    f.get("reply_draft"), f.get("sender"), f.get("channel"), now_iso(),
+                    f.get("reply_draft"), f.get("sender"), f.get("channel"), f.get("team_key"), f.get("team_reason"),
+                    now_iso(),
                 ),
             )
             if cur.rowcount == 0:

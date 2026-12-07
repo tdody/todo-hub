@@ -45,7 +45,7 @@ export function currentSchedule(): Schedule | null {
 
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
-  return data?.linear ?? { team_key: "", private_team_key: "", quote_excerpt: true, due_today: true };
+  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true };
 }
 
 let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
@@ -187,7 +187,8 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
   if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
-    if ("team_key" in change) ctx.metaChanged();      // the statuses, projects and client labels follow the team
+    // The statuses, projects and client labels follow the team, and the cards' team field follows the other teams.
+    if ("team_key" in change || "other_team_keys" in change) ctx.metaChanged();
     return saved;
   }, done);
   const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
@@ -198,22 +199,25 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
   const part = (label: string, sub: Node | string, control: Node | "") =>
     h("div", { class: "set-start-part" }, h("div", { class: "set-label" }, label),
       typeof sub === "string" ? h("p", { class: "set-sub" }, sub) : sub, control);
-  const privateTeam = teams?.find((t) => t.key === l.private_team_key);
-  const pickPrivate = (key: string) => {
+  const others = l.other_team_keys;
+  const addOther = (key: string) => {
     const team = teams?.find((t) => t.key === key);
-    set({ private_team_key: key }, !key ? "No private team."
-      : team && !team.private ? `${team.name} is not private in Linear: its members see these issues.`
-      : "Private team saved. Each card has a Private box.");
+    if (team) set({ other_team_keys: [...others, key] }, team.private ? `${team.name} added. Each card has a team field.`
+      : `${team.name} added. It is not private in Linear: the whole workspace sees its issues.`);
   };
+  const otherRow = (key: string) => h("div", { class: "set-row-inline" },
+    options(key, (teams ?? []).filter((t) => t.key === key))[0][1],
+    h("button", { type: "button", class: "link-btn", disabled: busy === "linear",
+      onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
     teams ? part("Team", "Approve puts new issues here, assigned to you.",
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
         (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
-    teams ? part("Private team", privateTeam && !privateTeam.private
-      ? h("p", { class: "set-sub set-warn" }, `${privateTeam.name} is not a private team in Linear, so its members see these issues.`)
-      : "Each card gets a Private box. A private issue goes here, with no excerpt, no new client label and no project.",
-      setSelect("linear", "Private team", l.private_team_key,
-        [["", "None"], ...options(l.private_team_key, teams.filter((t) => t.key !== l.team_key))], pickPrivate)) : "",
+    teams ? part("Other teams", "A card can also go to one of these teams, with no project. In a private team, the issue "
+      + "also has no excerpt and no new client label. The sweep recommends a team from who may see the task.",
+      h("div", {}, ...others.map(otherRow),
+        setSelect("linear", "Add a team", "", [["", "Add a team…"],
+          ...options("", teams.filter((t) => t.key !== l.team_key && !others.includes(t.key)))], addOther))) : "",
     teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
       : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
       teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),

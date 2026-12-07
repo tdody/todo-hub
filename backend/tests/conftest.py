@@ -92,7 +92,9 @@ class FakeLinear:
         self.fail_label = False    # create_client_label raises
         self.projects = [{"id": "p-globex", "name": "Globex"}, {"id": "p-out", "name": "Improve our \"Forecast\" models"}]
         self.team_list = [{"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False},
-                          {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True}]
+                          {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True},
+                          {"id": "team-lead", "key": "LEAD", "name": "Leadership", "private": True}]
+        self.members = {"team-me": ["me"], "team-lead": ["me", "u-kim"]}     # of the private teams
         status = lambda prefix, names: [{"id": f"{prefix}-{n}", "name": n, "type": t, "position": i}
                                         for i, (n, t) in enumerate(names)]
         self.states = {
@@ -101,6 +103,7 @@ class FakeLinear:
             # a team made in Linear with its default statuses: no Pending
             "team-me": status("me", [("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"),
                                      ("Done", "completed")]),
+            "team-lead": status("lead", [("Todo", "unstarted"), ("Pending", "unstarted"), ("Done", "completed")]),
         }
         self.issues = [
             make_issue("ENG-1", "Rebin Globex grades", client="Globex"),
@@ -127,7 +130,11 @@ class FakeLinear:
         return list(self.team_list)
 
     def users(self):
-        return [{"id": "me", "name": "Ada Lovelace"}, {"id": "u-sam", "name": "Sam Rivera"}]
+        return [{"id": "me", "name": "Ada Lovelace"}, {"id": "u-kim", "name": "Kim Park"},
+                {"id": "u-sam", "name": "Sam Rivera"}]
+
+    def team_members(self, team_id):
+        return [u for u in self.users() if u["id"] in self.members[team_id]]
 
     def team_states(self, team_id):
         from todohub.linear import LinearError

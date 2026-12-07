@@ -355,6 +355,16 @@ def test_users_lists_the_active_users_by_name():
     assert [u["id"] for u in Linear("k", transport=transport(handler)).users()] == ["u1", "u2"]
 
 
+def test_team_members_lists_the_members_of_a_team_by_name():
+    def handler(request):
+        body = json.loads(request.content)
+        assert "members(first: 250)" in body["query"] and body["variables"] == {"id": "t2"}
+        return httpx.Response(200, json={"data": {"team": {"members": {"nodes": [
+            {"id": "u2", "name": "sam"}, {"id": "u1", "name": "Ada"}]}}}})
+
+    assert [u["id"] for u in Linear("k", transport=transport(handler)).team_members("t2")] == ["u1", "u2"]
+
+
 def test_create_issue_sends_subscribers_only_when_given():
     sent = []
 

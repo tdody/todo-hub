@@ -25,7 +25,7 @@ import httpx
 
 from .config import Settings, get_linear_key, load_settings
 from .db import CARD_LIMIT_DETAIL, DB, now_iso
-from .linear import Linear, LinearError, client_label_of
+from .linear import Linear, LinearError, card_teams, client_label_of
 from .selfcmd import self_command
 from . import connectors, handled, mutes, note, outage, plan, sources, stats, wrapup
 
@@ -371,6 +371,27 @@ def client_rule(settings: Settings) -> str:
             "message, never its initials.")
 
 
+def team_field(teams: list[dict], first_name: str) -> str:
+    """The prompt's `team` field, when a card can go to a team other than the user's own (``teams[0]``): each team
+    and who sees its issues."""
+    if len(teams) < 2:
+        return ""
+    seen_by = lambda t: (f"private; members: {', '.join(t['members'])}" if t["private"]
+                         else "public; the whole workspace sees it")
+    yours, *others = teams
+    return (
+        "\n- `team`: the Linear team the issue belongs in, from who may see the task. Leave it empty for most tasks: "
+        f"the issue then goes to {yours['name']} ({yours['key']}) ({seen_by(yours)}). Give the key of one of these "
+        "teams when the task must not show there:\n"
+        + "".join(f"  - {t['name']} ({t['key']}): {seen_by(t)}\n" for t in others)
+        + "  A task must not show to the people it is about, or to people who were not told: a review of a person, "
+        "pay, health, conduct, a hire or a departure, a deal or a decision that is not announced yet, or a personal "
+        "matter. Pick the team whose members may all see the task, and that the fewest people see. If the task may "
+        f"be confidential and you cannot tell, pick the more private team: {first_name} sees the team on the card "
+        "and can change it. Give `team_reason` with it: one short sentence that says why."
+    )
+
+
 def issue_lines(issues: list[dict]) -> str:
     """The open issues as prompt lines, with their client and project."""
     return "\n".join(
@@ -387,7 +408,8 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
                  mentions: str | None = None, sinces: dict[str, datetime] | None = None,
                  read_calendar: bool = True, muted: list[dict] | None = None,
                  plan_section: str | None = None, wrapup_section: str | None = None,
-                 note_section: str | None = None, replied: list[dict] | None = None) -> str:
+                 note_section: str | None = None, replied: list[dict] | None = None,
+                 teams: list[dict] | None = None) -> str:
     template = Template(resources.files("todohub").joinpath("sweep_prompt.md").read_text())
     now = datetime.now(timezone.utc)
     issues = issue_lines(prompt_issues(open_issues))
@@ -402,6 +424,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         client_labels=", ".join(client_labels) or "(no client labels loaded)",
         client_rule=client_rule(settings),
         projects=", ".join(projects or []) or "(no projects loaded)",
+        team_field=team_field(teams or [], user.first_name),
         open_issues=issues,
         pending=queue,
         feedback=feedback_section(decisions),
@@ -544,8 +567,14 @@ def refresh_linear_context(settings: Settings, db: DB) -> list[dict]:
         try:
             meta = client.team_meta(settings.team_key, settings.client_label_group)
             issues = client.my_open_issues()
+            # Read only when a card can go to another team: the prompt then says who sees each team.
+            teams = card_teams(client.teams(), meta.team_id, settings.other_team_keys) if settings.other_team_keys else []
+            teams = [{"key": t["key"], "name": t["name"], "private": t["private"],
+                      "members": [u["name"] for u in client.team_members(t["id"])] if t["private"] else []}
+                     for t in teams]
         finally:
             client.close()
+        db.set_meta("teams", teams)
         db.set_meta("viewer_name", meta.viewer_name)
         db.set_meta("client_labels", [l["name"] for l in meta.client_labels])
         db.set_meta("projects", [p["name"] for p in meta.projects])
@@ -719,7 +748,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
                               db.list_candidates("pending"), db.recent_decisions(),
                               db.watched_issues([i["identifier"] for i in open_issues]),
                               db.get_meta("projects", []), mentions, sinces, read_calendar=read_calendar,
-                              replied=replied,
+                              replied=replied, teams=db.get_meta("teams", []),
                               muted=db.list_mutes(),
                               plan_section=plan.section(plan_ctx, user.first_name, agenda_from_this_run) if plan_ctx else None,
                               wrapup_section=wrapup.section(wrap_ctx, user.first_name) if wrap_ctx else None,

@@ -221,6 +221,22 @@ def test_watched_issues_reach_the_prompt(settings):
     assert "ENG-1 (task): Rebin Globex grades" in prompt and "https://example.slack.com/archives/C1/p9" in prompt
 
 
+def test_the_prompt_asks_for_a_team_only_when_settings_has_other_teams(settings):
+    def prompt():
+        sweep.run_sweep(settings)
+        argv = json.loads((settings.home / "argv.json").read_text())
+        return argv[argv.index("-p") + 1]
+
+    assert "`team`" not in prompt() and DB(settings.db_path).get_meta("teams") == []
+    settings.other_team_keys = ["LEAD", "ME"]
+    asked = prompt()
+    assert "the issue then goes to Engineering (ENG) (public; the whole workspace sees it)" in asked
+    assert "  - Leadership (LEAD): private; members: Ada Lovelace, Kim Park\n" in asked
+    assert "  - Ada's tasks (ME): private; members: Ada Lovelace\n" in asked
+    assert "`team_reason`" in asked
+    assert [t["key"] for t in DB(settings.db_path).get_meta("teams")] == ["ENG", "LEAD", "ME"]      # what add_candidate takes
+
+
 def test_replied_threads_reach_the_prompt_for_a_week(settings):
     db = DB(settings.db_path)
     for n, source in enumerate(("slack", "gmail", "grain")):
