@@ -73,6 +73,19 @@ def test_no_new_client_label_without_the_label_list(db):
     assert r["notes"] == ["client_label 'Hooli' left empty: no client labels are loaded"]
 
 
+def test_team_is_one_of_your_other_teams_and_has_a_reason(db):
+    db.set_meta("teams", [{"key": "ENG"}, {"key": "LEAD"}])      # your team first
+    c = db.get_candidate(add(db, team="lead", team_reason="It names the people you review.")["id"])
+    assert (c["team_key"], c["team_reason"]) == ("LEAD", "It names the people you review.")
+    # Your own team is no recommendation, and a team that Settings does not list is left out.
+    yours = add(db, source_id="C1:2.0", team="ENG", team_reason="Everyone can see it.")
+    unlisted = add(db, source_id="C1:3.0", team="OPS", team_reason="It is about operations.")
+    for r in (yours, unlisted):
+        c = db.get_candidate(r["id"])
+        assert (c["team_key"], c["team_reason"]) == (None, None)
+    assert "notes" not in yours and unlisted["notes"] == ["team 'OPS' is not one of your teams; left empty"]
+
+
 @pytest.mark.parametrize("field,value", [("source", "teams"), ("signal", "fyi"), ("title", "  "), ("source_id", "")])
 def test_required_fields(db, field, value):
     with pytest.raises(tools.ToolError):

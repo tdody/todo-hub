@@ -51,7 +51,7 @@ $replied
   $client_labels
   $client_rule Otherwise leave it empty (development or internal work).
 - `project`: when the task clearly belongs to one of these active Linear projects, give its exact name; otherwise leave it empty. A client task often belongs to the project of that client's other open issues (shown in the list below).
-  $projects
+  $projects$team_field
 - `category`: the kind of work, so $first_name can scan the list: `code`, `analysis`, `model`, `review`, `meeting`, `email`, `writing` or `admin` (see the tool's description).
 - `due_date`: YYYY-MM-DD only when a date is stated or clearly implied ("by Friday" means the coming Friday). Otherwise leave it empty.
 - `priority`: 2 (high) when a client is waiting or a deadline is within two working days; 3 (medium) for normal work; 4 (low) for small follow-ups. Use 1 (urgent) only when someone says it is urgent.

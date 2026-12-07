@@ -56,13 +56,25 @@ WORK_FIELDS = ("toStateId", "toTitle", "updatedDescription", "toPriority", "toAs
 
 @dataclass
 class TeamMeta:
-    team_id: str
+    team: dict                  # {id, key, name, private}
     states: list[dict]          # [{id, name, type, position}]
     client_labels: list[dict]   # [{id, name}], children of the client label group
     viewer_id: str
     viewer_name: str
     projects: list[dict] = field(default_factory=list)   # [{id, name}], not completed or canceled
     client_group: dict | None = None   # {id, color, team_id} of the client label group; None if Linear has none
+
+    @property
+    def team_id(self) -> str:
+        return self.team["id"]
+
+
+def card_teams(client: Linear, meta: TeamMeta, other_team_keys: list[str]) -> list[dict]:
+    """The teams a card can go to: yours first, then the other teams in the order of Settings → Linear. A private
+    team has its members, [{id, name}]: they are who sees its issues."""
+    listed = client.teams() if other_team_keys else []      # your team is on the meta
+    others = [t for key in other_team_keys for t in listed if t["key"] == key and t["id"] != meta.team_id]
+    return [{**t, "members": client.team_members(t["id"]) if t["private"] else []} for t in [meta.team, *others]]
 
 
 class Linear:
@@ -142,7 +154,7 @@ class Linear:
             query($key: String!, $group: String!) {
               viewer { id name }
               teams(filter: { key: { eq: $key } }) {
-                nodes { id states { nodes { id name type position } } }
+                nodes { id key name private states { nodes { id name type position } } }
               }
               issueLabels(filter: { name: { eq: $group } }) { nodes { id color isGroup team { id } } }
             }
@@ -172,7 +184,7 @@ class Linear:
                      if g["isGroup"] and (g["team"] is None or g["team"]["id"] == team["id"])), None)
         group = node and {"id": node["id"], "color": node["color"], "team_id": node["team"] and node["team"]["id"]}
         return TeamMeta(
-            team_id=team["id"],
+            team={k: team[k] for k in ("id", "key", "name", "private")},
             states=in_linear_order(team["states"]["nodes"]),
             client_labels=sorted(labels, key=lambda l: l["name"].lower()),
             viewer_id=data["viewer"]["id"],
@@ -190,6 +202,12 @@ class Linear:
         """The workspace's active members, by name: [{id, name}]."""
         data = self.gql("query { users(first: 250, filter: { active: { eq: true } }) { nodes { id name } } }")
         return sorted(data["users"]["nodes"], key=lambda u: u["name"].lower())
+
+    def team_members(self, team_id: str) -> list[dict]:
+        """A team's active members, by name: [{id, name}]. They are who sees the issues of a private team."""
+        data = self.gql("query($id: String!) { team(id: $id) { members(first: 250) { nodes { id name } } } }",
+                        {"id": team_id})
+        return sorted(data["team"]["members"]["nodes"], key=lambda u: u["name"].lower())
 
     def team_projects(self, team_id: str) -> list[dict]:
         """Active projects (not completed or canceled). Tries the current and the older Linear

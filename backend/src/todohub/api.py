@@ -35,7 +35,7 @@ from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PR
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, Settings, get_linear_key, load_settings,
                      read_overrides, source_state, write_overrides)
 from .db import DB
-from .linear import (Linear, LinearError, TeamMeta, client_labels_of, is_linear_upload, matching_client_labels, name_key,
+from .linear import (Linear, LinearError, TeamMeta, card_teams, client_labels_of, is_linear_upload, matching_client_labels, name_key,
                      shape_issue)
 from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
@@ -75,7 +75,7 @@ class CandidateEdit(BaseModel):
 class ApproveIn(CandidateEdit):
     for_today: bool = False          # also put the issue on today's Today list
     delegate_id: str | None = None   # a teammate's Linear user id: the issue is theirs, and you follow it
-    private: bool = False            # in the private team, with no excerpt, no new client label and no project
+    team_key: str | None = None      # the team the issue goes in; None: the one the sweep recommends, else yours
 
 
 class MergeIn(ApproveIn):
@@ -132,7 +132,7 @@ class AboutMeIn(BaseModel):
 class LinearIn(BaseModel):
     """Settings → Linear; only the fields sent change."""
     team_key: str = Field(default="", min_length=1)
-    private_team_key: str = ""       # "" = no private team, so no Private box on the cards
+    other_team_keys: list[str] = []  # the teams a card can go to, after your team
     quote_excerpt: bool = True
     due_today: bool = True
 
@@ -324,7 +324,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         CORSMiddleware, allow_origins=TAURI_ORIGINS, allow_methods=["*"], allow_headers=["*"],
     )
 
-    cache: dict = {"meta": None, "at": 0.0}
+    cache: dict = {"meta": None, "at": 0.0, "teams": []}
     lock = threading.Lock()
     create_lock = threading.Lock()   # one check-and-create of a client label or project at a time
 
@@ -372,10 +372,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def team_meta(refresh: bool = False) -> TeamMeta:
         with lock:
             if refresh or cache["meta"] is None or time.time() - cache["at"] > META_TTL_SECONDS:
-                cache["meta"] = linear_call(lambda l: l.team_meta(settings.team_key, settings.client_label_group))
+                def read(l: Linear) -> tuple[TeamMeta, list[dict]]:
+                    meta = l.team_meta(settings.team_key, settings.client_label_group)
+                    return meta, card_teams(l, meta, settings.other_team_keys)
+
+                cache["meta"], cache["teams"] = linear_call(read)
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()
+                db.set_meta("teams", cache["teams"])
                 db.set_meta("viewer_name", cache["meta"].viewer_name)
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
                 db.set_meta("projects", [p["name"] for p in cache["meta"].projects])
@@ -438,7 +443,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return team_id, todo["id"]
 
     def team_status(l: Linear, issue: dict, state_id: str) -> str:
-        """The app lists the team's statuses. An issue in another team (the private team) gets its own team's status
+        """The app lists the team's statuses. An issue in another team gets its own team's status
         with the same name, else the first one of the same type."""
         m = team_meta()
         picked = next((s for s in m.states if s["id"] == state_id), None)
@@ -481,6 +486,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta(refresh)
         return {
             "team_key": settings.team_key,
+            # The teams a card can go to, yours first. The card says who else sees an issue in a private team.
+            "teams": [{k: t[k] for k in ("id", "key", "name", "private")}
+                      | {"other_members": [u["name"] for u in t["members"] if u["id"] != m.viewer_id]}
+                      for t in cache["teams"]],
             "viewer_name": m.viewer_name,          # the Linear key's owner: whose tasks the sweep looks for
             "states": m.states,
             "client_labels": [l["name"] for l in m.client_labels],
@@ -558,7 +567,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "meeting_prep": settings.meeting_prep,
             "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools,
                       "client_target": settings.client_target},
-            "linear": {"team_key": settings.team_key, "private_team_key": settings.private_team_key,
+            "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
@@ -623,17 +632,20 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/linear", dependencies=auth)
     def set_linear(body: LinearIn) -> dict:
-        """Where an approved task goes (your team, the private team) and what it shows (the quote, a due date)."""
+        """Where an approved task goes (your team, your other teams) and what it shows (the quote, a due date)."""
         changes = body.model_dump(include=body.model_fields_set)
-        if picked := [changes[k] for k in ("team_key", "private_team_key") if changes.get(k)]:
+        teams_change = "team_key" in changes or "other_team_keys" in changes
+        if teams_change:
+            team_key = changes.get("team_key", settings.team_key)
+            others = changes.get("other_team_keys", settings.other_team_keys)
             known = [t["key"] for t in linear_call(lambda l: l.teams())]
-            if bad := next((k for k in picked if k not in known), None):
-                raise HTTPException(400, f"No Linear team with key {bad!r}")
-        if changes.get("team_key") == settings.private_team_key:      # your team is not also your private team
-            changes["private_team_key"] = ""
+            if team_key and team_key not in known:
+                raise HTTPException(400, f"No Linear team with key {team_key!r}")
+            # Each other team once. Your team is not one of them, nor is a team that Linear no longer shows you.
+            changes["other_team_keys"] = [k for k in dict.fromkeys(others) if k != team_key and k in known]
         save_override(linear=changes)
-        if "team_key" in changes:
-            team_meta(refresh=True)      # the statuses, projects and client labels follow the team
+        if teams_change:
+            team_meta(refresh=True)      # the statuses, projects, client labels and card teams follow the teams
         return settings_body()
 
     @app.put("/api/settings/slack-groups", dependencies=auth)
@@ -846,21 +858,19 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             return act_on_issue(c, m)
 
         warnings: list[str] = []
-        if edit.delegate_id:      # the issue is the teammate's: not in your private team or on your Today list
-            edit = edit.model_copy(update={"private": False, "for_today": False})
-        team_key, team_id, states = settings.team_key, m.team_id, m.states
-        if edit.private:
-            c = {**c, "excerpt": None, "new_client_label": None, "project": None}
-            team_key = settings.private_team_key
-
-            def private_team(l: Linear) -> tuple[str, list[dict]] | None:
-                team = next((t for t in l.teams() if t["key"] == team_key), None)
-                return team and (team["id"], l.team_states(team["id"]))
-
-            found = linear_call(private_team)
-            if not found:
-                raise HTTPException(400, f"No private team {team_key!r} in Linear: pick one in Settings → Linear")
-            team_id, states = found
+        if edit.delegate_id:      # the issue is the teammate's: not on your Today list
+            edit = edit.model_copy(update={"for_today": False})
+        by_key = {t["key"]: t for t in cache["teams"]}
+        if edit.team_key and edit.team_key not in by_key:
+            raise HTTPException(400, f"{edit.team_key} is not one of your teams: add it in Settings → Linear")
+        # The team picked on the card, else the one the sweep recommends, else yours.
+        team = by_key.get(edit.team_key or c.get("team_key")) or cache["teams"][0]
+        team_key, team_id, states = team["key"], team["id"], m.states
+        if team_id != m.team_id:
+            c = {**c, "project": None}      # the projects on the card are your team's
+            if team["private"]:
+                c = {**c, "excerpt": None, "new_client_label": None}
+            states = linear_call(lambda l: l.team_states(team_id))
         state_name = settings.waiting_state if c["kind"] == "waiting" else settings.todo_state
         state = next((s for s in states if s["name"] == state_name), None) or todo_status(states)
         if not state:
@@ -875,16 +885,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             warnings.append(f"Team {team_key} has no {state_name} status, so the issue is in {state['name']}.")
         label_ids = [l["id"] for l in m.client_labels if l["name"] == c["client_label"]]
         # A client label group made in your team has labels that another team can't use.
-        if label_ids and (m.client_group or {}).get("team_id") not in (None, team_id):
-            warnings.append(f"The client label {c['client_label']} belongs to team {settings.team_key}, "
-                            "so the issue has no client label.")
-            label_ids = []
+        if (label_ids or c.get("new_client_label")) and (m.client_group or {}).get("team_id") not in (None, team_id):
+            warnings.append(f"Client labels belong to team {settings.team_key}, so the issue has no client label.")
+            label_ids, c = [], {**c, "new_client_label": None}
         created_label = None
         if c.get("new_client_label"):
             label, created = ensure_client_label(c["new_client_label"])
             label_ids = [label["id"]]
             created_label = label["name"] if created else None
-            c = db.update_candidate(cid, client_label=label["name"])     # also clears new_client_label
+            db.update_candidate(cid, client_label=label["name"])     # also clears new_client_label
             # Other cards for this customer use the label now.
             names = [l["name"] for l in team_meta().client_labels]
             for other in db.list_candidates("pending"):
@@ -962,9 +971,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return updated
 
     @app.get("/api/teammates", dependencies=auth)
-    def teammates() -> list[dict]:
-        """Your teammates in Linear, for Delegate to…: the active members but you."""
+    def teammates(team_key: str | None = None) -> list[dict]:
+        """Who Delegate to… can give an issue of this team to: the active members but you. Only a member of a
+        private team can have its issues."""
         me = team_meta().viewer_id
+        team = next((t for t in cache["teams"] if t["key"] == team_key), None)
+        if team and team["private"]:
+            return [u for u in linear_call(lambda l: l.team_members(team["id"])) if u["id"] != me]
         return [u for u in linear_call(lambda l: l.users()) if u["id"] != me]
 
     @app.post("/api/candidates/{cid}/merge", dependencies=auth)

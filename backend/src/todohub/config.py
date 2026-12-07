@@ -155,7 +155,7 @@ DEFAULT_CHAT_PROMPT = (
 @dataclass
 class Settings:
     team_key: str = ""
-    private_team_key: str = ""     # Settings → Linear: a card's Private box puts the issue in this team; "" = no box
+    other_team_keys: list[str] = field(default_factory=list)   # Settings → Linear: a card can also go to these teams
     quote_excerpt: bool = True     # a new issue quotes the card's excerpt; off, it only links to the source
     due_today: bool = True         # a task with no date is due the day it is approved; off, it has no date
     client_label_group: str = "client"
@@ -412,8 +412,11 @@ def apply_overrides(s: Settings, data: dict) -> None:
     if isinstance(linear, dict):
         if isinstance(linear.get("team_key"), str) and linear["team_key"]:
             s.team_key = linear["team_key"]
-        if isinstance(linear.get("private_team_key"), str):
-            s.private_team_key = linear["private_team_key"]
+        others = linear.get("other_team_keys")
+        if isinstance(others, list):
+            s.other_team_keys = [k for k in others if isinstance(k, str) and k]
+        elif isinstance(linear.get("private_team_key"), str) and linear["private_team_key"]:
+            s.other_team_keys = [linear["private_team_key"]]      # the one Private team of v0.18
         for key in ("quote_excerpt", "due_today"):
             if isinstance(linear.get(key), bool):
                 setattr(s, key, linear[key])

@@ -85,6 +85,8 @@ export interface Candidate {
   /** A Linear issue that seems to have handled this already: closed, canceled, or opened by hand.
    *  Only "kept" (issues the user said do not cover it) when nothing matches now. */
   handled: Handled | null;
+  team_key: string | null;        // the team the sweep recommends for the issue; null: your team
+  team_reason: string | null;     // why, in one sentence
   /** What this card could be muted by: its sender, Slack channel or GitHub repo. */
   mute_keys: MuteKey[];
   links: Link[];
@@ -261,6 +263,7 @@ export interface PullWeeks {
 
 export interface Meta {
   team_key: string;
+  teams: CardTeam[];                  // the teams a card can go to: yours first, then Settings → Linear's other teams
   viewer_name: string;            // the Linear key's owner: whose tasks the sweep looks for
   states: State[];
   client_labels: string[];
@@ -282,10 +285,15 @@ export interface Team {
   private: boolean;
 }
 
+/** A team a card can go to. `other_members`: who else sees an issue in a private team other than yours. */
+export interface CardTeam extends Team {
+  other_members: string[];
+}
+
 /** Settings → Linear: where an approved task goes and what it shows. */
 export interface LinearSettings {
   team_key: string;
-  private_team_key: string;       // "" = no private team, so no Private box on the cards
+  other_team_keys: string[];      // the teams a card can go to, after your team
   quote_excerpt: boolean;         // the issue quotes the card's excerpt; off, it only links to the source
   due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
 }
@@ -555,7 +563,7 @@ export interface CandidateEdit {
 
 export interface ApproveIn extends CandidateEdit {
   for_today?: boolean;     // also put the issue on today's Today list
-  private?: boolean;       // in the private team, with no excerpt, no new client label and no project
+  team_key?: string;       // the team the issue goes in; unset: the one the sweep recommends, else yours
   delegate_id?: string;    // a teammate's Linear user id: the issue is theirs, and you follow it
 }
 
@@ -775,8 +783,9 @@ export const api = {
   drop: (id: number, reason: DropReason) => call<Candidate>("POST", `/api/candidates/${id}/drop`, { reason }),
   /** You answered it: Replied approves the card with no Linear issue, and it counts as kept. */
   replied: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/replied`),
-  /** Your teammates in Linear, for Delegate to…. */
-  teammates: () => call<Teammate[]>("GET", "/api/teammates"),
+  /** Who Delegate to… can give an issue to: your teammates in Linear, or only the members of a private team. */
+  teammates: (teamKey?: string) =>
+    call<Teammate[]>("GET", `/api/teammates${teamKey ? `?team_key=${encodeURIComponent(teamKey)}` : ""}`),
   restore: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/restore`),
   decided: (days = 30) => call<{ days: number; more: boolean; items: DecidedItem[] }>("GET", `/api/decided?days=${days}`),
   /** Back to the Inbox, reversing what an approval did in Linear. */
