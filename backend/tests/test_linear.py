@@ -12,6 +12,9 @@ def transport(handler):
     return httpx.MockTransport(handler)
 
 
+TEAM = {"id": "t1", "key": "ENG", "name": "Engineering", "private": False}
+
+
 def test_team_meta_paginates_labels_and_sends_raw_key():
     calls = []
 
@@ -26,7 +29,7 @@ def test_team_meta_paginates_labels_and_sends_raw_key():
                 "issueLabels": {"nodes": [
                     {"id": "x", "color": "#aaaaaa", "isGroup": False, "team": None},       # a plain label with the same name
                     {"id": "g1", "color": "#f7c8c1", "isGroup": True, "team": None}]},
-                "teams": {"nodes": [{"id": "t1", "states": {"nodes": [
+                "teams": {"nodes": [{**TEAM, "states": {"nodes": [
                     {"id": "b", "name": "Todo", "type": "unstarted", "position": 2},
                     {"id": "a", "name": "Backlog", "type": "backlog", "position": 1}]}}]}}})
         if "projects" in body["query"]:
@@ -46,6 +49,7 @@ def test_team_meta_paginates_labels_and_sends_raw_key():
     assert meta.viewer_id == "me" and meta.viewer_name == "Ada Lovelace" and len(calls) == 5
     assert meta.projects == [{"id": "p1", "name": "Globex"}]
     assert meta.client_group == {"id": "g1", "color": "#f7c8c1", "team_id": None}
+    assert meta.team == TEAM and meta.team_id == "t1"      # your team, as the list of card teams shows it
 
 
 def test_team_meta_client_group_is_the_workspace_or_this_teams_group():
@@ -54,7 +58,7 @@ def test_team_meta_client_group_is_the_workspace_or_this_teams_group():
             body = json.loads(request.content)
             if "teams" in body["query"]:
                 return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"},
-                    "teams": {"nodes": [{"id": "t1", "states": {"nodes": []}}]}, "issueLabels": {"nodes": nodes}}})
+                    "teams": {"nodes": [{**TEAM, "states": {"nodes": []}}]}, "issueLabels": {"nodes": nodes}}})
             if "projects" in body["query"]:
                 return httpx.Response(200, json={"data": {"team": {"projects": {"nodes": []}}}})
             return httpx.Response(200, json={"data": {"issueLabels": {
@@ -117,7 +121,7 @@ def test_team_meta_and_team_states_order_states_like_linear():
     def handler(request: httpx.Request):
         body = json.loads(request.content)
         if "teams" in body["query"]:
-            return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"}, "teams": {"nodes": [{"id": "t1", "states": states}]},
+            return httpx.Response(200, json={"data": {"viewer": {"id": "me", "name": "Ada Lovelace"}, "teams": {"nodes": [{**TEAM, "states": states}]},
                 "issueLabels": {"nodes": []}}})
         if "projects" in body["query"]:
             return httpx.Response(200, json={"data": {"team": {"projects": {"nodes": []}}}})

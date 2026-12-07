@@ -93,7 +93,8 @@ class FakeLinear:
         self.projects = [{"id": "p-globex", "name": "Globex"}, {"id": "p-out", "name": "Improve our \"Forecast\" models"}]
         self.team_list = [{"id": "team-eng", "key": "ENG", "name": "Engineering", "private": False},
                           {"id": "team-me", "key": "ME", "name": "Ada's tasks", "private": True},
-                          {"id": "team-lead", "key": "LEAD", "name": "Leadership", "private": True}]
+                          {"id": "team-lead", "key": "LEAD", "name": "Leadership", "private": True},
+                          {"id": "team-ops", "key": "OPS", "name": "Operations", "private": False}]
         self.members = {"team-me": ["me"], "team-lead": ["me", "u-kim"]}     # of the private teams
         status = lambda prefix, names: [{"id": f"{prefix}-{n}", "name": n, "type": t, "position": i}
                                         for i, (n, t) in enumerate(names)]
@@ -104,6 +105,7 @@ class FakeLinear:
             "team-me": status("me", [("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"),
                                      ("Done", "completed")]),
             "team-lead": status("lead", [("Todo", "unstarted"), ("Pending", "unstarted"), ("Done", "completed")]),
+            "team-ops": status("ops", [("Todo", "unstarted"), ("Pending", "unstarted"), ("Done", "completed")]),
         }
         self.issues = [
             make_issue("ENG-1", "Rebin Globex grades", client="Globex"),
@@ -117,7 +119,7 @@ class FakeLinear:
         if not team:
             raise LinearError(f"No Linear team with key {key!r}. Pick your team in Settings → Linear.")
         return TeamMeta(
-            team_id=team["id"],
+            team=dict(team),
             states=list(self.states[team["id"]]),
             client_labels=list(self.client_labels),
             client_group=self.client_group,

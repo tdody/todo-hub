@@ -374,16 +374,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             if refresh or cache["meta"] is None or time.time() - cache["at"] > META_TTL_SECONDS:
                 def read(l: Linear) -> tuple[TeamMeta, list[dict]]:
                     meta = l.team_meta(settings.team_key, settings.client_label_group)
-                    yours, *others = card_teams(l.teams(), meta.team_id, settings.other_team_keys)
-                    # The card says who else sees an issue in a private team other than yours.
-                    return meta, [{**yours, "other_members": []}, *(
-                        {**t, "other_members": [u["name"] for u in l.team_members(t["id"]) if u["id"] != meta.viewer_id]
-                         if t["private"] else []} for t in others)]
+                    return meta, card_teams(l, meta, settings.other_team_keys)
 
                 cache["meta"], cache["teams"] = linear_call(read)
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()
+                db.set_meta("teams", cache["teams"])
                 db.set_meta("viewer_name", cache["meta"].viewer_name)
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
                 db.set_meta("projects", [p["name"] for p in cache["meta"].projects])
@@ -489,7 +486,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta(refresh)
         return {
             "team_key": settings.team_key,
-            "teams": cache["teams"],               # the teams a card can go to, yours first
+            # The teams a card can go to, yours first. The card says who else sees an issue in a private team.
+            "teams": [{k: t[k] for k in ("id", "key", "name", "private")}
+                      | {"other_members": [u["name"] for u in t["members"] if u["id"] != m.viewer_id]}
+                      for t in cache["teams"]],
             "viewer_name": m.viewer_name,          # the Linear key's owner: whose tasks the sweep looks for
             "states": m.states,
             "client_labels": [l["name"] for l in m.client_labels],
@@ -885,16 +885,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             warnings.append(f"Team {team_key} has no {state_name} status, so the issue is in {state['name']}.")
         label_ids = [l["id"] for l in m.client_labels if l["name"] == c["client_label"]]
         # A client label group made in your team has labels that another team can't use.
-        if label_ids and (m.client_group or {}).get("team_id") not in (None, team_id):
-            warnings.append(f"The client label {c['client_label']} belongs to team {settings.team_key}, "
-                            "so the issue has no client label.")
-            label_ids = []
+        if (label_ids or c.get("new_client_label")) and (m.client_group or {}).get("team_id") not in (None, team_id):
+            warnings.append(f"Client labels belong to team {settings.team_key}, so the issue has no client label.")
+            label_ids, c = [], {**c, "new_client_label": None}
         created_label = None
         if c.get("new_client_label"):
             label, created = ensure_client_label(c["new_client_label"])
             label_ids = [label["id"]]
             created_label = label["name"] if created else None
-            c = db.update_candidate(cid, client_label=label["name"])     # also clears new_client_label
+            db.update_candidate(cid, client_label=label["name"])     # also clears new_client_label
             # Other cards for this customer use the label now.
             names = [l["name"] for l in team_meta().client_labels]
             for other in db.list_candidates("pending"):

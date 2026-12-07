@@ -232,13 +232,13 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
   };
   const otherRow = (key: string) => {
     const team = teams?.find((t) => t.key === key);
-    const members = ctx.meta()?.teams.find((t) => t.key === key);      // with who else sees a private team
+    const cardTeam = ctx.meta()?.teams.find((t) => t.key === key);      // with who else sees a private team
     return h("div", { class: "set-team" },
       h("span", {}, team?.name ?? key, team && h("span", { class: "set-team-key" }, key)),
       h("span", { class: "set-team-who" }, team?.private && lockIcon(12),
         !team ? "Not found in Linear" : !team.private ? "Public · the whole workspace"
-          : members ? `Private · ${membersText(members)}` : "Private"),
-      h("button", { type: "button", class: "link-btn", disabled: busy === "linear",
+          : cardTeam ? `Private · ${membersText(cardTeam)}` : "Private"),
+      h("button", { type: "button", class: "link-btn", disabled: busy === "linear", "aria-label": `Remove ${team?.name ?? key}`,
         onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
   };
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",

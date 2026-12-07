@@ -1566,7 +1566,25 @@ def test_approve_into_another_team_leaves_out_a_client_label_that_only_your_team
     cid = seed(db, client_label="Globex")
     r = client.post(f"/api/candidates/{cid}/approve", json={"team_key": "ME"})
     assert r.status_code == 200 and fake.created[0]["label_ids"] == []
-    assert r.json()["warnings"] == ["The client label Globex belongs to team ENG, so the issue has no client label."]
+    assert r.json()["warnings"] == ["Client labels belong to team ENG, so the issue has no client label."]
+    # A new client label is not made: the other team could not use it.
+    client.put("/api/settings/linear", json={"other_team_keys": ["OPS"]})
+    new = seed(db, source_id="C1:2.0", client_label="Hooli")
+    r = client.post(f"/api/candidates/{new}/approve", json={"team_key": "OPS"})
+    assert r.status_code == 200 and fake.created[-1]["label_ids"] == [] and fake.created_labels == []
+    assert r.json()["warnings"] == ["Client labels belong to team ENG, so the issue has no client label."]
+
+
+def test_approve_into_a_public_other_team_has_no_project_and_keeps_the_excerpt_and_a_new_client_label(env):
+    client, db, fake, _ = env
+    client.put("/api/settings/linear", json={"other_team_keys": ["OPS"]})
+    cid = seed(db, client_label="Hooli", project="Globex")
+    r = client.post(f"/api/candidates/{cid}/approve", json={"team_key": "OPS"})
+    assert r.status_code == 200, r.text
+    issue = fake.created[0]
+    assert issue["team_id"] == "team-ops" and issue["project_id"] is None      # the project is your team's
+    assert "> the file?" in issue["description"]
+    assert issue["label_ids"] == ["l-Hooli"] and r.json()["created_label"] == "Hooli"      # a workspace label group
 
 
 def test_approve_takes_only_a_team_from_settings(env):
@@ -1580,7 +1598,6 @@ def test_approve_takes_only_a_team_from_settings(env):
 def test_approve_with_no_team_picked_uses_the_team_the_sweep_recommends(env):
     client, db, fake, _ = env
     client.put("/api/settings/linear", json={"other_team_keys": ["ME", "LEAD"]})
-    db.set_meta("teams", [{"key": "ENG"}, {"key": "ME"}, {"key": "LEAD"}])
     cid = seed(db, team="LEAD", team_reason="It names the people you review.")
     client.post(f"/api/candidates/{cid}/approve")
     assert fake.created[-1]["team_id"] == "team-lead" and fake.created[-1]["state_id"] == "lead-Todo"
@@ -1602,6 +1619,9 @@ def test_with_the_excerpt_off_an_issue_and_a_close_comment_only_link_to_the_sour
     client.post(f"/api/candidates/{cid}/approve")
     assert "> " not in fake.created[0]["description"] and "Sam asked for it." in fake.created[0]["description"]
     assert db.get_candidate(cid)["excerpt"] == "can you send\nthe file?"       # the card keeps it
+    new_client = seed(db, source_id="C1:2.0", client_label="Hooli")
+    client.post(f"/api/candidates/{new_client}/approve")
+    assert "> " not in fake.created[-1]["description"] and fake.created[-1]["label_ids"] == ["l-Hooli"]
     db.set_meta("open_issues", [{"identifier": "ENG-2", "title": "Fix outcome report copy"}])
     close = tools.propose_close(db, None, source="slack", source_id="C:7", source_url="https://x.slack.com/archives/C/p7",
                                 target_issue="ENG-2", why="shipped", excerpt="it is live")["id"]
@@ -1640,6 +1660,19 @@ def test_meta_lists_the_teams_a_card_can_go_to_your_team_first(env):
     # A private team other than yours names its members but you: the card says who sees the issue.
     assert [(t["key"], t["private"], t["other_members"]) for t in client.get("/api/meta").json()["teams"]] == [
         ("ENG", False, []), ("LEAD", True, ["Kim Park"]), ("ME", True, [])]
+    # The sweep's prompt and add_candidate read the same list.
+    assert [(t["key"], [u["name"] for u in t["members"]]) for t in db.get_meta("teams")] == [
+        ("ENG", []), ("LEAD", ["Ada Lovelace", "Kim Park"]), ("ME", ["Ada Lovelace"])]
+
+
+def test_meta_reads_the_team_list_of_linear_only_for_the_other_teams(env):
+    client, db, fake, _ = env
+    listed, reads = fake.teams, []
+    fake.teams = lambda: reads.append(1) or listed()
+    assert [t["key"] for t in client.get("/api/meta?refresh=true").json()["teams"]] == ["ENG"] and reads == []
+    client.put("/api/settings/linear", json={"other_team_keys": ["LEAD"]})
+    fake.teams = lambda: [t for t in listed() if t["key"] != "ENG"]      # your team is past the first page of teams
+    assert [t["key"] for t in client.get("/api/meta?refresh=true").json()["teams"]] == ["ENG", "LEAD"]
 
 
 def test_after_a_team_change_approve_and_the_statuses_follow_the_new_team(env):
@@ -1658,7 +1691,7 @@ def test_settings_linear_works_when_the_saved_team_is_gone(env):
     fake.team_list = [t for t in fake.team_list if t["key"] != "ME"]        # the team was removed in Linear
     r = client.get("/api/meta?refresh=true")
     assert r.status_code == 502 and "Settings → Linear" in r.json()["error"]
-    assert [t["key"] for t in client.get("/api/teams").json()] == ["ENG", "LEAD"]
+    assert [t["key"] for t in client.get("/api/teams").json()] == ["ENG", "LEAD", "OPS"]
     assert client.put("/api/settings/linear", json={"team_key": "ENG"}).status_code == 200
     assert client.get("/api/meta").status_code == 200
 
@@ -1722,6 +1755,9 @@ def test_delegate_assigns_the_issue_to_a_teammate_and_you_follow_it(env):
     assert issue["assignee_id"] == sub["assignee_id"] == "u-kim" and issue["subscriber_ids"] == ["me"]
     assert issue["team_id"] == "team-lead" and client.get("/api/today").json()["items"] == []
     assert r.json()["candidate"]["delegate"] == "Kim Park"
+    # Your own team, when it is private, takes only its members too.
+    client.put("/api/settings/linear", json={"team_key": "LEAD", "other_team_keys": []})
+    assert client.get("/api/teammates", params={"team_key": "LEAD"}).json() == [kim]
     assert client.get("/api/decided").json()["items"][0]["delegate"] == "Kim Park"
     other = seed(db, source_id="C1:x", title="Book the room")
     r = client.post(f"/api/candidates/{other}/approve", json={"delegate_id": "u-gone"})

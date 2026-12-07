@@ -376,7 +376,7 @@ def team_field(teams: list[dict], first_name: str) -> str:
     and who sees its issues."""
     if len(teams) < 2:
         return ""
-    seen_by = lambda t: (f"private; members: {', '.join(t['members'])}" if t["private"]
+    seen_by = lambda t: (f"private; members: {', '.join(u['name'] for u in t['members'])}" if t["private"]
                          else "public; the whole workspace sees it")
     yours, *others = teams
     return (
@@ -567,11 +567,7 @@ def refresh_linear_context(settings: Settings, db: DB) -> list[dict]:
         try:
             meta = client.team_meta(settings.team_key, settings.client_label_group)
             issues = client.my_open_issues()
-            # Read only when a card can go to another team: the prompt then says who sees each team.
-            teams = card_teams(client.teams(), meta.team_id, settings.other_team_keys) if settings.other_team_keys else []
-            teams = [{"key": t["key"], "name": t["name"], "private": t["private"],
-                      "members": [u["name"] for u in client.team_members(t["id"])] if t["private"] else []}
-                     for t in teams]
+            teams = card_teams(client, meta, settings.other_team_keys)
         finally:
             client.close()
         db.set_meta("teams", teams)
@@ -900,7 +896,7 @@ def run_wrapup(settings: Settings) -> dict:
 
 
 def build_capture_prompt(settings: Settings, user: User, text: str, client_labels: list[str], open_issues: list[dict],
-                         projects: list[str] | None = None) -> str:
+                         projects: list[str] | None = None, teams: list[dict] | None = None) -> str:
     template = Template(resources.files("todohub").joinpath("capture_prompt.md").read_text())
     issues = issue_lines(open_issues)
     return template.substitute(
@@ -910,6 +906,7 @@ def build_capture_prompt(settings: Settings, user: User, text: str, client_label
         client_labels=", ".join(client_labels) or "(no client labels loaded)",
         client_rule=client_rule(settings),
         projects=", ".join(projects or []) or "(no projects loaded)",
+        team_field=team_field(teams or [], user.first_name).replace("\n", "\n   "),      # a field of step 3
         open_issues=issues,
     )
 
@@ -923,7 +920,7 @@ def run_capture(settings: Settings, text: str) -> dict:
         open_issues = refresh_linear_context(settings, db)
         user = run_user(settings, db)
         prompt = build_capture_prompt(settings, user, text, db.get_meta("client_labels", []), open_issues,
-                                      db.get_meta("projects", []))
+                                      db.get_meta("projects", []), db.get_meta("teams", []))
         out = _invoke_claude(settings, run_id, prompt, log_path, f"capture {run_id}")
         added = db.count_candidates_for_run(run_id)
         status, error = out["status"], out["error"]

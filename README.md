@@ -19,7 +19,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 
 **Capture**
 - Scheduled sweeps (weekdays every 2 hours by default; change it on the Settings page), plus **Run now**.
-- A capture box (and **⌥⌘T** from any app). Paste a Slack, Gmail or Grain link and Claude reads it, and suggests a client label and a project. Type a note and it goes straight in, with the open project that it names: "Todo-hub: …" gets TodoHub (case does not count, nor spaces and punctuation between the words of the name, and the longest name wins).
+- A capture box (and **⌥⌘T** from any app). Paste a Slack, Gmail or Grain link and Claude reads it, and suggests a client label, a project and, when Settings → Linear lists other teams, a team. Type a note and it goes straight in, with the open project that it names: "Todo-hub: …" gets TodoHub (case does not count, nor spaces and punctuation between the words of the name, and the longest name wins).
 - **Signals:** asks of you, your commitments, Grain action items, deadlines, "waiting on" (you asked someone), Google Docs comments assigned to you (via Gmail), HubSpot tickets assigned to you, notes teammates write in HubSpot that mention you, Linear @-mentions on your own open issues, GitHub review requests, and prep for tomorrow's meetings with people from outside.
 - **Each candidate carries:**
   - a required link back to its source, plus the links mentioned in it;
@@ -43,7 +43,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
   - **Drop** shows the drop reasons, with Duplicate selected. 1–6 select another reason.
 - Keys on a linked card: **a** or ⌘↩ press the button, **m** selects Merge (with Merge selected, it merges), and **d** selects Drop.
 - Undo removes the comment, links and sub-issues, and puts the issue's old due date and priority back.
-- Bulk **Approve** leaves out linked cards and cards that would create a client label; decide them one at a time. On one card, the button says **Approve, add label** and the New client label box says where the label goes: that button, **a** and ⌘↩ create it.
+- Bulk **Approve** leaves out linked cards, cards that would create a client label, and cards for a team that Settings no longer lists; decide them one at a time. On one card, the button says **Approve, add label** and the New client label box says where the label goes: that button, **a** and ⌘↩ create it.
 
 **Task icons**
 - Every card and row shows the client's logo with a small badge for the task type. Work with no client shows the type icon on its own.
@@ -61,13 +61,14 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - Approve (⌘↩ or **a**), drop with a reason (**d**, 1–6), snooze (**s**, 1–3), bulk approve (linked cards and new client labels left out) or drop, and full keyboard navigation (**?** lists the shortcuts).
 - **No issue of your own:**
   - **Replied** (⇧R): you answered it, for example with the reply draft. TodoHub approves the card with no Linear issue, and it counts as kept, so the sweep proposes more like it. For a week, the sweep reads the Slack or Gmail threads that you answered (the 40 latest), and a new ask there becomes a card.
-  - **Delegate…** (on a task card): pick a teammate. TodoHub makes the issue in Linear, in the card's team and assigned to them, with you as a subscriber, so Linear tells you about each change. For a private team, the list holds only its members. The issue is not on your lists, and For today does not apply. Undo moves it to Linear's trash.
+  - **Delegate…** (on a task card): pick a teammate. TodoHub makes the issue in Linear, in the card's team and assigned to them, with you as a subscriber, so Linear tells you about each change. For a private team, yours included, the list holds only its members. The issue is not on your lists, and For today does not apply. Undo moves it to Linear's trash.
   - **Drop → Delegated** (6): you handed the task to someone outside TodoHub. Unlike **Not mine**, it tells the sweep that the task was real, and it never counts toward a mute suggestion.
 - **Due today by default:** a task card with no due date shows today. Approve (bulk approve too) makes the issue due on the day you approve it. To change that, clear the date or pick another one first. A date from the source stays, and a waiting card keeps its follow-up date. The list row shows only a date that the card holds. Settings → Linear → **No due date** turns this off.
 - **Team** (when Settings → Linear lists other teams): a field beside **For today**, with your team and the other teams. The sweep recommends a team from who may see the task: a task that names a person's review, or a decision that is not announced, comes with a private team selected. You can change the team. Bulk Approve uses the team that each card shows, and its bar says how many issues go to each team ("3 to Engineering · 1 to Leadership") when one goes to another team.
   - A card for another team has a **Team** box above the fields: who sees the issue there, a switch between your teams (a dot marks Claude's pick), and Claude's reason. The button names the team ("Approve in Leadership"), and the card's row in the list has a chip with the team.
   - An issue in another team has no project. In a private team, it also has no excerpt and no new client label.
-  - A client label that the card already has stays, unless its label group belongs to your team only (a message then says so).
+  - A client label goes on an issue in another team only when your client labels belong to the whole workspace. When the label group belongs to your team, the issue has no client label, a new one is not made, and a message says so.
+  - A card that Claude recommended for a team that Settings no longer lists says so in the Team box, and its issue goes to the team that the box shows.
   - If you remove a team in Settings, a card that had it goes to your team. If the team has no Todo or Pending status, the issue gets its first not-started status, and a message says so.
 - **For today:** tick it on a task or waiting card, and Approve also puts the issue on today's Today list. With Merge picked, the issue you merge into goes on Today. It is off by default. When Today has 30 issues already, the issue stays off it and a message says so.
 - Dropped reasons and recent decisions are fed back into the next sweep.

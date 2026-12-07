@@ -517,10 +517,12 @@ A card that goes to a team other than yours, or that Claude recommends for one. 
 - **Box:** the heading "Team", then the team's name at 600 and who sees its issues ("is a private team. You and Kim Park see its issues."). A private team has a 12px lock before its name. A 12px Pencil line says what the issue leaves out ("The issue gets no excerpt and no project.").
 - **Switch:** the linked issue box's switch, with one part for each of your teams. Claude's recommendation has the dot. A long name is cut with an ellipsis, and the dot stays. From 4 teams, the team select takes the switch's place.
 - **Reason:** the linked issue box's 12px line: "Claude recommends Leadership" in Ink at 600, then the reason.
-- **Your own team:** when you switch back to your team on a card that Claude recommended for another one, the box stays. A card with no recommendation has the team select after For today, and no box.
+- **Your own team:** when you switch back to your team on a card that Claude recommended for another one, the box stays, and says who sees your team. A card with no recommendation has the team select after For today, and no box.
+- **Not listed:** when Settings → Linear does not list the team that Claude recommended, the box shows with the reason line "Claude recommended LEAD, a team that Settings → Linear does not list", after a Morning Amber "Not listed" chip. The switch shows only with two teams or more.
+- **Focus:** a team pick with the keyboard keeps the focus on the team control, also when the box shows or goes.
 - **Button:** the primary button's name ends with the team ("Approve in Leadership").
-- **List chip:** the card's list item has a chip with the team's name, with a 10px lock for a private team.
-- **Bulk bar:** when a selected card goes to another team, the bar has a 12px Pencil line with the count for each team ("3 to Engineering · 1 to Leadership").
+- **List chip:** the card's list item has a chip with the team's name, with a 10px lock for a private team. The lock has the name "Private team" for a screen reader.
+- **Bulk bar:** when a selected card goes to another team, the bar has a 12px Pencil line with the count for each team ("3 to Engineering · 1 to Leadership"). A card for a team that is not listed is left out, with its own line.
 - **Settings → Linear → Other teams:** one row for each team, between hairlines: the name, the key in 12px Pencil, who sees the team in 12px Pencil ("Private · you and Kim Park" after the lock, or "Public · the whole workspace"), and **Remove** as a link button at the right.
 
 ### New project (Inbox cards and reading panes)

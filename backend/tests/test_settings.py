@@ -52,6 +52,8 @@ def test_the_private_team_of_an_older_release_is_your_first_other_team(tmp_home)
     assert load_settings().other_team_keys == ["ME"]
     config.write_overrides({"linear": {"private_team_key": "ME", "other_team_keys": ["LEAD"]}})
     assert load_settings().other_team_keys == ["LEAD"]
+    config.write_overrides({"linear": {"private_team_key": "ME", "other_team_keys": []}})      # that team was removed
+    assert load_settings().other_team_keys == []
 
 
 def test_overrides_turn_sources_off_and_back_on(tmp_home):

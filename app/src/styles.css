@@ -632,6 +632,7 @@ button.theme:hover { color: var(--ink); }
 .link-box.new-client strong, .link-box.team-box strong { font-weight: 600; }
 .team-box .lock, .set-team-who .lock { vertical-align: -1.5px; margin-right: 4px; }
 .team-box > select { margin-top: 10px; }
+.team-box .link-reason .chip { margin-right: 6px; }
 /* A long team name is cut, and the dot of Claude's pick stays. */
 .team-box .segmented.link-switch button.seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; padding: 6px 8px; }
 .team-box .seg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
