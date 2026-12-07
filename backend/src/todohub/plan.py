@@ -113,7 +113,7 @@ ISSUE_REFS = ("Mark each issue you name as `[short label](IDENTIFIER)`, a markdo
 
 
 def _tag(i: dict) -> str:
-    return f"[client: {i['client']}]" if i.get("client") else "[dev]"
+    return f"[client: {i['client']}]" if i.get("client") else "[internal]"
 
 
 def issue_bits(i: dict, today: date, waiting_state: str, pushed: int = 0) -> list[str]:
@@ -129,14 +129,26 @@ def issue_bits(i: dict, today: date, waiting_state: str, pushed: int = 0) -> lis
 
 
 def issue_row(i: dict, today: date, waiting_state: str, pushed: int = 0) -> str:
-    """One open issue for a prompt: identifier, client or dev, title, then its issue_bits."""
+    """One open issue for a prompt: identifier, client or internal, title, then its issue_bits."""
     return f"  - {i['identifier']} {_tag(i)} {i['title']} | " + " | ".join(issue_bits(i, today, waiting_state, pushed))
 
 
 def week_balance(ctx: dict) -> str:
-    """The client/dev split of the issues closed this week, for the plan and the wrap-up."""
-    return (f"{ctx['client_done']} of the {ctx['done']} issues closed this week were client work"
-            if ctx["done"] else "no issue is closed yet this week")
+    """For the plan and the wrap-up: "This week so far: …", the client/internal split of the issues closed this
+    week. Empty with the Client side off."""
+    if not ctx["client_side"]:
+        return ""
+    split = (f"{ctx['client_done']} of the {ctx['done']} issues closed this week were client work"
+             if ctx["done"] else "no issue is closed yet this week")
+    return f"This week so far: {split}."
+
+
+def balance_rule(ctx: dict) -> str:
+    """What the plan weighs for the client/internal balance, with its target. Empty with the Client side off."""
+    if not ctx["client_side"]:
+        return ""
+    target = f" (target: {round(ctx['target'] * 100)}% client)" if ctx["target"] else ""
+    return f" the client/internal balance{target};"
 
 
 def on_today(db: DB, day: date, open_issues: list[dict]) -> list[dict]:
@@ -182,6 +194,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         "waiting_state": settings.waiting_state, "slips": slips, "agenda": agenda,
         "free": free_minutes(agenda),
         "client_done": sum(1 for i in done if i["list"] == "client"), "done": len(done),
+        "client_side": settings.client_side, "target": settings.client_share_target,
     }
 
 
@@ -206,7 +219,8 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
                      "and an hour for lunch.")
     else:
         time_line = f"Today's calendar for {first_name} isn't available; assume about 5 hours of free time."
-    balance = week_balance(ctx)
+    week = week_balance(ctx)
+    balance = f"\n\n{week}" if week else ""
     sw = ctx.get("start_with")
     yesterday = (f"\n\nLast working day's wrap-up suggested starting today with {sw['identifier']}: {sw.get('why', '')} "
                  "Weigh it, but pick differently if what you read since changes things." if sw else "")
@@ -222,7 +236,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "above, with:\n"
         "- `picks`: 2 to 6 of the issues below to do today, most important first. Weigh: a person waiting "
         "and the work is late; what today's meetings need (do the prep before the meeting); due today or "
-        "soon; the client/dev balance (target: half client); urgent and high priority. Pick a follow-up "
+        f"soon;{balance_rule(ctx)} urgent and high priority. Pick a follow-up "
         "only when its date has come; it's usually 5 minutes.\n"
         "  - `why`: one sentence, at most 25 words, saying why today, with the concrete reason: who asked "
         "and where, which meeting needs it, the date. Use what you read in Slack, email and meetings. "
@@ -236,13 +250,14 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "- `headline`: one line for the top of the plan, like \"About 5 h free around 3 meetings. Here's a "
         "plan for 3½ h.\"\n"
         f"- `recap`: one or two short sentences, about 30 words in all, on {prev_name}: how many issues {first_name} "
-        "closed (client vs dev), what carried over, what slipped, and who still hasn't answered.\n"
+        f"closed{' (client vs internal)' if ctx['client_side'] else ''}, what carried over, what slipped, and who "
+        "still hasn't answered.\n"
         "- `summary`: two short sentences, about 35 words in all, the way a colleague would say it, about the "
         "shape of today: the meeting that matters, what to do before it, what to do after.\n"
         f"  In `recap` and `summary`: {ISSUE_REFS}\n"
         "You may open a Slack thread, email or Grain meeting to understand an issue (read-only). Planning "
         "never adds candidates.\n\n"
-        f"{time_line}\n\nThis week so far: {balance}.{yesterday}\n\n"
+        f"{time_line}{balance}{yesterday}\n\n"
         f"{prev_wrapup}\n\nClosed {prev_name}:\n{done_prev}\n\n"
         f"On today's list already (mostly carried over from {prev_name}):\n{listed}\n\n"
         f"Issues to consider:\n{issues}"

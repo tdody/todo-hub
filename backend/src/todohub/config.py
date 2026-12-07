@@ -107,6 +107,11 @@ gh_path = "gh"
 
 [app]
 port = 8765
+# Your work (Settings → You). client_side: the Client tab, the client balance and meeting prep; off, every issue is
+# in Internal. dev_tools: Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor.
+client_side = true
+dev_tools = true
+client_target = 0          # the % of the issues you close that should be client work; 0 = no target
 # Daylight theme: where sunset is worked out. Leave the coordinates out to use the city your
 # Mac's time zone is named after (America/New_York -> New York).
 # daylight_place = "Springfield, IL"
@@ -176,6 +181,9 @@ class Settings:
     linear_mentions: bool = True
     github_reviews: bool = True
     meeting_prep: bool = True        # a config.toml from before this key keeps the prep cards; a new one says false
+    client_side: bool = True         # Settings → You: off, no Client tab, balance or meeting prep; every issue is Internal
+    dev_tools: bool = True           # Settings → You: off, no Pull requests, review cards or coding agents
+    client_target: int = 50          # % of closed issues that should be client work; 0 = none. A new config.toml says 0
     max_cards: int = 15
     gh_path: str = "gh"
     calendar_tools: list[str] = field(default_factory=lambda: list(DEFAULT_CALENDAR_TOOLS))
@@ -249,11 +257,16 @@ class Settings:
 
     @property
     def periscope_on(self) -> bool:
-        return bool(self.periscope_url)
+        return bool(self.periscope_url) and self.dev_tools
 
     @property
     def claude_code_on(self) -> bool:
-        return bool(self.repos)
+        return bool(self.repos) and self.dev_tools
+
+    @property
+    def client_share_target(self) -> float | None:
+        """The client share to aim for, or None: no target set, or no Client side."""
+        return self.client_target / 100 if self.client_side and self.client_target else None
 
     def enabled_sources(self) -> list[str]:
         return [
@@ -322,6 +335,9 @@ def load_settings() -> Settings:
     s.gh_path = sweep.get("gh_path", s.gh_path)
     s.extra_denied_servers = list(sweep.get("extra_denied_servers", s.extra_denied_servers))
     s.port = int(app.get("port", s.port))
+    s.client_side = bool(app.get("client_side", s.client_side))
+    s.dev_tools = bool(app.get("dev_tools", s.dev_tools))
+    s.client_target = _percent(app.get("client_target"), s.client_target)
     s.daylight_place = str(app.get("daylight_place", s.daylight_place))
     s.daylight_latitude = _coord(app.get("daylight_latitude"), 90)
     s.daylight_longitude = _coord(app.get("daylight_longitude"), 180)
@@ -423,6 +439,15 @@ def apply_overrides(s: Settings, data: dict) -> None:
         prompts = data.get(section)
         if isinstance(prompts, dict):    # "" is a prompt reset to the default
             setattr(s, section, {k: v for k, v in prompts.items() if isinstance(v, str) and v.strip()})
+    sides = data.get("sides")
+    if isinstance(sides, dict):          # Settings → You → Your work
+        for key in ("client_side", "dev_tools"):
+            if isinstance(sides.get(key), bool):
+                setattr(s, key, sides[key])
+        s.client_target = _percent(sides.get("client_target"), s.client_target)
+    # A side that is off takes its parts with it, whatever their own settings say.
+    s.meeting_prep = s.meeting_prep and s.client_side
+    s.github_reviews = s.github_reviews and s.dev_tools
 
 
 def source_state(s: Settings, key: str) -> str:
@@ -430,6 +455,11 @@ def source_state(s: Settings, key: str) -> str:
     if key in s.source_states:
         return s.source_states[key]
     return "on" if getattr(s, SOURCE_FIELDS[key][0]) else "removed"
+
+
+def _percent(value, default: int) -> int:
+    """A client target: a whole % from 0 to 99 (at 100, internal work could never catch up), else ``default``."""
+    return value if type(value) is int and 0 <= value < 100 else default
 
 
 def _coord(value, limit: float) -> float | None:

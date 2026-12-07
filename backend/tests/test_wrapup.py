@@ -114,19 +114,22 @@ def test_section_lists_the_day_and_the_week():
         "agenda_next": None, "initiative": "Q4 Missions",
         "missions": [{"name": "Improve our scoring models", "mine": True, "status": "In Progress"},
                      {"name": "Pixel", "mine": False, "status": ""}],
-        "notes": [("2026-11-04", ["Sent Riley the file (ENG-3)"])], "client_done": 1, "done": 3,
+        "notes": [("2026-11-04", ["Sent Riley the file (ENG-3)"])], "client_done": 1, "done": 3, "client_side": True,
     }
     text = wrapup.section(ctx, "Ada")
     assert "### Wrap up the day (Friday 2026-11-06)" in text
     assert "ENG-1 [client: Globex; project: Improve our scoring models] Re-binning | due today | Todo" in text
     assert "due date pushed 3×" in text and "this morning's reason: Review at 2." in text
     assert "Monday's meetings:\n  (not read yet)" in text and "14:00–14:45 Globex review (external)" in text
-    assert "Wed: Sent Riley the file (ENG-3)" in text and "ENG-5 [dev] Calibration diagnostics (closed Fri)" in text
+    assert "Wed: Sent Riley the file (ENG-3)" in text and "ENG-5 [internal] Calibration diagnostics (closed Fri)" in text
     assert "(Ada leads it: give its health)" in text and "  - Pixel\n" in text + "\n"
     assert "last working day of the week" in text and "`checkin`" in text and "`close`" in text
     assert "also give `next`: the first concrete step" in text
     assert "isn't technical" in text and "no pull request numbers or links" in text
     assert "Leave out meetings, calls" in text and "Never a pull request" in text
+    assert "**Client results**" in text and "This week so far: 1 of the 3 issues" in text
+    off = wrapup.section({**ctx, "client_side": False}, "Ada")
+    assert "**Client results**" not in off and "This week so far" not in off and "Leave out meetings, calls" in off
     ctx["missions"], ctx["today"] = [], date(2026, 11, 5)
     text = wrapup.section(ctx, "Ada")
     assert "couldn't be read from Linear" in text and "the week so far" in text

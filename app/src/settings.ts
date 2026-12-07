@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Source, SourcePrompt, SourceState, Team } from "./api";
+import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -19,7 +19,7 @@ export interface SettingsCtx {
   running: () => boolean;
   toast: (message: string) => void;
   meta: () => Meta | null;
-  metaChanged: () => Promise<void>;  // a repo or a team was added or removed: the ⋯ menus and the cards follow
+  metaChanged: () => Promise<void>;  // the sides, the teams or the repos changed: reread the meta, the issues and the caches
   fail: (e: unknown) => void;
   when: (iso: string | null) => string;   // "10:02", "Fri 9:14"
 }
@@ -44,6 +44,11 @@ export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
 }
 
+/** Settings → You → Your work, once loaded; until then both sides are on and there is no target. */
+export function currentSides(): Sides {
+  return data?.sides ?? { client_side: true, dev_tools: true, client_target: 0 };
+}
+
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
   return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true };
@@ -65,7 +70,7 @@ function loadTeams(ctx: SettingsCtx) {
 /** A Settings select that saves through ``key``: it is disabled while that save runs. */
 function setSelect(key: string, label: string, value: string | number, options: [string | number, string][],
                    onPick: (v: string) => void): HTMLElement {
-  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key,
+  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key, "data-focus": `select-${key}-${label}`,
     onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
     ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
 }
@@ -167,11 +172,30 @@ function youSection(ctx: SettingsCtx): HTMLElement {
         "data-focus": `save-${key}`,
       }, busy === key ? "Saving…" : "Save")));
   };
+  const sides = data!.sides;
+  const setSides = (change: Partial<Sides>, done: string) =>
+    void save("sides", ctx, async () => { const s = await api.setSides(change); ctx.metaChanged(); return s; }, done);
+  const side = (key: "client_side" | "dev_tools", label: string, sub: string) =>
+    h("label", { class: "set-side", title: sub },
+      h("input", { type: "checkbox", class: "set-check", checked: sides[key], disabled: busy === "sides", "data-focus": `side-${key}`,
+        onchange: () => setSides({ [key]: !sides[key] }, `${label} ${sides[key] ? "off" : "on"}.`) }),
+      h("span", {}, h("b", {}, label), h("span", { class: "set-sub" }, ` · ${sub}`)));
   return card("you", "You", "Whose tasks the sweep looks for. Each Claude run starts with your name, then what you do.", "",
     h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Name"),
       h("p", { class: "set-sub" }, name ? `${name}, from the Linear account of your key.`
         : "Linear has not answered. Claude uses the name it read last, or \"the user\".")),
+    h("div", { class: "set-start-part" },
+      h("div", { class: "set-label" }, "Your work"),
+      h("p", { class: "set-sub" }, "Internal, the issues with no client label, is always on."),
+      side("client_side", "Client", "the Client tab, the client balance and meeting prep. Off: every issue is in Internal"),
+      sides.client_side ? h("div", { class: "set-row-inline set-target" },
+        h("span", { class: "set-sub" }, "Client target"),
+        setSelect("sides", "Client target", sides.client_target,       // a config.toml target joins the choices
+          [[0, "No target"], ...[...new Set([25, 33, 40, 50, 60, 67, 75, sides.client_target])].filter(Boolean).sort((a, b) => a - b)
+            .map((p): [number, string] => [p, `${p}% of what you close`])],
+          (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
+      side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor")),
     field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
     field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
@@ -354,7 +378,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
     if (s.prompt?.custom) status.append(h("span", { class: "set-custom" }, "custom prompt"));
     if (s.prompt?.default_changed) status.append(h("span", { class: "set-custom set-stale" }, "default changed"));
     // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
-    const prep = s.key === "calendar" && on ? h("label", { class: "set-sub set-prep",
+    const prep = s.key === "calendar" && on && d.sides.client_side ? h("label", { class: "set-sub set-prep",
       title: "A card to prepare each meeting with people from outside your company, the day before" },
       h("input", { type: "checkbox", class: "set-check", checked: d.meeting_prep, disabled: busy === "meeting-prep",
         "data-focus": "meeting-prep",
@@ -609,7 +633,8 @@ function toolsSection(ctx: SettingsCtx): HTMLElement {
   const hint = "The apps that start an AI agent on an issue or a pull request.";
   if (!meta) return card("tools", "Agent tools", hint, "", h("p", { class: "set-sub" }, "Loading…"));
   return card("tools", "Agent tools", hint, "",
-    h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0).map((t) =>
+    h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0)
+      .filter((t) => data!.sides.dev_tools || t.key === "claude-desktop").map((t) =>       // You → Dev tools
       h("div", { class: `set-tool${t.on ? "" : " off"}` }, toolIcon(t.on),
         h("div", {}, h("div", { class: "set-src-name" }, t.name), h("div", { class: "set-sub" }, t.on ? `On · ${t.shows}` : t.off)),
         h("span", { class: "set-sub" }, t.on ? t.prompts : "")))));
@@ -697,10 +722,11 @@ function startSection(ctx: SettingsCtx): HTMLElement {
     h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === `repo-${r.repo}`,
       "aria-label": `Remove ${r.label}`, onclick: () => removeRepo(r, ctx) },
       busy === `repo-${r.repo}` ? "Removing…" : "Remove")));
+  const dev = data!.sides.dev_tools;      // Settings → You → Dev tools: repos and code prompts
   return card("start", "Repos and prompts",
     "Where an agent works, and what it gets. In the prompts, {identifier}, {title} and {url} become the issue's.",
     "",
-    h("div", { class: "set-start-part" },
+    dev ? h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Repos"),
       h("p", { class: "set-sub" }, s.repos.length ? "An agent works in a new worktree next to the repo you pick."
         : "Add a repo to turn on the agent tools that need one."),
@@ -708,10 +734,10 @@ function startSection(ctx: SettingsCtx): HTMLElement {
       h("div", { class: "set-row-inline" }, field,
         h("button", { type: "button", class: "ghost small-btn", "data-focus": "repo-add", disabled: busy === "repo-add", onclick: () => void addRepo(ctx) },
           busy === "repo-add" ? "Adding…" : "+ Add")),
-      repoError ? h("p", { class: "set-sub bad", role: "alert" }, repoError) : ""),
-    promptField("code", "Code prompt", "What an agent gets when you start it on an issue.", ctx),
-    promptField("review", "Review prompt",
-      "What an agent gets when you start it on a pull request. {pr} becomes the PR's link. For a PR with no Linear issue, each sentence that names {identifier}, {title} or {url} is left out.", ctx),
+      repoError ? h("p", { class: "set-sub bad", role: "alert" }, repoError) : "") : "",
+    dev ? promptField("code", "Code prompt", "What an agent gets when you start it on an issue.", ctx) : "",
+    dev ? promptField("review", "Review prompt",
+      "What an agent gets when you start it on a pull request. {pr} becomes the PR's link. For a PR with no Linear issue, each sentence that names {identifier}, {title} or {url} is left out.", ctx) : "",
     promptField("chat", "Chat prompt", "What a new chat gets, for an agent tool that opens a chat. It cannot start with /.", ctx));
 }
 

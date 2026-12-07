@@ -371,6 +371,13 @@ export interface Schedule {
   supported: boolean;
 }
 
+/** Settings → You → Your work. Internal (the issues with no client label) is always on. */
+export interface Sides {
+  client_side: boolean;           // the Client tab, the client balance and meeting prep; off, every issue is Internal
+  dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor
+  client_target: number;          // the % of closed issues that should be client work; 0 = no target
+}
+
 export interface AppSettings {
   sources: SettingsSource[];
   every_source: SourcePrompt;     // rules Claude reads after the prompts of all sources; empty by default
@@ -379,6 +386,7 @@ export interface AppSettings {
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
   meeting_prep: boolean;          // Settings → Sources → Calendar: a prep card for each meeting with people from outside
+  sides: Sides;                   // Settings → You → Your work
   linear: LinearSettings;
   start: StartSettings;
 }
@@ -500,7 +508,7 @@ export interface Digest {
   week_end: string;      // Sunday
   current: boolean;
   headline: string;
-  closed: { total: number; client: number; dev: number; client_share: number | null; prev_total: number; target: number };
+  closed: { total: number; client: number; dev: number; client_share: number | null; prev_total: number; target: number | null };
   wins: DigestIssue[];
   slipping: { identifier: string; title: string; client: string | null; url: string | null; count: number; days: number; due_date: string | null }[];
   slips_error: string | null;
@@ -512,7 +520,7 @@ export interface Digest {
 
 export interface BalanceStats {
   weeks: { week: string; client: number; dev: number; client_share: number | null }[];
-  target: number;
+  target: number | null;      // the client share to aim for; null: none set, or no Client side
 }
 
 /** For Wrap my day. A source that cannot be read gives null counts and its error, and no stars. */
@@ -758,6 +766,7 @@ export const api = {
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
   setMeetingPrep: (meeting_prep: boolean) => call<AppSettings>("PUT", "/api/settings/meeting-prep", { meeting_prep }),
+  setSides: (change: Partial<Sides>) => call<AppSettings>("PUT", "/api/settings/sides", change),
   setLinear: (change: Partial<LinearSettings>) => call<AppSettings>("PUT", "/api/settings/linear", change),
   /** The Linear teams you can see; it works when the saved team is gone. */
   teams: () => call<Team[]>("GET", "/api/teams"),

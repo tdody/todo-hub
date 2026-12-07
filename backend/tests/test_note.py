@@ -81,8 +81,8 @@ def test_gather_and_section(db, monkeypatch):
     text = note.section(ctx, "Ada", agenda_from_this_run=False)
     assert "### Midday note (Tuesday 2026-11-10, 12:05)" in text
     assert "This morning's plan picked:\n  - ENG-1: Globex review at 2." in text
-    assert "Done today:\n  - ENG-5 [dev] Send Hooli the scores" in text
-    assert "  - ENG-2 [dev] Fix outcome report copy | no due date | Pending | a follow-up: waiting on someone" in text
+    assert "Done today:\n  - ENG-5 [internal] Send Hooli the scores" in text
+    assert "  - ENG-2 [internal] Fix outcome report copy | no due date | Pending | a follow-up: waiting on someone" in text
     assert "11:45–12:30 Globex weekly (external)" in text and "Standup" not in text
     assert "`report_note`" in text and "[short label](IDENTIFIER)" in text
 

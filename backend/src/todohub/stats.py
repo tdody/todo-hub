@@ -7,10 +7,10 @@ in the Mac's time zone. Captured notes are left out: you typed them, so they'd a
 as approved. Still-pending candidates aren't counted. A week with no decisions has no
 rate (None), not 0.
 
-Client vs dev balance, per week:
+Client vs internal balance, per week:
     client share = completed client-labeled issues / all completed issues
 counting your Linear issues whose completedAt falls in that week. Canceled issues aren't
-counted. The target is 50%.
+counted. The target is Settings.client_share_target (None: no target).
 
 Issues opened and still open, per week:
     opened = issues created that week, except the ones that are canceled or duplicates now
@@ -135,8 +135,9 @@ def last_touched(data: dict, before: datetime, me: str) -> list[dict]:
     return sorted(out, key=lambda i: datetime.fromisoformat(i["touched_at"]) if i["touched_at"] else datetime.min.replace(tzinfo=timezone.utc))
 
 
-def balance(completed: list[dict], weeks: int = 8, today: date | None = None, target: float = 0.5) -> dict:
-    """``completed`` holds shaped issues with ``completed_at`` and ``list`` ("client" | "dev")."""
+def balance(completed: list[dict], weeks: int = 8, today: date | None = None, *, target: float | None) -> dict:
+    """``completed`` holds shaped issues with ``completed_at`` and ``list`` ("client" | "dev"). ``target``: the client
+    share to aim for, or None for no target."""
     starts = week_starts(weeks, today)
     counts: dict = defaultdict(lambda: {"client": 0, "dev": 0})
     for i in completed:

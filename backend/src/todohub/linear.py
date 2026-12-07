@@ -617,7 +617,7 @@ def shape_issue(issue: dict, settings: Settings) -> dict:
         "project": issue["project"]["name"] if issue.get("project") else None,
         "parent": issue.get("parent"),
         "client": client,
-        "list": "client" if client else "dev",
+        "list": "client" if client and settings.client_side else "dev",     # "dev": the Internal list
         "category": categorize(issue["title"], [l["name"] for l in issue["labels"]["nodes"]],
                                label_types=settings.label_types),
     }
