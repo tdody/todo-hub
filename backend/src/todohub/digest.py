@@ -20,6 +20,7 @@ from . import stats
 SOURCE_NAME = {"slack": "Slack", "gmail": "Gmail", "grain": "Grain", "calendar": "Calendar",
                "hubspot": "HubSpot", "linear": "Linear", "github": "GitHub"}
 BALANCE_GAP = 0.15          # how far from the target before the digest calls it out
+SIDE_NAME = {"client": "Client", "dev": "Internal"}     # an issue's list, as the app names its tab
 MIN_CLOSED_FOR_BALANCE = 3  # fewer closed issues than this says nothing about balance
 NOISY_MIN = 5               # decisions from a source before its drop rate is worth a note
 NOISY_RATE = 0.5            # drop rate at or above this is "noisy"
@@ -34,7 +35,7 @@ def _pct(x: float) -> str:
 
 
 def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], slips: dict,
-          decisions: list[dict], runs: list[dict], target: float = 0.5,
+          decisions: list[dict], runs: list[dict], target: float | None = 0.5,
           today: date | None = None) -> dict:
     """``week_offset`` 0 = this week, 1 = last week. ``completed`` and ``open_issues`` are shaped
     issues; ``completed`` must reach back to the start of the previous week of the one shown."""
@@ -74,13 +75,13 @@ def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], s
         headline = "Nothing closed yet this week." if week_offset == 0 else "Nothing closed that week."
     else:
         headline = f"{len(closed)} issue{'s' if len(closed) != 1 else ''} closed."
-        if len(closed) >= MIN_CLOSED_FOR_BALANCE and share is not None:
+        if target is not None and len(closed) >= MIN_CLOSED_FOR_BALANCE and share is not None:
             if share < target - BALANCE_GAP:
                 headline += " Client work fell behind."
             elif share > target + BALANCE_GAP:
-                headline += " Dev work fell behind."
+                headline += " Internal work fell behind."
             else:
-                headline += " Client and dev were balanced."
+                headline += " Client and internal work were balanced."
 
     recs: list[dict] = []
     if slipping:
@@ -88,11 +89,13 @@ def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], s
         recs.append({"text": f"{s['identifier']} has been pushed {s['count']} times ({s['days']} days). "
                              "Break it up, or set a date you'll keep.",
                      "action": "open", "label": "Open", "url": s.get("url")})
-    if len(closed) >= MIN_CLOSED_FOR_BALANCE and share is not None and abs(share - target) >= BALANCE_GAP:
+    if target is not None and len(closed) >= MIN_CLOSED_FOR_BALANCE and share is not None \
+            and abs(share - target) >= BALANCE_GAP:
         behind = "client" if share < target else "dev"
+        word = SIDE_NAME[behind].lower()
         recs.append({"text": f"Client work was {_pct(share)} of what you closed (target {_pct(target)}). "
-                             f"Start next week with {behind} work.",
-                     "action": "tab", "tab": behind, "label": f"Show {behind} work"})
+                             f"Start next week with {word} work.",
+                     "action": "tab", "tab": behind, "label": f"Show {word} work"})
     if overdue:
         # Opens the tab of the most overdue one with the overdue issues there highlighted.
         tab = overdue[0]["list"]
@@ -100,7 +103,7 @@ def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], s
         recs.append({"text": f"{len(overdue)} open issue{'s are' if len(overdue) != 1 else ' is'} overdue. "
                              f"Re-date or close {'it' if len(overdue) == 1 else 'them'}.",
                      "action": "tab", "tab": tab, "issues": here,
-                     "label": f"Show {here[0]}" if len(here) == 1 else f"Show {len(here)} in {tab.capitalize()}"})
+                     "label": f"Show {here[0]}" if len(here) == 1 else f"Show {len(here)} in {SIDE_NAME[tab]}"})
     if noisy:
         src, r = noisy
         recs.append({"text": f"{SOURCE_NAME.get(src, src)}: you dropped {r['dropped']} of {r['approved'] + r['dropped']} "

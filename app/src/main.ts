@@ -307,6 +307,7 @@ async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") 
   try {
     // Linear may be unreachable (no key yet, offline); the queue still works without it.
     if (!state.meta || meta !== "keep") state.meta = await api.meta(meta === "force");
+    if (!tabShown(state.tab)) state.tab = "today";       // a saved or open tab that Settings turned off
     if (meta === "force") await api.recheck().catch(() => undefined);
     await Promise.all([loadCandidates(), loadRun(), loadToday(), all || state.tab !== "inbox" ? loadIssues() : null]);
     state.error = null;
@@ -598,7 +599,7 @@ async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerende
       : "priority" in change ? `priority set to ${priorityName(updated.priority)}`
       : "title" in change ? "renamed"
       : "description" in change ? "description saved"
-      : "client" in change ? `moved to ${updated.client ?? "Dev"}`
+      : "client" in change ? `moved to ${updated.client ?? "Internal"}`
         + ("project" in change ? `, project ${updated.project ? `set to ${updated.project}` : "cleared"}` : "")
       : "project" in change ? (updated.project ? `project set to ${updated.project}` : "project cleared")
       : updated.due_date ? `due ${dayAndDate(updated.due_date)}${issue.due_date ? ` · was ${dayAndDate(issue.due_date)}` : ""}` : "due date cleared";
@@ -781,7 +782,7 @@ function clientSelect(value: string | null, onChange: (v: string | null) => void
     newName ? h("option", { value: NEW_CLIENT, selected: value === NEW_CLIENT }, `${newName} (new)`) : "",
     optGroup("Open work", work, value),
     optGroup(work.length ? "Other clients" : "Clients", labels.filter((l) => !work.includes(l)), value),
-    h("optgroup", { label: "No client" }, h("option", { value: "", selected: !value }, "Dev / internal")),
+    h("optgroup", { label: "No client" }, h("option", { value: "", selected: !value }, "Internal")),
   ));
 }
 
@@ -1885,7 +1886,7 @@ function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: 
     });
   }
   return h("div", { class: "tl-grid ll-grid" },
-    h("div", { class: "tl-list ll-list", role: "listbox", "aria-label": kind === "client" ? "Client issues" : "Dev issues" }, ...groups),
+    h("div", { class: "tl-list ll-list", role: "listbox", "aria-label": kind === "client" ? "Client issues" : "Internal issues" }, ...groups),
     sel ? issuePane(sel) : h("section", { class: "tl-pane" }, h("p", { class: "muted" }, "Pick an issue to read it here.")));
 }
 
@@ -2037,7 +2038,7 @@ function nudgeText(i: Issue): string {
 function behindSide(): { side: "client" | "dev"; share: number; done: number; target: number } | null {
   const bal = state.balance;
   const w = bal?.weeks.at(-1);
-  if (!bal || !w || w.client_share === null || w.client + w.dev < NUDGE_MIN_DONE) return null;
+  if (!bal || bal.target === null || !tabShown("client") || !w || w.client_share === null || w.client + w.dev < NUDGE_MIN_DONE) return null;
   if (Math.abs(w.client_share - bal.target) < NUDGE_GAP) return null;
   const side = w.client_share < bal.target ? "client" : "dev";
   return { side, share: side === "client" ? w.client_share : 1 - w.client_share, done: w.client + w.dev,
@@ -2059,9 +2060,9 @@ function neededToTarget(x: number, total: number, target: number): number {
 function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
                         w: { week: string; client: number; dev: number }, waiting: string): HTMLElement {
   const side = behind.side;
-  const other = side === "client" ? "dev" : "client";
-  const word = side;
-  const Word = side === "client" ? "Client" : "Dev";
+  const otherWord = side === "client" ? "internal" : "client";
+  const word = side === "client" ? "client" : "internal";
+  const Word = side === "client" ? "Client" : "Internal";
   const x = side === "client" ? w.client : w.dev;
   const total = w.client + w.dev;
   const need = neededToTarget(x, total, behind.target);
@@ -2098,9 +2099,9 @@ function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
       h("span", { class: "bal-fill", style: `width: ${Math.round(behind.share * 100)}%` }),
       h("span", { class: "bal-mark", style: `left: ${Math.round(behind.target * 100)}%` })),
     h("div", { class: "bal-math" },
-      `So far: ${w.client} client, ${w.dev} dev. ${need} more ${word} and no more ${other} makes ${after} of ${afterTotal} = ${pct(after / afterTotal)}.`
+      `So far: ${w.client} client, ${w.dev} internal. ${need} more ${word} and no more ${otherWord} makes ${after} of ${afterTotal} = ${pct(after / afterTotal)}.`
       + (paceDays > 1 && need > 0 ? ` That's about ${perDay} a day through ${paceEnd}.` : "")
-      + ` Each extra ${other} issue raises the number.`),
+      + ` Each extra ${otherWord} issue raises the number.`),
     h("div", {},
       h("div", { class: "bal-k" }, `${Word} work to pick from`),
       picks.length ? h("ul", { class: "bal-list" }, ...picks.map((i) => h("li", {},
@@ -2920,7 +2921,7 @@ function dayCounts(b: Brief, s: TodayStats | null): Node[] {
   return [
     h("p", { class: `counts${since < 420 ? " rise" : ""}`, style: since < 420 ? `--arrived: ${since}ms` : undefined },
       h("span", {}, h("em", {}, "Issues"), dayFig(s, b.error ? null : b.completed_today.length, "closed"), dayFig(s, s?.opened ?? null, "opened")),
-      h("span", {}, h("em", {}, "Pull requests"), dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged"))),
+      tabShown("pulls") && h("span", {}, h("em", {}, "Pull requests"), dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged"))),
     ...countErrors(b, s),
   ];
 }
@@ -2942,7 +2943,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
     h("h2", {}, "Good evening."),
     h("div", { class: "nl" },
       group("Issues", dayFig(s, b.error ? null : b.completed_today.length, "closed", skyIcon("closed")), dayFig(s, s?.opened ?? null, "opened")),
-      group("Pull requests", dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged", skyIcon("merged")))),
+      tabShown("pulls") && group("Pull requests", dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged", skyIcon("merged")))),
     ...countErrors(b, s),
     moved.length ? h("div", { class: "pks", role: "list", "aria-label": "Moving to the next working day" }, h("div", { class: "pg" },
       h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${weekday(b.next_day)}`),
@@ -3039,25 +3040,28 @@ function todayRow(i: Issue, ctx: TodayCtx): HTMLElement {
     h("span", { class: "tl-body" }, h("span", { class: "tl-title" }, i.title), h("span", { class: "tl-meta" }, ...rowMeta(i, ctx))));
 }
 
-function balanceMeter(share: number, target: number): HTMLElement {
-  return h("span", { class: "td-meter", role: "img", "aria-label": `${pct(share)} of what you closed this week; target ${pct(target)}` },
-    h("i", { style: `width: ${Math.round(share * 100)}%` }), h("b", { style: `left: calc(${Math.round(target * 100)}% - 1px)` }));
+function balanceMeter(share: number, target: number | null): HTMLElement {
+  return h("span", { class: "td-meter", role: "img",
+    "aria-label": `${pct(share)} of what you closed this week${target === null ? "" : `; target ${pct(target)}`}` },
+    h("i", { style: `width: ${Math.round(share * 100)}%` }),
+    target === null ? "" : h("b", { style: `left: calc(${Math.round(target * 100)}% - 1px)` }));
 }
 
 function todaySection(s: TodayCtx["sections"][number], ctx: TodayCtx): HTMLElement | "" {
   if (!s.rows.length) return "";
-  const w = state.balance?.weeks.at(-1);
+  const w = tabShown("client") ? state.balance?.weeks.at(-1) : undefined;     // no Client side: no balance
   const share = w && w.client_share !== null ? (s.side === "client" ? w.client_share : 1 - w.client_share) : null;
-  const target = state.balance ? (s.side === "client" ? state.balance.target : 1 - state.balance.target) : 0.5;
+  const t = state.balance?.target ?? null;
+  const target = t === null ? null : s.side === "client" ? t : 1 - t;
   const behind = behindSide();
   const lean = behind?.side === s.side && w && loadPref(BALANCE_HIDE) !== w.week;
   return h("section", { class: "ll-group" },
-    groupHead(s.side === "client" ? "Client" : "Dev", "", s.rows.filter(isOpen),
+    groupHead(s.side === "client" ? "Client" : "Internal", "", s.rows.filter(isOpen),
       share !== null ? h("span", { class: "group-action td-share" }, `${pct(share)} of done`, balanceMeter(share, target)) : ""),
     lean && behind && w ? h("span", { class: "bal-anchor td-behind" },
       h("button", { class: "link-btn", "aria-expanded": String(state.balanceOpen), "aria-haspopup": "dialog",
         onclick: () => { state.balanceOpen = !state.balanceOpen; render(); } },
-        `Behind the ${pct(behind.target)} target this week, so lean ${s.side}${ctx.moment === "wrapup" ? " tomorrow" : ""}.`),
+        `Behind the ${pct(behind.target)} target this week, so lean ${s.side === "client" ? "client" : "internal"}${ctx.moment === "wrapup" ? " tomorrow" : ""}.`),
       state.balanceOpen ? balancePopover(behind, w, ctx.b.waiting_state) : "") : "",
     ...s.rows.map((i) => todayRow(i, ctx)));
 }
@@ -3082,7 +3086,7 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
         ...ctx.off.map((i) => todayRow(i, ctx))) : "",
       done.length ? h("details", { class: "td-fold done", open: state.todayDoneOpen,
         ontoggle: (e: Event) => { state.todayDoneOpen = (e.currentTarget as HTMLDetailsElement).open; } },
-        h("summary", {}, h("span", { class: "ok" }, checkIcon()), h("span", { class: "n" }, `${done.length} ${ctx.moment === "wrapup" ? "more " : ""}done today (${doneClient} client, ${done.length - doneClient} dev)`)),
+        h("summary", {}, h("span", { class: "ok" }, checkIcon()), h("span", { class: "n" }, `${done.length} ${ctx.moment === "wrapup" ? "more " : ""}done today${tabShown("client") ? ` (${doneClient} client, ${done.length - doneClient} internal)` : ""}`)),
         h("div", { class: "td-dl" }, ...done.map((i) => h("div", {}, link(i.identifier, i.url, "ident"), h("span", {}, i.title))))) : ""),
     h("div", { class: "td-hint" }, h("kbd", {}, "j"), " / ", h("kbd", {}, "k"), " to move · ", h("kbd", {}, "⌘Z"), " undo"));
 }
@@ -3132,7 +3136,7 @@ function actButton(label: string, key: string, run: (btn: HTMLButtonElement) => 
 }
 
 function stageTop(i: Issue, note: Node | string): HTMLElement {
-  const where = i.client ?? i.project ?? (i.list === "dev" ? "Dev" : "");
+  const where = i.client ?? i.project ?? (i.list === "dev" ? "Internal" : "");
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
     slipTag(state.slips?.slips[i.id]),
@@ -3426,9 +3430,9 @@ function todayView(): HTMLElement {
       ? h("div", { class: "td-empty" }, h("div", { class: "td-clear" },
           ...(ctx.moment === "wrapup"
             ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${weekday(b.next_day)} starts with ${hm12(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${weekday(b.next_day)} starts clear.`)]
-            : [h("h2", {}, "Nothing on Today."), h("p", {}, "Star an issue in Client or Dev to put it here, or press ", h("kbd", {}, "c"), " to capture one."),
-                h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => goTab("client") }, "Open Client"),
-                  h("button", { class: "td-btn", onclick: () => goTab("dev") }, "Open Dev"))])))
+            : [h("h2", {}, "Nothing on Today."), h("p", {}, `Star an issue in ${tabShown("client") ? "Client or Internal" : "Internal"} to put it here, or press `, h("kbd", {}, "c"), " to capture one."),
+                h("div", { class: "td-acts" }, tabShown("client") && h("button", { class: "td-btn", onclick: () => goTab("client") }, "Open Client"),
+                  h("button", { class: "td-btn", onclick: () => goTab("dev") }, "Open Internal"))])))
       : h("div", { class: "td-cols" }, todayQueue(ctx), todayStage(ctx)));
 }
 
@@ -3598,7 +3602,7 @@ function listHead(kind: "client" | "dev", filter: HTMLElement): HTMLElement {
   const by = kind === "client" ? "client" : "project";
   const open = state.issues.filter((i) => i.list === kind && isOpen(i)).length;
   const tab = (id: "group" | "status", label: string) => ({ id, label, on: current === id, select: () => setLayout(kind, id) });
-  return pageHead(kind === "client" ? "Client" : "Dev", {
+  return pageHead(kind === "client" ? "Client" : "Internal", {
     sub: state.issuesLoaded ? `${open} open` : "", label: "Group by",
     tabs: [tab("group", `By ${by}`), tab("status", "By status")], right: filter });
 }
@@ -3637,7 +3641,14 @@ function navIcon(tab: Tab): SVGElement {
 }
 
 /** ``highlight``: issue identifiers to select, pulse once and scroll to ("Show ENG-123" in the digest and Pull requests). */
+/** Settings → You → Your work: Client off hides the Client tab (every issue is in Internal), Dev tools off hides
+ *  Pull requests. Before /api/meta answers, every tab shows. */
+function tabShown(id: Tab): boolean {
+  return id === "client" ? state.meta?.client_side !== false : id === "pulls" ? state.meta?.dev_tools !== false : true;
+}
+
 function goTab(id: Tab, highlight: string[] = []) {
+  if (!tabShown(id)) return;
   // Leaving a client the sidebar picked drops that filter, so the next tab starts unfiltered.
   if (state.pickedClient && state.filter === state.pickedClient) state.filter = "";
   if (state.pickedProject) state.filter = "";
@@ -3893,7 +3904,7 @@ function renderHeader() {
     }, navIcon(id), h("span", { class: "nav-label" }, label),
       showCount && h("span", { class: `count${id === "inbox" && counts.inbox > 0 ? " hot" : ""}` }, String(counts[id])));
   };
-  const clients = state.issuesLoaded ? sidebarClients() : [];
+  const clients = state.issuesLoaded && tabShown("client") ? sidebarClients() : [];
   const shown = state.allClients ? clients : clients.slice(0, SIDEBAR_CLIENTS);
   const projects = state.issuesLoaded ? sidebarProjects() : [];
   const shownProjects = state.allProjects ? projects : projects.slice(0, SIDEBAR_CLIENTS);
@@ -3908,8 +3919,9 @@ function renderHeader() {
       }, "+"),
       hideButton()),
     h("nav", { class: "side-nav", "aria-label": "Sections" },
-      item("inbox", "Inbox", 1), item("today", "Today", 2), item("client", "Client", 3), item("dev", "Dev", 4),
-      item("calendar", "Calendar", 5), item("pulls", "Pull requests", 6), item("insights", "Insights", 7), h("div", { class: "nav-gap" }),
+      item("inbox", "Inbox", 1), item("today", "Today", 2), tabShown("client") && item("client", "Client", 3),
+      item("dev", "Internal", 4), item("calendar", "Calendar", 5), tabShown("pulls") && item("pulls", "Pull requests", 6),
+      item("insights", "Insights", 7), h("div", { class: "nav-gap" }),
       item("settings", "Settings", 8)),
     h("div", { class: "side-lists" },
       clients.length > 0 ? h("div", { class: "side-group" }, "Clients") : "",
@@ -3983,6 +3995,7 @@ setupPane({ render, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afte
 setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   // 9 s, like Undo: time to click Show
 setupCalendar({
   render,
+  clientSide: () => tabShown("client"),
   toast: (m) => void toast(m),
   issues: () => state.issuesLoaded ? state.issues.filter((i) => i.due_date) : null,
   matches,
@@ -4018,7 +4031,15 @@ const settingsCtx: SettingsCtx = {
   running: () => state.run.status === "running",
   toast: (m) => void toast(m),
   meta: () => state.meta,
-  metaChanged: () => void api.meta().then((m) => { state.meta = m; if (state.tab !== "settings" && !editing()) render(); }).catch(fail),
+  metaChanged: () => void api.meta().then(async (m) => {
+    state.meta = m;
+    state.briefAt = 0;             // the balance and its target, read again on the next Today
+    invalidateInsights();
+    if (tabShown("pulls")) void loadPulls();      // Dev tools turned on: the sidebar's count
+    await loadIssues().catch(() => undefined);    // the Client side decides each issue's list
+    // The Settings page keeps its drafts and focus when it draws again; elsewhere, a field being typed in waits.
+    if (state.tab === "settings" || !editing()) render(); else renderHeader();
+  }).catch(fail),
   fail,
   when: (iso) => shortWhen(iso),
 };
@@ -4059,7 +4080,8 @@ function render() {
       : state.tab === "settings" ? settingsView(settingsCtx)
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
-      : state.tab === "insights" ? insightsView(() => { if (state.tab === "insights") render(); }, (t, ids) => goTab(t, ids))
+      : state.tab === "insights" ? insightsView(() => { if (state.tab === "insights") render(); }, (t, ids) => goTab(t, ids),
+          { client: tabShown("client"), devTools: tabShown("pulls") })
       : state.tab === "dev" && state.pickedProject ? projectView(state.pickedProject)
       : byStatus ? statusView(state.tab as "client" | "dev")
       : listView(state.tab as "client" | "dev");
@@ -4150,14 +4172,14 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["⌘Z", "Undo the last action (approve, drop, snooze, issue edit, hide a pull request)"],
   ["⌘R", "Reload from Linear now (it also reloads every minute)"],
   ["⇧⌘R", "Reload: restart the backend and the window after a code change"],
-  ["e", "Edit the title (an Inbox card, or the issue in Today, Client and Dev)"],
-  ["⇧E · ⇧S · ⇧C", "Today, Client, Dev: edit the description · add a sub-issue · comment (⌘↵ posts)"],
-  ["p", "Today, Client, Dev: start the issue in periscope (a worktree, Claude and a prompt)", () => !!state.meta?.periscope],
+  ["e", "Edit the title (an Inbox card, or the issue in Today, Client and Internal)"],
+  ["⇧E · ⇧S · ⇧C", "Today, Client, Internal: edit the description · add a sub-issue · comment (⌘↵ posts)"],
+  ["p", "Today, Client, Internal: start the issue in periscope (a worktree, Claude and a prompt)", () => !!state.meta?.periscope],
   ["p", "Pull requests (To review): review the selected pull request (a worktree, Claude and a prompt)", () => reviewTargets(state.meta).length > 0],
   ["p", "Pull requests (Mine): open the selected pull request's Claude in periscope, or start one on its branch", () => !!state.meta?.periscope],
   ["c", "Capture a task"],
   ["/", "Filter"],
-  ["⌘1 – ⌘8", "Inbox, Today, Client, Dev, Calendar, Pull requests, Insights, Settings (also ⌘,)"],
+  ["⌘1 – ⌘8", "Inbox, Today, Client, Internal, Calendar, Pull requests, Insights, Settings (also ⌘,). A tab that is off in Settings → You has no key"],
   ["⌃⌘S", "Hide the sidebar to icons, or show it again (drag its edge to resize it)"],
   ["⌥⌘T", "Capture from anywhere (when TodoHub is running)"],
   ["⌘+ · ⌘− · ⌘0", "Zoom in · zoom out · back to 100%"],
@@ -4165,8 +4187,8 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["n · d · a · o", "Today: copy the nudge or message · Claude's due date · add to Today · open in Linear"],
   ["x · ↵", "Today, in the morning: check a suggestion · start the day"],
   ["w", "Today, in the evening: wrap my day (the open issues with no step go on the next working day's list)"],
-  ["v", "Client / Dev: group by client or project ↔ by status. Calendar: List ↔ Month"],
-  ["[ ] · { } · 1 – 3", "Calendar: move the selected issue's due date a working day · a week (in Linear, with undo); All, Client, Dev"],
+  ["v", "Client / Internal: group by client or project ↔ by status. Calendar: List ↔ Month"],
+  ["[ ] · { } · 1 – 3", "Calendar: move the selected issue's due date a working day · a week (in Linear, with undo); All, Client, Internal"],
   ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all"],
   ["g", "Pull requests (Mine): group by client or project"],
   ["x", "Pull requests (Mine, To review): hide the selected pull request from its list (nothing changes on GitHub)"],
@@ -4419,7 +4441,7 @@ async function start() {
   onDesktopEvent("run-now", () => void runNow());
   watchForUpdates(() => { if (state.tab === "settings" && !editing()) settingsCtx.rerender(); else renderHeader(); });
   await refresh(true);
-  void loadPulls();                  // for the sidebar's count
+  if (tabShown("pulls")) void loadPulls();          // for the sidebar's count
   pollWhileRunning();
   setInterval(() => void refresh(state.tab !== "inbox").then(pollWhileRunning), 60_000);
   setInterval(briefReminders, 60_000);

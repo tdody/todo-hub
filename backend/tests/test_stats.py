@@ -132,6 +132,22 @@ def test_weekly_digest():
     assert last["inbox"]["dropped"] == 1 and last["sweeps"]["runs"] == 1
 
 
+def test_digest_without_a_target_says_nothing_of_the_balance():
+    from todohub import digest
+    def issue(ident, lst):
+        return {"identifier": ident, "title": "T", "client": None, "url": "u", "list": lst, "due_date": "2026-11-01",
+                "completed_at": "2026-11-03T15:00:00Z"}
+    done = [issue(f"A-{n}", "client") for n in range(4)]
+    args = dict(week_offset=0, completed=done, open_issues=[issue("B-1", "dev")], slips={"slips": {}},
+                decisions=[], runs=[], today=date(2026, 11, 5))
+    d = digest.build(**args, target=0.5)
+    assert d["headline"] == "4 issues closed. Internal work fell behind."
+    assert any(r["label"] == "Show internal work" and r["tab"] == "dev" for r in d["recommendations"])
+    assert any(r["label"] == "Show B-1" for r in d["recommendations"])
+    d = digest.build(**args, target=None)
+    assert d["headline"] == "4 issues closed." and not any("work" in r["label"] for r in d["recommendations"])
+
+
 def test_digest_names_hubspot():
     from todohub import digest
     decisions = [{"source": "hubspot", "status": "dropped", "decided_at": "2026-11-03T15:00:00Z"}] * 5

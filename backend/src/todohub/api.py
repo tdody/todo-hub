@@ -145,6 +145,13 @@ class MeetingPrepIn(BaseModel):
     meeting_prep: bool
 
 
+class SidesIn(BaseModel):
+    """Settings → You → Your work; only the fields sent change."""
+    client_side: bool = True
+    dev_tools: bool = True
+    client_target: int = Field(default=0, ge=0, le=100)      # % of closed issues; 0 = no target
+
+
 class RepoIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)       # a folder in a git repo; ~ is allowed
 
@@ -488,7 +495,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "periscope": settings.periscope_on,
             "claude_code": settings.claude_code_on,
             "claude_desktop": cache["claude_desktop"],
-            "cursor": cache["cursor"],
+            "cursor": cache["cursor"] and settings.dev_tools,
+            "client_side": settings.client_side,
+            "dev_tools": settings.dev_tools,
         }
 
     @app.get("/api/daylight", dependencies=auth)
@@ -512,7 +521,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         data = read_overrides()
         for section, value in sections.items():
             if (isinstance(value, dict) and isinstance(data.get(section), dict)
-                    and section in ("sources", "start", "source_prompts", "replaced_defaults", "linear")):
+                    and section in ("sources", "start", "source_prompts", "replaced_defaults", "linear", "sides")):
                 data[section] = {**data[section], **value}
             else:
                 data[section] = value
@@ -539,7 +548,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
         return {
             "sources": [{"key": k, "name": name, "reads": reads, "via": via, "state": source_state(settings, k),
-                         "status": status.get(k), "prompt": prompt(k)} for k, name, reads, via in SOURCE_INFO],
+                         "status": status.get(k), "prompt": prompt(k)} for k, name, reads, via in SOURCE_INFO
+                        if k != "github" or settings.dev_tools],
             "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
                              "custom": bool(settings.every_source_rules), "default_changed": False},
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
@@ -548,6 +558,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "about_me": settings.about_me,
             "slack_groups": settings.slack_groups,
             "meeting_prep": settings.meeting_prep,
+            "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools,
+                      "client_target": settings.client_target},
             "linear": {"team_key": settings.team_key, "private_team_key": settings.private_team_key,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
@@ -634,6 +646,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if bad:
             raise HTTPException(400, f"{bad} is not a Slack handle: use letters, numbers, dots, dashes and underscores.")
         save_override(slack_groups=handles)
+        return settings_body()
+
+    @app.put("/api/settings/sides", dependencies=auth)
+    def set_sides(body: SidesIn) -> dict:
+        """Which sides of the work you have: Client (tab, balance, meeting prep) and Dev tools (Pull requests, review
+        cards, coding agents). Internal is always on, and every issue shows there when Client is off."""
+        save_override(sides=body.model_dump(include=body.model_fields_set))
         return settings_body()
 
     @app.put("/api/settings/meeting-prep", dependencies=auth)
@@ -1122,10 +1141,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         raw = linear_call(lambda l: l.my_completed_issues(since))
         return [shape_issue(i, settings) for i in raw]
 
+    def client_target() -> float | None:
+        """The client share to aim for, or None: no target set, or no Client side."""
+        return settings.client_target / 100 if settings.client_side and settings.client_target else None
+
     @app.get("/api/stats/balance", dependencies=auth)
     def balance_stats(weeks: int = 8) -> dict:
         weeks = max(1, min(weeks, 26))
-        return stats.balance(completed_since_weeks(weeks), weeks)
+        return stats.balance(completed_since_weeks(weeks), weeks, target=client_target())
 
     @app.get("/api/stats/issues", dependencies=auth)
     def issue_stats(weeks: int = 8) -> dict:
@@ -1144,7 +1167,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None, "stars": None}
         closed = prs = None
         with ThreadPoolExecutor(2) as pool:          # GitHub takes 1 to 3 s; read Linear at the same time
-            github = pool.submit(pulls.daily, settings, _env(), today)
+            github = pool.submit(pulls.daily, settings, _env(), today) if settings.dev_tools else None
             try:
                 opened = stats.opened(linear_call(lambda l: l.my_issue_dates(since)), today, today + timedelta(days=1))
                 closed = completed_since_weeks(1)
@@ -1152,9 +1175,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             except HTTPException as exc:
                 out["linear_error"] = exc.detail
             try:
-                counts = github.result()
-                prs = counts.pop("merged_prs")
-                out.update(counts)
+                counts = github.result() if github else None
+                if counts:
+                    prs = counts.pop("merged_prs")
+                    out.update(counts)
             except SourceError as exc:
                 out["github_error"] = str(exc)
         if closed is not None or prs is not None:
@@ -1326,6 +1350,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     slip_cache: dict = {"at": 0.0, "data": None}
 
     # ---- Start in periscope -----------------------------------------------------------------
+    def require_dev_tools() -> None:
+        if not settings.dev_tools:
+            raise HTTPException(404, "Dev tools are off in Settings → You.")
+
+    dev_auth = [*auth, Depends(require_dev_tools)]
+
     def require_periscope() -> None:
         if not settings.periscope_on:
             raise HTTPException(404, "Start in periscope is off. Set app.periscope_url in config.toml.")
@@ -1472,7 +1502,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     # ---- Start in Cursor: the popover asks the Claude Code route above for its options ------------
     def require_cursor() -> None:
-        if not cache.get("cursor"):
+        if not (cache.get("cursor") and settings.dev_tools):
             raise HTTPException(404, "Cursor is not installed.")
 
     @app.post("/api/issues/{issue_id}/cursor", dependencies=[*claude_code_auth, Depends(require_cursor)])
@@ -1513,7 +1543,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     pull_cache: dict = {"at": 0.0, "data": None, "read_at": None, "error": None, "error_at": None}
     pull_lock = threading.Lock()
 
-    @app.get("/api/pulls", dependencies=auth)
+    @app.get("/api/pulls", dependencies=dev_auth)
     def pull_requests(refresh: bool = False) -> dict:
         """Open pull requests from GitHub (see pulls.py), read again after 5 minutes. When gh fails, the
         last good read comes back with the error."""
@@ -1528,7 +1558,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                     pull_cache.update(error=str(exc), error_at=started.isoformat())
             return pulls_payload()
 
-    @app.post("/api/pulls/{owner}/{name}/{number}", dependencies=auth)
+    @app.post("/api/pulls/{owner}/{name}/{number}", dependencies=dev_auth)
     def pull_request_again(owner: str, name: str, number: int) -> dict:
         """Read one pull request again and put it in the last read. The 5-minute read of the list is unchanged."""
         with pull_lock:
@@ -1544,7 +1574,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     # ---- Review a pull request, or start on your own (Open in periscope, in Mine) ------------------
     # No session comment: the Linear issue that a PR names can be its author's, and a comment can notify them. A start
     # from Mine goes through the same routes, so it adds none either.
-    @app.get("/api/pulls/{owner}/{name}/{number}/start", dependencies=auth)
+    @app.get("/api/pulls/{owner}/{name}/{number}/start", dependencies=dev_auth)
     def pull_start_options(owner: str, name: str, number: int, ident: str = "", branch: str = "") -> dict:
         """What Review's popover shows first: ``ident``, the Linear issue that the PR's row shows, the review prompt
         filled in, and for each target that is on, its repos whose origin is the PR's repo and the ones with a worktree
@@ -1596,7 +1626,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     pull_week_cache: dict = {"at": 0.0, "data": None}
 
-    @app.get("/api/pulls/weekly", dependencies=auth)
+    @app.get("/api/pulls/weekly", dependencies=dev_auth)
     def pull_weeks(refresh: bool = False) -> dict:
         """Pull requests merged (with their lines) and reviewed per week (see pulls.weekly), for Insights.
         Cached for 15 minutes."""
@@ -1608,14 +1638,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             pull_week_cache.update(at=time.time(), data={**weekly, "error": None})
         return pull_week_cache["data"]
 
-    @app.post("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=auth)
+    @app.post("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=dev_auth)
     def hide_pull(owner: str, name: str, number: int) -> dict:
         """Hide a pull request from Mine or To review, in TodoHub only; nothing changes on GitHub. The answer is the
         last read without it, so it goes at once."""
         db.hide_pull(f"{owner}/{name}", number)
         return pulls_payload()
 
-    @app.delete("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=auth)
+    @app.delete("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=dev_auth)
     def restore_pull(owner: str, name: str, number: int) -> dict:
         db.restore_pull(f"{owner}/{name}", number)
         return pulls_payload()
@@ -1633,7 +1663,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         since = stats.first_day(week + 1).astimezone(timezone.utc).replace(microsecond=0).isoformat()
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
-                            slips=slips(), decisions=db.decisions_since(since), runs=db.list_runs(200))
+                            slips=slips(), decisions=db.decisions_since(since), runs=db.list_runs(200),
+                            target=client_target())
 
     @app.get("/api/logos", dependencies=auth)
     def client_logos(clients: str = "") -> dict:

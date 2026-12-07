@@ -103,8 +103,8 @@ export interface AgentTool {
 /** The agent tools, A to Z, for the ⋯ menu and Settings. ``hasRepos``: Settings lists a repo. */
 export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
   const addRepo = "Add a repo under Repos and prompts.";
-  return [
-    { key: "claude-code", name: "Claude Code", on: hasRepos, off: addRepo, shows: "⋯ menu, Review",
+  const tools: AgentTool[] = [
+    { key: "claude-code", name: "Claude Code", on: hasRepos && meta?.dev_tools !== false, off: addRepo, shows: "⋯ menu, Review",
       prompts: "Code and review prompts" },
     { key: "claude-desktop", name: "Claude Desktop", on: !!meta?.claude_desktop, off: "Not installed.", shows: "⋯ menu",
       prompts: "Chat prompt" },
@@ -114,6 +114,7 @@ export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
     { key: "periscope", name: "periscope", on: !!meta?.periscope, off: "Off: set app.periscope_url in config.toml.",
       shows: "⋯ menu (p), Review, Open in periscope", prompts: "Code and review prompts" },
   ];
+  return tools.filter((t) => meta?.dev_tools !== false || t.key === "claude-desktop");     // Settings → You → Dev tools
 }
 
 /** The ⋯ menu's start items that are on, under one heading. Each item's name for a screen reader is the whole action.

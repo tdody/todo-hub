@@ -25,6 +25,8 @@ export interface CalendarCtx {
   select: (id: string | null) => void;
   /** Set the due date in Linear, with Undo; the page shows the new day at once. */
   move: (i: Issue, due: string) => void;
+  /** Settings → You has the Client side: off, every issue is Internal, so the Calendar has no Client/Internal split. */
+  clientSide: () => boolean;
 }
 
 let ctx: CalendarCtx;
@@ -74,14 +76,15 @@ const lastDay = () => workdays().at(-1)!;
 // ---- which issues -------------------------------------------------------------------------------
 const due = (i: Issue) => i.due_date!;
 const isLate = (i: Issue) => due(i) < localToday();
-const bySide = (i: Issue) => st.side === "all" || i.list === st.side;
+const bySide = (i: Issue) => st.side === "all" || !ctx.clientSide() || i.list === st.side;
 const shown = () => (ctx.issues() ?? []).filter((i) => bySide(i) && ctx.matches(i));
 const byDay = (a: Issue, b: Issue) => due(a).localeCompare(due(b)) || (a.priority || 9) - (b.priority || 9)
   || b.updated_at.localeCompare(a.updated_at);
-/** "4 Client · 2 Dev". */
+/** "4 Client · 2 Internal"; nothing with no Client side. */
 function split(items: Issue[]): string {
+  if (!ctx.clientSide()) return "";
   const c = items.filter((i) => i.list === "client").length, d = items.length - c;
-  return [c && `${c} Client`, d && `${d} Dev`].filter(Boolean).join(" · ");
+  return [c && `${c} Client`, d && `${d} Internal`].filter(Boolean).join(" · ");
 }
 
 type Group = { key: string; items: Issue[] };
@@ -207,7 +210,8 @@ export function calendarHead(filter: HTMLElement): HTMLElement {
     onclick: () => setMonth(month) }, label);
   const right = document.createDocumentFragment();
   right.append(h("span", { class: "segmented", role: "group", "aria-label": "View" }, seg(false, "List"), seg(true, "Month")), filter);
-  const head = pageHead("Calendar", { label: "Show", tabs: [tab("all", "All"), tab("client", "Client"), tab("dev", "Dev")], right,
+  const head = pageHead("Calendar", { label: "Show", right,
+    tabs: ctx.clientSide() ? [tab("all", "All"), tab("client", "Client"), tab("dev", "Internal")] : undefined,
     sub: all ? `${all.length} due` : "" });
   if (late) head.querySelector(".page-sub")?.append(" · ", h("span", { class: "late" }, `${late} late`));
   return head;
@@ -220,7 +224,7 @@ export function calendarView(): HTMLElement {
   if (!all) return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
   if (!all.length) {
     return h("div", { class: "empty cal-empty" }, h("p", {}, h("b", {}, "No open issue has a due date.")),
-      h("p", { class: "muted" }, "Set one in the reading pane on Client or Dev, or in Linear."));
+      h("p", { class: "muted" }, `Set one in the reading pane on ${ctx.clientSide() ? "Client or Internal" : "Internal"}, or in Linear.`));
   }
   const ids = order().map((i) => i.id);
   const sel = ctx.selected();
@@ -321,7 +325,8 @@ function listView(): HTMLElement {
   return h("div", { class: "cal" },
     strip(),
     h("div", { class: "cal-key muted small" },
-      h("span", {}, h("i", { class: "cal-sw" }), "Client"), h("span", {}, h("i", { class: "cal-sw dev" }), "Dev"),
+      ctx.clientSide() ? h("span", {}, h("i", { class: "cal-sw" }), "Client") : "",
+      ctx.clientSide() ? h("span", {}, h("i", { class: "cal-sw dev" }), "Internal") : "",
       h("span", {}, "Red when late"), h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved")),
     h("div", { class: "tl-grid ll-grid cal-cols" },
       h("div", { class: "tl-list ll-list cal-scroll", role: "listbox", "aria-label": "Issues by due day", "data-keep": "list" },
@@ -539,7 +544,10 @@ export function calendarKey(e: KeyboardEvent): boolean {
     case "}": if (i) moveTo(i, addDays(due(i), 7)); break;
     case "{": if (i) moveTo(i, addDays(due(i), -7)); break;
     case "v": setMonth(!st.month); break;
-    case "1": case "2": case "3": if (menu) return false; setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]); break;
+    case "1": case "2": case "3":
+      if (menu || !ctx.clientSide()) return false;
+      setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]);
+      break;
     case "Enter": {      // Month: the focused chip, else the selected one
       const id = (e.target as Element).closest?.<HTMLElement>(".cm-chip, .cm-li")?.dataset.id ?? (st.month ? i?.id : undefined);
       if (!id) return false;

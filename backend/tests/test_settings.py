@@ -317,3 +317,25 @@ def test_a_repo_path_in_a_worktree_adds_nothing_new(git_repo):
     assert client.post("/api/settings/repos", json={"path": str(git_repo)}).status_code == 200
     assert client.post("/api/settings/repos", json={"path": path}).status_code == 200
     assert settings.repos == [str(git_repo)]
+
+
+def test_sides_turn_off_their_parts(tmp_home):
+    s = load_settings()                                   # a new config.toml
+    assert (s.client_side, s.dev_tools, s.client_target) == (True, True, 0)
+    (tmp_home / "config.toml").write_text("[sweep]\nlinear_mentions = true\n")      # from before the keys
+    assert load_settings().client_target == 50
+    client, settings, _ = client_for()
+    settings.periscope_url, settings.repos = "http://127.0.0.1:17374", ["/tmp/repo"]
+    body = client.put("/api/settings/sides", json={"dev_tools": False}).json()
+    assert body["sides"] == {"client_side": True, "dev_tools": False, "client_target": 50}
+    assert "github" not in [x["key"] for x in body["sources"]] and not settings.github_reviews
+    assert not settings.periscope_on and not settings.claude_code_on
+    meta = client.get("/api/meta").json()
+    assert (meta["dev_tools"], meta["periscope"], meta["claude_code"], meta["cursor"]) == (False, False, False, False)
+    assert client.get("/api/pulls").status_code == 404
+    body = client.put("/api/settings/sides", json={"client_side": False, "client_target": 40}).json()
+    assert body["sides"] == {"client_side": False, "dev_tools": False, "client_target": 40}
+    assert body["meeting_prep"] is False and load_settings().meeting_prep is False
+    assert client.put("/api/settings/sides", json={"client_target": 101}).status_code == 422
+    body = client.put("/api/settings/sides", json={"client_side": True, "dev_tools": True}).json()
+    assert body["meeting_prep"] is True and "github" in [x["key"] for x in body["sources"]]     # back as they were

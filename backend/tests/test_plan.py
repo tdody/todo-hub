@@ -88,7 +88,7 @@ def test_plan_recap_reads_the_last_working_day(monkeypatch):
     text = plan.section(ctx, "Ada", agenda_from_this_run=False)
     assert "Friday's wrap-up said: \"[The Globex scores](ENG-5) went out. Sam hasn't answered.\"" in text
     assert "Closed Friday:\n  - ENG-5 [client: Globex] Send Globex the scores" in text
-    assert "carried over from Friday):\n  - ENG-2 [dev] Fix outcome report copy" in text
+    assert "carried over from Friday):\n  - ENG-2 [internal] Fix outcome report copy" in text
     assert "on Friday: how many issues Ada closed" in text
 
     ctx = plan.gather(load_settings(), db, datetime(2026, 11, 11, 8, 0, tzinfo=stats.local_tz()))  # Wednesday
@@ -140,14 +140,18 @@ def test_candidates_and_section():
     assert [i["identifier"] for i in picked] == ["ENG-6", "ENG-4", "ENG-1", "ENG-3"]
     ctx = {"today": today, "issues": picked, "waiting_state": s.waiting_state,
            "slips": {"id-ENG-6": {"count": 3}}, "agenda": [{"start": "14:00", "end": "14:45", "title": "Globex review", "external": True}],
-           "free": 300, "client_done": 0, "done": 4, "prev_day": date(2026, 11, 4), "prev_wrapup_summary": None,
+           "free": 300, "client_done": 0, "done": 4, "client_side": True, "client_target": 50, "prev_day": date(2026, 11, 4), "prev_wrapup_summary": None,
            "done_prev": [], "on_today": []}
     text = plan.section(ctx, "Ada", agenda_from_this_run=False)
-    assert "ENG-6 [dev] Late one | due 2026-11-01 (4 days late) | Todo | due date pushed 3×" in text
+    assert "ENG-6 [internal] Late one | due 2026-11-01 (4 days late) | Todo | due date pushed 3×" in text
     assert "ENG-1 [client: Globex] Grades | due today | Todo | high" in text
     assert "a follow-up: waiting on someone" in text
     assert "14:00–14:45 Globex review (external)" in text and "About 300 minutes are free for Ada" in text
     assert "0 of the 4 issues closed this week were client work" in text
+    assert "soon; the client/internal balance (target: 50% client); urgent" in text and "(client vs internal)" in text
+    assert "soon; the client/internal balance; urgent" in plan.section({**ctx, "client_target": 0}, "Ada", False)
+    off = plan.section({**ctx, "client_side": False}, "Ada", False)
+    assert "soon; urgent and high priority" in off and "balance" not in off and "client vs" not in off
     assert "`summary`" in text and "`set_aside`" in text and "`recap`" in text and "[short label](IDENTIFIER)" in text
     assert "No wrap-up was saved for Wednesday." in text and "Closed Wednesday:\n  (none)" in text
     assert not re.search(r"(^|[.!?] )the user", plan.section(ctx, sweep.UNNAMED, False), re.M)   # no name saved yet

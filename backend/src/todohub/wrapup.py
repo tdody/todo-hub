@@ -130,11 +130,12 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         "agenda_today": agendas.get(day), "agenda_next": agendas.get(nxt.isoformat()),
         "missions": missions, "initiative": settings.missions_initiative, "notes": notes,
         "client_done": sum(1 for i in done if i["list"] == "client"), "done": len(done),
+        "client_side": settings.client_side,
     }
 
 
 def _tag(i: dict) -> str:
-    bits = [f"client: {i['client']}" if i.get("client") else "dev"]
+    bits = [f"client: {i['client']}" if i.get("client") else "internal"]
     if i.get("project"):
         bits.append(f"project: {i['project']}")
     return "[" + "; ".join(bits) + "]"
@@ -210,9 +211,10 @@ def section(ctx: dict, first_name: str) -> str:
         f"isn't technical. Write in {first_name}'s voice, first person, plain and short, no hype, nothing you can't back "
         "up, so that anyone at the company understands every line.\n"
         "  - What counts: real accomplishments only. **Releases**: code that shipped (merged and released, or "
-        "live), described by what it does for clients or the team, not how it works. **Client results**: "
-        "something a client received or a result they got (scores or a model delivered, an analysis handed "
-        "over, a lift or match rate). Leave out meetings, calls, prep, emails and Slack replies, sharing a "
+        "live), described by what it does for clients or the team, not how it works. "
+        + ("**Client results**: something a client received or a result they got (scores or a model delivered, an "
+           "analysis handed over, a lift or match rate). " if ctx["client_side"] else "")
+        + "Leave out meetings, calls, prep, emails and Slack replies, sharing a "
         "deck, reviewing someone else's work, internal admin, and work that only started.\n"
         "  - Plain language: no pull request numbers or links, no repository, branch, function, table or "
         "API names, no acronyms a salesperson wouldn't know. Say what changed and who it helps, e.g. "
@@ -239,7 +241,7 @@ def section(ctx: dict, first_name: str) -> str:
         f"Still open (today's list):\n{still_open}\n\n"
         f"Today's meetings:\n{_events(ctx['agenda_today'])}\n\n"
         f"{next_name}'s meetings:\n{_events(ctx['agenda_next'])}\n\n"
-        f"This week so far: {balance}.\n\n"
+        + (f"{balance}\n\n" if balance else "") +
         f"Closed this week:\n{done_week}\n\n"
         f"Notes from earlier wrap-ups this week:\n{notes}\n\n"
         f"Open and due by next Friday, or in progress:\n{upcoming}\n\n"
