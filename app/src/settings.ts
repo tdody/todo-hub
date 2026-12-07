@@ -18,7 +18,7 @@ export interface SettingsCtx {
   running: () => boolean;
   toast: (message: string) => void;
   meta: () => Meta | null;
-  metaChanged: () => void;           // a repo was added or removed: the ⋯ menus follow
+  metaChanged: () => void;           // the sides, the team or the repos changed: reread the meta, the issues and the caches
   fail: (e: unknown) => void;
   when: (iso: string | null) => string;   // "10:02", "Fri 9:14"
 }
@@ -43,6 +43,11 @@ export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
 }
 
+/** Settings → You → Your work, once loaded; until then both sides are on and there is no target. */
+export function currentSides(): Sides {
+  return data?.sides ?? { client_side: true, dev_tools: true, client_target: 0 };
+}
+
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
   return data?.linear ?? { team_key: "", private_team_key: "", quote_excerpt: true, due_today: true };
@@ -64,7 +69,7 @@ function loadTeams(ctx: SettingsCtx) {
 /** A Settings select that saves through ``key``: it is disabled while that save runs. */
 function setSelect(key: string, label: string, value: string | number, options: [string | number, string][],
                    onPick: (v: string) => void): HTMLElement {
-  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key,
+  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key, "data-focus": `select-${key}-${label}`,
     onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
     ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
 }
@@ -185,8 +190,9 @@ function youSection(ctx: SettingsCtx): HTMLElement {
       side("client_side", "Client", "the Client tab, the client balance and meeting prep. Off: every issue is in Internal"),
       sides.client_side ? h("div", { class: "set-row-inline set-target" },
         h("span", { class: "set-sub" }, "Client target"),
-        setSelect("sides", "Client target", sides.client_target,
-          [[0, "No target"], ...[25, 33, 40, 50, 60, 67, 75].map((p): [number, string] => [p, `${p}% of what you close`])],
+        setSelect("sides", "Client target", sides.client_target,       // a config.toml target joins the choices
+          [[0, "No target"], ...[...new Set([25, 33, 40, 50, 60, 67, 75, sides.client_target])].filter(Boolean).sort((a, b) => a - b)
+            .map((p): [number, string] => [p, `${p}% of what you close`])],
           (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
       side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor")),
     field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
@@ -615,7 +621,8 @@ function toolsSection(ctx: SettingsCtx): HTMLElement {
   const hint = "The apps that start an AI agent on an issue or a pull request.";
   if (!meta) return card("tools", "Agent tools", hint, "", h("p", { class: "set-sub" }, "Loading…"));
   return card("tools", "Agent tools", hint, "",
-    h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0).map((t) =>
+    h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0)
+      .filter((t) => data!.sides.dev_tools || t.key === "claude-desktop").map((t) =>       // You → Dev tools
       h("div", { class: `set-tool${t.on ? "" : " off"}` }, toolIcon(t.on),
         h("div", {}, h("div", { class: "set-src-name" }, t.name), h("div", { class: "set-sub" }, t.on ? `On · ${t.shows}` : t.off)),
         h("span", { class: "set-sub" }, t.on ? t.prompts : "")))));
@@ -703,7 +710,7 @@ function startSection(ctx: SettingsCtx): HTMLElement {
     h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === `repo-${r.repo}`,
       "aria-label": `Remove ${r.label}`, onclick: () => removeRepo(r, ctx) },
       busy === `repo-${r.repo}` ? "Removing…" : "Remove")));
-  const dev = ctx.meta()?.dev_tools !== false;      // Settings → You → Dev tools: repos and code prompts
+  const dev = data!.sides.dev_tools;      // Settings → You → Dev tools: repos and code prompts
   return card("start", "Repos and prompts",
     "Where an agent works, and what it gets. In the prompts, {identifier}, {title} and {url} become the issue's.",
     "",

@@ -35,7 +35,7 @@ def _pct(x: float) -> str:
 
 
 def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], slips: dict,
-          decisions: list[dict], runs: list[dict], target: float | None = 0.5,
+          decisions: list[dict], runs: list[dict], target: float | None,
           today: date | None = None) -> dict:
     """``week_offset`` 0 = this week, 1 = last week. ``completed`` and ``open_issues`` are shaped
     issues; ``completed`` must reach back to the start of the previous week of the one shown."""

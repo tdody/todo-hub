@@ -147,7 +147,7 @@ def balance_rule(ctx: dict) -> str:
     """What the plan weighs for the client/internal balance, with its target. Empty with the Client side off."""
     if not ctx["client_side"]:
         return ""
-    target = f" (target: {ctx['client_target']}% client)" if ctx["client_target"] else ""
+    target = f" (target: {round(ctx['target'] * 100)}% client)" if ctx["target"] else ""
     return f" the client/internal balance{target};"
 
 
@@ -194,7 +194,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         "waiting_state": settings.waiting_state, "slips": slips, "agenda": agenda,
         "free": free_minutes(agenda),
         "client_done": sum(1 for i in done if i["list"] == "client"), "done": len(done),
-        "client_side": settings.client_side, "client_target": settings.client_target,
+        "client_side": settings.client_side, "target": settings.client_share_target,
     }
 
 

@@ -8,7 +8,7 @@ import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTa
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { currentSchedule, linearChoices, loadSettings, settingsView } from "./settings";
+import { currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
@@ -76,7 +76,7 @@ const state = {
   slips: null as Slips | null,
   slipsAt: 0,
   briefAt: 0,
-  /** By client/project or by status, chosen separately for Client and Dev and remembered on this Mac. */
+  /** By client/project or by status, chosen separately for Client and Internal and remembered on this Mac. */
   listLayout: {
     client: layoutPref("todohub.clientView"),
     dev: layoutPref("todohub.devView"),
@@ -105,8 +105,8 @@ const state = {
   planRiseChecked: null as Set<string> | null, // what was checked at Start my day: the moons it lights during the sunrise
   allClients: false,                  // sidebar: list every client, not just the first few
   allProjects: false,                 // sidebar: list every Dev project, not just the first few
-  pickedClient: null as string | null, // the client (Client tab) or project (Dev tab) the sidebar filtered to
-  pickedProject: null as string | null, // a project from the sidebar: its Client and Dev issues together
+  pickedClient: null as string | null, // the client (Client tab) or project (Internal tab) the sidebar filtered to
+  pickedProject: null as string | null, // a project from the sidebar: its Client and Internal issues together
 };
 
 /** "board" is the old name for the by-status layout. */
@@ -2038,7 +2038,7 @@ function nudgeText(i: Issue): string {
 function behindSide(): { side: "client" | "dev"; share: number; done: number; target: number } | null {
   const bal = state.balance;
   const w = bal?.weeks.at(-1);
-  if (!bal || bal.target === null || !tabShown("client") || !w || w.client_share === null || w.client + w.dev < NUDGE_MIN_DONE) return null;
+  if (!bal || bal.target === null || !currentSides().client_side || !w || w.client_share === null || w.client + w.dev < NUDGE_MIN_DONE) return null;
   if (Math.abs(w.client_share - bal.target) < NUDGE_GAP) return null;
   const side = w.client_share < bal.target ? "client" : "dev";
   return { side, share: side === "client" ? w.client_share : 1 - w.client_share, done: w.client + w.dev,
@@ -2921,7 +2921,7 @@ function dayCounts(b: Brief, s: TodayStats | null): Node[] {
   return [
     h("p", { class: `counts${since < 420 ? " rise" : ""}`, style: since < 420 ? `--arrived: ${since}ms` : undefined },
       h("span", {}, h("em", {}, "Issues"), dayFig(s, b.error ? null : b.completed_today.length, "closed"), dayFig(s, s?.opened ?? null, "opened")),
-      tabShown("pulls") && h("span", {}, h("em", {}, "Pull requests"), dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged"))),
+      currentSides().dev_tools && h("span", {}, h("em", {}, "Pull requests"), dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged"))),
     ...countErrors(b, s),
   ];
 }
@@ -2943,7 +2943,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
     h("h2", {}, "Good evening."),
     h("div", { class: "nl" },
       group("Issues", dayFig(s, b.error ? null : b.completed_today.length, "closed", skyIcon("closed")), dayFig(s, s?.opened ?? null, "opened")),
-      tabShown("pulls") && group("Pull requests", dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged", skyIcon("merged")))),
+      currentSides().dev_tools && group("Pull requests", dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged", skyIcon("merged")))),
     ...countErrors(b, s),
     moved.length ? h("div", { class: "pks", role: "list", "aria-label": "Moving to the next working day" }, h("div", { class: "pg" },
       h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${weekday(b.next_day)}`),
@@ -3049,7 +3049,7 @@ function balanceMeter(share: number, target: number | null): HTMLElement {
 
 function todaySection(s: TodayCtx["sections"][number], ctx: TodayCtx): HTMLElement | "" {
   if (!s.rows.length) return "";
-  const w = tabShown("client") ? state.balance?.weeks.at(-1) : undefined;     // no Client side: no balance
+  const w = currentSides().client_side ? state.balance?.weeks.at(-1) : undefined;     // no Client side: no balance
   const share = w && w.client_share !== null ? (s.side === "client" ? w.client_share : 1 - w.client_share) : null;
   const t = state.balance?.target ?? null;
   const target = t === null ? null : s.side === "client" ? t : 1 - t;
@@ -3086,7 +3086,7 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
         ...ctx.off.map((i) => todayRow(i, ctx))) : "",
       done.length ? h("details", { class: "td-fold done", open: state.todayDoneOpen,
         ontoggle: (e: Event) => { state.todayDoneOpen = (e.currentTarget as HTMLDetailsElement).open; } },
-        h("summary", {}, h("span", { class: "ok" }, checkIcon()), h("span", { class: "n" }, `${done.length} ${ctx.moment === "wrapup" ? "more " : ""}done today${tabShown("client") ? ` (${doneClient} client, ${done.length - doneClient} internal)` : ""}`)),
+        h("summary", {}, h("span", { class: "ok" }, checkIcon()), h("span", { class: "n" }, `${done.length} ${ctx.moment === "wrapup" ? "more " : ""}done today${currentSides().client_side ? ` (${doneClient} client, ${done.length - doneClient} internal)` : ""}`)),
         h("div", { class: "td-dl" }, ...done.map((i) => h("div", {}, link(i.identifier, i.url, "ident"), h("span", {}, i.title))))) : ""),
     h("div", { class: "td-hint" }, h("kbd", {}, "j"), " / ", h("kbd", {}, "k"), " to move · ", h("kbd", {}, "⌘Z"), " undo"));
 }
@@ -3430,7 +3430,7 @@ function todayView(): HTMLElement {
       ? h("div", { class: "td-empty" }, h("div", { class: "td-clear" },
           ...(ctx.moment === "wrapup"
             ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${weekday(b.next_day)} starts with ${hm12(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${weekday(b.next_day)} starts clear.`)]
-            : [h("h2", {}, "Nothing on Today."), h("p", {}, `Star an issue in ${tabShown("client") ? "Client or Internal" : "Internal"} to put it here, or press `, h("kbd", {}, "c"), " to capture one."),
+            : [h("h2", {}, "Nothing on Today."), h("p", {}, `Star an issue in ${currentSides().client_side ? "Client or Internal" : "Internal"} to put it here, or press `, h("kbd", {}, "c"), " to capture one."),
                 h("div", { class: "td-acts" }, tabShown("client") && h("button", { class: "td-btn", onclick: () => goTab("client") }, "Open Client"),
                   h("button", { class: "td-btn", onclick: () => goTab("dev") }, "Open Internal"))])))
       : h("div", { class: "td-cols" }, todayQueue(ctx), todayStage(ctx)));
@@ -3542,7 +3542,7 @@ function projectHead(name: string, filter: HTMLElement): HTMLElement {
   const issues = state.issues.filter((i) => i.project === name && isOpen(i));
   const client = issues.filter((i) => i.list === "client").length;
   return pageHead(name, {
-    sub: state.issuesLoaded ? `${issues.length} open${client ? ` · ${client} client, ${issues.length - client} dev` : ""}` : "",
+    sub: state.issuesLoaded ? `${issues.length} open${client ? ` · ${client} client, ${issues.length - client} internal` : ""}` : "",
     right: filter });
 }
 
@@ -3640,13 +3640,13 @@ function navIcon(tab: Tab): SVGElement {
     ...NAV_ICON[tab].map((d) => svg("path", { d })));
 }
 
-/** ``highlight``: issue identifiers to select, pulse once and scroll to ("Show ENG-123" in the digest and Pull requests). */
 /** Settings → You → Your work: Client off hides the Client tab (every issue is in Internal), Dev tools off hides
- *  Pull requests. Before /api/meta answers, every tab shows. */
+ *  Pull requests. */
 function tabShown(id: Tab): boolean {
-  return id === "client" ? state.meta?.client_side !== false : id === "pulls" ? state.meta?.dev_tools !== false : true;
+  return id === "client" ? currentSides().client_side : id === "pulls" ? currentSides().dev_tools : true;
 }
 
+/** ``highlight``: issue identifiers to select, pulse once and scroll to ("Show ENG-123" in the digest and Pull requests). */
 function goTab(id: Tab, highlight: string[] = []) {
   if (!tabShown(id)) return;
   // Leaving a client the sidebar picked drops that filter, so the next tab starts unfiltered.
@@ -3699,14 +3699,14 @@ function pickProject(name: string) {
   if (!state.issuesLoaded) void refresh(true);
 }
 
-/** Projects of your open issues, Client and Dev, the ones that need you first: overdue, then the
- *  most open. Issues without a project aren't listed (they're under "No project" in Dev), and
- *  neither are issues in their client's own project (that client is under Clients). */
+/** Projects of your open issues, Client and Internal, the ones that need you first: overdue, then the
+ *  most open. Issues without a project aren't listed (they're under "No project" in Internal), and
+ *  with the Client side on, neither are issues in their client's own project (that client is under Clients). */
 function sidebarProjects(): { name: string; open: number; late: number }[] {
   const today = localToday();
   const by = new Map<string, { open: number; late: number }>();
   for (const i of state.issues) {
-    if (!i.project || !isOpen(i) || isInOwnProject(i)) continue;
+    if (!i.project || !isOpen(i) || (currentSides().client_side && isInOwnProject(i))) continue;
     const p = by.get(i.project) ?? { open: 0, late: 0 };
     p.open += 1;
     if (i.due_date && i.due_date < today) p.late += 1;
@@ -3904,7 +3904,7 @@ function renderHeader() {
     }, navIcon(id), h("span", { class: "nav-label" }, label),
       showCount && h("span", { class: `count${id === "inbox" && counts.inbox > 0 ? " hot" : ""}` }, String(counts[id])));
   };
-  const clients = state.issuesLoaded && tabShown("client") ? sidebarClients() : [];
+  const clients = state.issuesLoaded && currentSides().client_side ? sidebarClients() : [];
   const shown = state.allClients ? clients : clients.slice(0, SIDEBAR_CLIENTS);
   const projects = state.issuesLoaded ? sidebarProjects() : [];
   const shownProjects = state.allProjects ? projects : projects.slice(0, SIDEBAR_CLIENTS);
@@ -3995,7 +3995,6 @@ setupPane({ render, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afte
 setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   // 9 s, like Undo: time to click Show
 setupCalendar({
   render,
-  clientSide: () => tabShown("client"),
   toast: (m) => void toast(m),
   issues: () => state.issuesLoaded ? state.issues.filter((i) => i.due_date) : null,
   matches,
@@ -4035,7 +4034,7 @@ const settingsCtx: SettingsCtx = {
     state.meta = m;
     state.briefAt = 0;             // the balance and its target, read again on the next Today
     invalidateInsights();
-    if (tabShown("pulls")) void loadPulls();      // Dev tools turned on: the sidebar's count
+    if (currentSides().dev_tools) void loadPulls();      // Dev tools turned on: the sidebar's count
     await loadIssues().catch(() => undefined);    // the Client side decides each issue's list
     // The Settings page keeps its drafts and focus when it draws again; elsewhere, a field being typed in waits.
     if (state.tab === "settings" || !editing()) render(); else renderHeader();
@@ -4080,8 +4079,7 @@ function render() {
       : state.tab === "settings" ? settingsView(settingsCtx)
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
-      : state.tab === "insights" ? insightsView(() => { if (state.tab === "insights") render(); }, (t, ids) => goTab(t, ids),
-          { client: tabShown("client"), devTools: tabShown("pulls") })
+      : state.tab === "insights" ? insightsView(() => { if (state.tab === "insights") render(); }, (t, ids) => goTab(t, ids))
       : state.tab === "dev" && state.pickedProject ? projectView(state.pickedProject)
       : byStatus ? statusView(state.tab as "client" | "dev")
       : listView(state.tab as "client" | "dev");
@@ -4188,10 +4186,11 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["x · ↵", "Today, in the morning: check a suggestion · start the day"],
   ["w", "Today, in the evening: wrap my day (the open issues with no step go on the next working day's list)"],
   ["v", "Client / Internal: group by client or project ↔ by status. Calendar: List ↔ Month"],
-  ["[ ] · { } · 1 – 3", "Calendar: move the selected issue's due date a working day · a week (in Linear, with undo); All, Client, Internal"],
-  ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all"],
-  ["g", "Pull requests (Mine): group by client or project"],
-  ["x", "Pull requests (Mine, To review): hide the selected pull request from its list (nothing changes on GitHub)"],
+  ["[ ] · { }", "Calendar: move the selected issue's due date a working day · a week (in Linear, with undo)"],
+  ["1 – 3", "Calendar: All, Client, Internal", () => currentSides().client_side],
+  ["1 – 5 · Space · o · l", "Pull requests: pick a view · open or close the row · open it in GitHub · open its Linear issue. ⌘R refreshes all", () => currentSides().dev_tools],
+  ["g", "Pull requests (Mine): group by client or project", () => currentSides().dev_tools],
+  ["x", "Pull requests (Mine, To review): hide the selected pull request from its list (nothing changes on GitHub)", () => currentSides().dev_tools],
   ["t", "Theme: follow the Mac → light → dark → daylight (follows the time of day)"],
   ["r", "Sources: each one's status, ↻ to check one, Run all"],
   ["?", "This list"],
@@ -4432,7 +4431,7 @@ async function start() {
   // Daylight theme: a location from config.toml, if set; otherwise it stays on the time zone.
   onDaylightPhase(() => renderHeader());
   // The sweep's schedule (for "next 12pm"), and Settings → Linear for the Inbox cards.
-  void loadSettings().then(() => { if (editing()) renderHeader(); else render(); });
+  const settingsRead = loadSettings().then(() => { if (editing()) renderHeader(); else render(); });
   api.daylight().then(({ location }) => {
     setDaylightLocation(location);
     if (currentTheme() === "daylight") { applyTheme(); renderHeader(); }
@@ -4440,8 +4439,9 @@ async function start() {
   onDesktopEvent("capture", () => { forgetStart(); state.tab = "inbox"; render(); captureInput.focus(); });
   onDesktopEvent("run-now", () => void runNow());
   watchForUpdates(() => { if (state.tab === "settings" && !editing()) settingsCtx.rerender(); else renderHeader(); });
+  await settingsRead;            // the sides decide which tabs show
   await refresh(true);
-  if (tabShown("pulls")) void loadPulls();          // for the sidebar's count
+  if (currentSides().dev_tools) void loadPulls();          // for the sidebar's count
   pollWhileRunning();
   setInterval(() => void refresh(state.tab !== "inbox").then(pollWhileRunning), 60_000);
   setInterval(briefReminders, 60_000);

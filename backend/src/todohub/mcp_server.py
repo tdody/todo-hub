@@ -272,7 +272,7 @@ class StartWith(BaseModel):
 
 class CheckinGroup(BaseModel):
     mission: str = Field(description="a mission name exactly as listed, or \"Other\"")
-    items: list[str] = Field(description="plain first-person accomplishments (releases, client results), each ending with the issue identifier in parentheses")
+    items: list[str] = Field(description="plain first-person accomplishments, as the check-in rules define them, each ending with the issue identifier in parentheses")
 
 
 class CheckinHealth(BaseModel):

@@ -33,7 +33,7 @@ def test_balance_client_share():
         {"list": "dev", "completed_at": "2026-11-03T12:00:00Z"},
         {"list": "client", "completed_at": "2026-10-01T12:00:00Z"},   # too old
     ]
-    out = stats.balance(done, weeks=2, today=today)
+    out = stats.balance(done, weeks=2, today=today, target=0.5)
     assert out["weeks"][1] == {"week": "2026-11-02", "client": 1, "dev": 2, "client_share": 0.333}
     assert out["weeks"][0]["client_share"] is None and out["target"] == 0.5
 
@@ -81,7 +81,7 @@ def test_a_delegated_drop_counts_as_kept_in_insights_and_the_digest():
     assert rate["weeks"][0]["sources"]["slack"] == {"approved": 4, "dropped": 1, "rate": 0.8}
     assert rate["drop_reasons"] == {"noise": 1}
     d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
-                     decisions=decisions, runs=[])
+                     decisions=decisions, runs=[], target=0.5)
     assert d["inbox"]["noisy"] is None and not any("Mute" in r["text"] for r in d["recommendations"])
 
 
@@ -109,7 +109,7 @@ def test_weekly_digest():
             {"trigger": "capture", "started_at": "2026-11-03T14:00:00Z", "cost_usd": 0.1},
             {"trigger": "schedule", "started_at": "2026-10-30T13:00:00Z", "cost_usd": 0.5}]
     d = digest.build(week_offset=0, completed=completed, open_issues=open_issues, slips=slips,
-                     decisions=decisions, runs=runs, today=today)
+                     decisions=decisions, runs=runs, today=today, target=0.5)
     assert d["week"] == "2026-11-02" and d["week_end"] == "2026-11-08" and d["current"]
     assert d["closed"] == {"total": 4, "client": 1, "dev": 3, "client_share": 0.25, "prev_total": 1, "target": 0.5}
     assert d["headline"] == "4 issues closed. Client work fell behind."
@@ -126,7 +126,7 @@ def test_weekly_digest():
     assert recs[2]["issues"] == ["B-1"] and recs[2]["label"] == "Show B-1"
 
     last = digest.build(week_offset=1, completed=completed, open_issues=open_issues, slips=slips,
-                        decisions=decisions, runs=runs, today=today)
+                        decisions=decisions, runs=runs, today=today, target=0.5)
     assert last["week"] == "2026-10-26" and not last["current"]
     assert last["closed"]["total"] == 1 and last["headline"] == "1 issue closed."
     assert last["inbox"]["dropped"] == 1 and last["sweeps"]["runs"] == 1
@@ -152,7 +152,7 @@ def test_digest_names_hubspot():
     from todohub import digest
     decisions = [{"source": "hubspot", "status": "dropped", "decided_at": "2026-11-03T15:00:00Z"}] * 5
     d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
-                     decisions=decisions, runs=[], today=date(2026, 11, 5))
+                     decisions=decisions, runs=[], today=date(2026, 11, 5), target=0.5)
     assert d["inbox"]["by_source"] == {"HubSpot": {"approved": 0, "dropped": 5}}
 
 

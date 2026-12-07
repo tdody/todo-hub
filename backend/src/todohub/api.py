@@ -149,7 +149,7 @@ class SidesIn(BaseModel):
     """Settings → You → Your work; only the fields sent change."""
     client_side: bool = True
     dev_tools: bool = True
-    client_target: int = Field(default=0, ge=0, le=100)      # % of closed issues; 0 = no target
+    client_target: int = Field(default=0, ge=0, le=99)       # % of closed issues; 0 = no target
 
 
 class RepoIn(BaseModel):
@@ -495,9 +495,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "periscope": settings.periscope_on,
             "claude_code": settings.claude_code_on,
             "claude_desktop": cache["claude_desktop"],
-            "cursor": cache["cursor"] and settings.dev_tools,
-            "client_side": settings.client_side,
-            "dev_tools": settings.dev_tools,
+            "cursor": cache["cursor"],
         }
 
     @app.get("/api/daylight", dependencies=auth)
@@ -1141,14 +1139,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         raw = linear_call(lambda l: l.my_completed_issues(since))
         return [shape_issue(i, settings) for i in raw]
 
-    def client_target() -> float | None:
-        """The client share to aim for, or None: no target set, or no Client side."""
-        return settings.client_target / 100 if settings.client_side and settings.client_target else None
-
     @app.get("/api/stats/balance", dependencies=auth)
     def balance_stats(weeks: int = 8) -> dict:
         weeks = max(1, min(weeks, 26))
-        return stats.balance(completed_since_weeks(weeks), weeks, target=client_target())
+        return stats.balance(completed_since_weeks(weeks), weeks, target=settings.client_share_target)
 
     @app.get("/api/stats/issues", dependencies=auth)
     def issue_stats(weeks: int = 8) -> dict:
@@ -1360,7 +1354,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if not settings.periscope_on:
             raise HTTPException(404, "Start in periscope is off. Set app.periscope_url in config.toml.")
 
-    periscope_auth = [*auth, Depends(require_periscope)]
+    periscope_auth = [*dev_auth, Depends(require_periscope)]       # Dev tools off: the 404 says so
 
     def start_in_periscope(what: str, **start) -> dict:
         """Periscope's answer to a start, with its warning in ``warnings``. ``what`` names the start in the 409."""
@@ -1448,7 +1442,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if not settings.claude_code_on:
             raise HTTPException(404, "Start in Claude Code is off. Add a repo on the Settings page.")
 
-    claude_code_auth = [*auth, Depends(require_claude_code)]
+    claude_code_auth = [*dev_auth, Depends(require_claude_code)]
 
     def start_in_claude_code(ident: str, title: str, script_name: str, prompt: str,
                              worktree: tuple[str, bool, list[str]]) -> dict:
@@ -1502,7 +1496,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     # ---- Start in Cursor: the popover asks the Claude Code route above for its options ------------
     def require_cursor() -> None:
-        if not (cache.get("cursor") and settings.dev_tools):
+        if not cache.get("cursor"):
             raise HTTPException(404, "Cursor is not installed.")
 
     @app.post("/api/issues/{issue_id}/cursor", dependencies=[*claude_code_auth, Depends(require_cursor)])
@@ -1664,7 +1658,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
                             slips=slips(), decisions=db.decisions_since(since), runs=db.list_runs(200),
-                            target=client_target())
+                            target=settings.client_share_target)
 
     @app.get("/api/logos", dependencies=auth)
     def client_logos(clients: str = "") -> dict:

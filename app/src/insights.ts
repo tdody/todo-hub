@@ -3,6 +3,7 @@
 import { api, ApiError } from "./api";
 import type { ApprovalStats, BalanceStats, Digest, IssueWeeks, PullWeeks, Run, Slips } from "./api";
 import { h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
+import { currentSides } from "./settings";
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
 
@@ -53,7 +54,7 @@ function balanceChart(b: BalanceStats): Node {
     } else {
       const share = w.client / total;
       g.append(svg("rect", { x, y: top, width: barW, height: plotH * (1 - share), class: "bar-dev", rx: 3 },
-        svg("title", {}, `${weekLabel(w.week)}: ${w.dev} dev`)));
+        svg("title", {}, `${weekLabel(w.week)}: ${w.dev} internal`)));
       g.append(svg("rect", { x, y: y(share), width: barW, height: plotH * share, class: "bar-client", rx: 3 },
         svg("title", {}, `${weekLabel(w.week)}: ${w.client} client`)));
       g.append(svg("text", { x: x + barW / 2, y: top - 7, class: "value", "text-anchor": "middle" }, pct(share)));
@@ -321,7 +322,7 @@ async function load(rerender: () => void) {
   try {
     const [balance, approval, runs, slips, pulls, issues] = await Promise.all([api.balance(8), api.approval(8), api.runs(150),
       // slips, pulls and issues are optional: Insights works without them
-      api.slips().catch(() => null), sides.devTools ? api.pullWeeks().catch(() => null) : null,
+      api.slips().catch(() => null), currentSides().dev_tools ? api.pullWeeks().catch(() => null) : null,
       api.issueWeeks(8).catch(() => null)]);
     cache = { at: Date.now(), balance, approval, runs, slips, pulls, issues };
   } catch (e) {
@@ -363,7 +364,7 @@ function overview(rerender: () => void): HTMLElement {
         lastWeekDone ? `${lastWeekDone.client + lastWeekDone.dev} last week` : "",
         "Your Linear issues moved to a completed status this week, Monday to Sunday. Canceled issues don't count.",
         "panel-issues"),
-      sides.devTools ? linesTile(cache.pulls ?? null) : "",
+      currentSides().dev_tools ? linesTile(cache.pulls ?? null) : "",
       tile("Pushed 2+ times", repeat === null ? "–" : String(repeat),
         cache.slips && !cache.slips.error ? `of ${cache.slips.checked} open with a due date` : "history unavailable",
         "Open issues whose due date was moved later at least twice. Setting a first date, clearing it, or moving it earlier doesn't count.",
@@ -374,7 +375,7 @@ function overview(rerender: () => void): HTMLElement {
         "What the sweeps, captures, re-plans and wrap-up redos of the last 7 days cost, at list price. Click for the sweep history.",
         () => void showSweepHistory()),
     ),
-    sides.client ? h("section", { class: "panel", id: "panel-balance" },
+    currentSides().client_side ? h("section", { class: "panel", id: "panel-balance" },
       h("h2", {}, "Client vs internal"),
       h("p", { class: "lead" },
         done8 ? `${pct(client8 / done8)} of the ${done8} issues you completed in the last 8 weeks were client work${b.target === null ? "" : ` (target ${pct(b.target)})`}.`
@@ -387,7 +388,7 @@ function overview(rerender: () => void): HTMLElement {
       h("p", { class: "muted small" }, "Share of your completed (not canceled) Linear issues each week, Monday to Sunday. Client = has a client label."),
     ) : "",
     issuesPanel(cache.issues ?? null, b),
-    sides.devTools ? pullsPanel(cache.pulls ?? null) : "",
+    currentSides().dev_tools ? pullsPanel(cache.pulls ?? null) : "",
     slipsPanel(cache.slips ?? null),
     h("section", { class: "panel", id: "panel-approval" },
       h("h2", {}, "Approval rate"),
@@ -433,7 +434,7 @@ async function loadDigest(week: number, rerender: () => void) {
 function digestText(d: Digest): string {
   const c = d.closed;
   const lines = [`Week of ${day(d.week)}${d.current ? " (so far)" : ""}: ${d.headline}`];
-  if (c.total && sides.client) lines.push(`${c.client} client, ${c.dev} internal (${c.client_share !== null ? Math.round(c.client_share * 100) : 0}% client).`);
+  if (c.total && currentSides().client_side) lines.push(`${c.client} client, ${c.dev} internal (${c.client_share !== null ? Math.round(c.client_share * 100) : 0}% client).`);
   if (d.wins.length) {
     lines.push("", "Closed:");
     for (const w of d.wins) lines.push(`• ${w.identifier} ${w.title}${w.client ? ` (${w.client})` : ""}`);
@@ -477,7 +478,7 @@ function digestView(rerender: () => void, go: GoTab): HTMLElement {
     h("p", { class: "digest-lead" },
       c.total
         ? `You closed ${c.total} issue${c.total === 1 ? "" : "s"}, against ${c.prev_total} the week before.` +
-          (sides.client ? ` ${c.client} ${c.client === 1 ? "was" : "were"} client work (${Math.round((c.client_share ?? 0) * 100)}%)` +
+          (currentSides().client_side ? ` ${c.client} ${c.client === 1 ? "was" : "were"} client work (${Math.round((c.client_share ?? 0) * 100)}%)` +
             (c.target === null ? "." : `, against your ${Math.round(c.target * 100)}% target.`) : "")
         : `No issues closed${d.current ? " yet" : ""}; ${c.prev_total} the week before.`,
       d.slipping.length ? ` ${d.slipping.length} open issue${d.slipping.length === 1 ? " keeps" : "s keep"} slipping.` : ""),
@@ -561,11 +562,7 @@ function more(id: string, label: string, ...children: (Node | "")[]): HTMLElemen
     h("summary", {}, label), ...children);
 }
 
-/** Settings → You → Your work: the Client side has the balance; Dev tools have the pull request panels. */
-let sides = { client: true, devTools: true };
-
-export function insightsView(rerender: () => void, go: GoTab, yours: { client: boolean; devTools: boolean }): HTMLElement {
-  sides = yours;
+export function insightsView(rerender: () => void, go: GoTab): HTMLElement {
   const tab = (id: "overview" | "digest", label: string) => ({
     id, label, on: mode === id, select: () => { mode = id; savePref("todohub.insightsView", id); rerender(); },
   });

@@ -62,6 +62,16 @@ def test_hubspot_read_tools_are_not_broad_rules(tmp_path):
     assert cli.CONNECTORS["hubspot"] == "claude.ai HubSpot"
 
 
+def test_check_skips_gh_with_dev_tools_off(tmp_home, monkeypatch, capsys):
+    from conftest import FakeLinear
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text('[app]\ndev_tools = false\n[sweep]\ngh_path = "/nonexistent/gh"\n')
+    monkeypatch.setattr(cli, "Linear", lambda key: FakeLinear())
+    cli.cmd_check(None)
+    out = capsys.readouterr().out
+    assert "GitHub (gh): not used, Dev tools are off (Settings → You)." in out and "not found as" not in out
+
+
 def test_check_warns_about_each_status_setting_linear_lacks(tmp_home, monkeypatch, capsys):
     from conftest import FakeLinear
     tmp_home.mkdir(parents=True, exist_ok=True)

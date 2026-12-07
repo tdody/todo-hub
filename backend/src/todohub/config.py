@@ -263,6 +263,11 @@ class Settings:
     def claude_code_on(self) -> bool:
         return bool(self.repos) and self.dev_tools
 
+    @property
+    def client_share_target(self) -> float | None:
+        """The client share to aim for, or None: no target set, or no Client side."""
+        return self.client_target / 100 if self.client_side and self.client_target else None
+
     def enabled_sources(self) -> list[str]:
         return [
             name
@@ -332,7 +337,7 @@ def load_settings() -> Settings:
     s.port = int(app.get("port", s.port))
     s.client_side = bool(app.get("client_side", s.client_side))
     s.dev_tools = bool(app.get("dev_tools", s.dev_tools))
-    s.client_target = int(app.get("client_target", s.client_target))
+    s.client_target = _percent(app.get("client_target"), s.client_target)
     s.daylight_place = str(app.get("daylight_place", s.daylight_place))
     s.daylight_latitude = _coord(app.get("daylight_latitude"), 90)
     s.daylight_longitude = _coord(app.get("daylight_longitude"), 180)
@@ -436,8 +441,7 @@ def apply_overrides(s: Settings, data: dict) -> None:
         for key in ("client_side", "dev_tools"):
             if isinstance(sides.get(key), bool):
                 setattr(s, key, sides[key])
-        if isinstance(sides.get("client_target"), int) and 0 <= sides["client_target"] <= 100:
-            s.client_target = sides["client_target"]
+        s.client_target = _percent(sides.get("client_target"), s.client_target)
     # A side that is off takes its parts with it, whatever their own settings say.
     s.meeting_prep = s.meeting_prep and s.client_side
     s.github_reviews = s.github_reviews and s.dev_tools
@@ -448,6 +452,11 @@ def source_state(s: Settings, key: str) -> str:
     if key in s.source_states:
         return s.source_states[key]
     return "on" if getattr(s, SOURCE_FIELDS[key][0]) else "removed"
+
+
+def _percent(value, default: int) -> int:
+    """A client target: a whole % from 0 to 99 (at 100, internal work could never catch up), else ``default``."""
+    return value if type(value) is int and 0 <= value < 100 else default
 
 
 def _coord(value, limit: float) -> float | None:

@@ -273,8 +273,6 @@ export interface Meta {
   claude_code: boolean;           // Settings lists a repo: Start in Claude Code is on
   claude_desktop: boolean;        // Claude Desktop is installed: Start in Claude Desktop is on
   cursor: boolean;                // Cursor is installed: Start in Cursor is on when Settings also lists a repo
-  client_side: boolean;           // Settings → You: the Client tab, the balance and meeting prep; off, every issue is Internal
-  dev_tools: boolean;             // Settings → You: Pull requests, review cards and the coding agents
 }
 
 export interface Team {
