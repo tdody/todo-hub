@@ -1077,11 +1077,18 @@ function bulkBar(): HTMLElement | "" {
       h("button", { onclick: () => { drop.open = false; void bulk("drop", r.value); } }, h("span", {}, r.label)))));
   const left = picked.filter(needsOwnApprove).length;
   const approvable = picked.length - left;
+  const teams = state.meta?.teams ?? [];
+  const issueTeams = picked.filter((c) => !needsOwnApprove(c) && makesNewIssue(c))
+    .map((c) => otherTeam(c, state.drafts.get(c.id) ?? {}) ?? teams[0]);
+  // Where Approve puts the issues, when one goes to a team other than yours.
+  const where = issueTeams.some((t) => t !== teams[0])
+    ? teams.map((t) => `${issueTeams.filter((it) => it === t).length} to ${t.name}`).filter((s) => !s.startsWith("0 ")).join(" · ") : "";
   return h("div", { class: "bulk" },
     h("span", {}, `${picked.length} selected`),
     left ? h("span", { class: "muted small" }, approvable
       ? `${left} linked card${left === 1 ? "" : "s"} or new client label${left === 1 ? "" : "s"} left out`
       : "Decide linked cards and new client labels one at a time") : "",
+    where && h("span", { class: "muted small" }, where),
     h("span", { class: "spacer" }),
     h("button", { class: "ghost", onclick: () => { state.selected.clear(); render(); } }, "Clear"),
     drop,

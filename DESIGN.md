@@ -520,6 +520,7 @@ A card that goes to a team other than yours, or that Claude recommends for one. 
 - **Your own team:** when you switch back to your team on a card that Claude recommended for another one, the box stays. A card with no recommendation has the team select after For today, and no box.
 - **Button:** the primary button's name ends with the team ("Approve in Leadership").
 - **List chip:** the card's list item has a chip with the team's name, with a 10px lock for a private team.
+- **Bulk bar:** when a selected card goes to another team, the bar has a 12px Pencil line with the count for each team ("3 to Engineering · 1 to Leadership").
 - **Settings → Linear → Other teams:** one row for each team, between hairlines: the name, the key in 12px Pencil, who sees the team in 12px Pencil ("Private · you and Kim Park" after the lock, or "Public · the whole workspace"), and **Remove** as a link button at the right.
 
 ### New project (Inbox cards and reading panes)
