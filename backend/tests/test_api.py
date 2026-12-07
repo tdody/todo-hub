@@ -249,7 +249,7 @@ def test_meta_and_sweep(env):
     m = client.get("/api/meta").json()
     assert [s["name"] for s in m["states"]] == ["Backlog", "Todo", "Pending", "Done"]
     assert (m["todo_state"], m["done_state"]) == ("Todo", "Done")
-    assert m["sources"] == ["slack", "gmail", "grain", "calendar", "hubspot", "linear", "github"]
+    assert m["sources"] == ["slack", "gmail", "grain", "calendar", "hubspot", "linear"]     # a new install: no review cards
     assert client.post("/api/sweep").status_code == 202 and launched == [["--trigger", "manual"]]
     assert client.post("/api/sweep", json={"source": "fax"}).status_code == 400
     assert client.post("/api/sweep", json={"source": "gmail"}).json() == {"started": True, "source": "gmail"}

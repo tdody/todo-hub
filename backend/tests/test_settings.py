@@ -36,6 +36,16 @@ def client_for(scheduler=None):
     return TestClient(app), settings, sched
 
 
+def test_meeting_prep_is_off_for_a_new_install_and_on_for_an_older_config(tmp_home):
+    assert load_settings().meeting_prep is False and load_settings().github_reviews is False   # the new config.toml
+    (tmp_home / "config.toml").write_text("[sweep]\nlinear_mentions = true\n")                  # from before the key
+    assert load_settings().meeting_prep is True and load_settings().github_reviews is True
+    client, settings, _ = client_for()
+    assert client.get("/api/settings").json()["meeting_prep"] is True
+    assert client.put("/api/settings/meeting-prep", json={"meeting_prep": False}).json()["meeting_prep"] is False
+    assert settings.meeting_prep is False and load_settings().meeting_prep is False
+
+
 def test_overrides_turn_sources_off_and_back_on(tmp_home):
     tmp_home.mkdir(parents=True, exist_ok=True)
     (tmp_home / "config.toml").write_text("[sweep]\ngmail_tools = []\ngithub_reviews = false\n")
@@ -75,7 +85,8 @@ def test_settings_api_sources():
     client, settings, _ = client_for()
     body = client.get("/api/settings").json()
     assert [x["key"] for x in body["sources"]][:2] == ["slack", "gmail"]
-    assert all(x["state"] == "on" for x in body["sources"])
+    assert {x["key"]: x["state"] for x in body["sources"]}["github"] == "removed"     # a new install: no review cards
+    assert all(x["state"] == "on" for x in body["sources"] if x["key"] != "github")
     r = client.put("/api/settings/sources/hubspot", json={"state": "paused"})
     assert r.status_code == 200
     assert next(x for x in r.json()["sources"] if x["key"] == "hubspot")["state"] == "paused"

@@ -2,7 +2,7 @@ import pytest
 
 from todohub import tools
 from todohub.config import load_settings
-from todohub.db import DB
+from todohub.db import CARD_LIMIT_DETAIL, DB
 
 
 @pytest.fixture
@@ -216,3 +216,54 @@ def test_today_is_in_the_macs_time_zone(monkeypatch):
     monkeypatch.setattr(tools, "datetime", Frozen)
     monkeypatch.setenv("TZ", "Pacific/Kiritimati")     # UTC+14
     assert tools.today_local() == date(2026, 12, 1)    # still Nov 30 in New York (07:00)
+
+
+def test_the_card_limit_stops_the_sweep_and_no_source_is_read_to_the_end_after_it(db):
+    run = db.start_run("schedule", "2026-12-06T10:00:00+00:00")
+    tools.report_source_status(db, run, source="gmail", ok=True, detail="5 emails", items_scanned=5)   # before the limit
+
+    def add(n):
+        return tools.add_candidate(db, run, source="slack", source_id=f"C1:{n}", title=f"Ask {n}", signal="ask",
+                                   why="w", excerpt="e", source_url=f"https://example.slack.com/archives/C1/p{n}",
+                                   max_cards=2)
+
+    assert [add(0)["status"], add(1)["status"]] == ["added", "added"]
+    refused = add(2)
+    assert refused["status"] == "limit" and "the next sweep reads on from here" in refused["notes"][0]
+    assert db.count_candidates_for_run(run) == 2 and not db.is_seen("slack", "C1:2")       # read again next time
+    tools.report_source_status(db, run, source="slack", ok=True, detail="done", items_scanned=9)
+    tools.report_source_status(db, run, source="grain", ok=True, detail="2 meetings", items_scanned=2)
+    tools.report_source_status(db, run, source="hubspot", ok=False, detail="Sign in again", items_scanned=None)
+    by = {s["source"]: s for s in db.get_run(run, with_sources=True)["sources"]}
+    assert by["gmail"]["detail"] == "5 emails"
+    assert by["slack"]["detail"] == by["grain"]["detail"] == CARD_LIMIT_DETAIL and by["slack"]["ok"]
+    assert by["hubspot"]["detail"] == "Sign in again" and not by["hubspot"]["ok"]     # a failure stays a failure
+    db.finish_run(run, "ok", cost_usd=0.1, num_turns=3)
+    assert db.last_ok_start("gmail") is not None and db.last_ok_start("slack") is None
+    slack = db.source_overview(["slack"])[0]
+    assert slack["stopped"] and slack["ok"] and slack["fail_streak"] == 0                  # not an error
+    assert tools.add_candidate(db, None, source="slack", source_id="C1:3", title="Ask 3", signal="ask", why="w",
+                               excerpt="e", source_url="https://example.slack.com/archives/C1/p3",
+                               max_cards=2)["status"] == "added"                           # a capture has no limit
+
+
+def test_the_card_limit_lets_an_item_finish_and_refuses_proposals(db):
+    db.set_meta("open_issues", [{"identifier": "ENG-123", "title": "Rebin Globex grades"}])
+    run = db.start_run("schedule", "2026-12-06T10:00:00+00:00")
+
+    def add(sid, title, max_cards=1):
+        return tools.add_candidate(db, run, source="slack", source_id=sid, title=title, signal="ask", why="w",
+                                   excerpt="e", source_url="https://example.slack.com/archives/C1/p1", max_cards=max_cards)
+
+    assert add("C1:1", "Send the deck")["status"] == "added"
+    assert add("C1:1", "Book the room")["status"] == "added"      # the same message: never split, or the rest is lost
+    assert add("C1:2", "Ask 3")["status"] == "limit"
+    assert add("C1:3", "Ask 4", max_cards=-1)["status"] == "added"   # 0 or less: no limit
+    assert tools.propose_update(db, run, source="slack", source_id="C1:9", source_url="https://example.slack.com/x",
+                                target_issue="ENG-123", comment="New date", why="w", excerpt="e",
+                                max_cards=1)["status"] == "limit"
+    # A failure report for the stopped source replaces its row, but not the fact that the sweep stopped.
+    tools.report_source_status(db, run, source="slack", ok=False, detail="Rate limited", items_scanned=None)
+    tools.report_source_status(db, run, source="gmail", ok=True, detail="3 emails", items_scanned=3)
+    by = {s["source"]: s for s in db.get_run(run, with_sources=True)["sources"]}
+    assert by["gmail"]["detail"] == CARD_LIMIT_DETAIL and db.has_hit_card_limit(run)

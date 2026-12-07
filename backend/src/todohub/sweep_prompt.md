@@ -66,7 +66,7 @@ $replied
   - `steps`: the parts of one deliverable, such as the contents of a deck. They become a checklist in the issue.
   - `subtasks`: only a part with its own deliverable or its own stated `due_date`. Each one becomes a sub-issue.
   - The parts that one of the open issues below already covers are not in this task. Put them in one candidate for that issue: those parts as its `steps`, `possible_duplicate` set to that issue, and `duplicate_advice` `merge`.
-- `sender` and `channel`: who it came from (the email address for email, the Slack display name for Slack) and, for Slack, the channel name like "#data-team" or "DM". If `add_candidate` answers "muted", skip that sender or channel for the rest of the sweep.
+- `sender` and `channel`: who it came from (the email address for email, the Slack display name for Slack) and, for Slack, the channel name like "#data-team" or "DM". If `add_candidate` answers "muted", skip that sender or channel for the rest of the sweep. If it answers "limit", do what its note says.
 - `reply_draft`: for an ask from Slack or email (`signal` "ask"), write the reply $first_name could send now.
   - Answer it when the source or its thread has what's needed; otherwise acknowledge it and say when $first_name will get to it (use the due date).
   - Before the first Slack reply of this sweep, read $first_name's 10 latest Slack messages (`from:me`, any date, newest first). Before the first email reply, find the 5 latest sent emails with `search_threads` (`in:sent`, any date) and open each with `get_message`. Do each only once per sweep. Use them only as examples of how $first_name writes: they are not items to scan, and take no facts or links from them.

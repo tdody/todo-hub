@@ -326,6 +326,7 @@ export interface SourceOverview {
   last_ok_at: string | null;
   fail_streak?: number;        // how many of its latest reports failed in a row
   failing_since?: string | null;
+  stopped?: boolean;           // the last sweep stopped at the card limit: the next one reads on (not an error)
 }
 
 export type SourceState = "on" | "paused" | "removed";
@@ -345,7 +346,7 @@ export interface SourcePrompt {
   text: string;
   default: string;
   values: Record<string, string>;
-  after: string;             // the data the sweep puts after the prompt (the Linear mentions); "" for none
+  after: string;             // what TodoHub adds after the prompt, which no prompt can leave out; "" for none
   custom: boolean;           // the text is yours, not the default
   default_changed: boolean;  // a release changed the default after this custom prompt was saved
 }
@@ -369,6 +370,7 @@ export interface AppSettings {
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
+  meeting_prep: boolean;          // Settings → Sources → Calendar: a prep card for each meeting with people from outside
   linear: LinearSettings;
   start: StartSettings;
 }
@@ -747,6 +749,7 @@ export const api = {
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
+  setMeetingPrep: (meeting_prep: boolean) => call<AppSettings>("PUT", "/api/settings/meeting-prep", { meeting_prep }),
   setLinear: (change: Partial<LinearSettings>) => call<AppSettings>("PUT", "/api/settings/linear", change),
   /** The Linear teams you can see; it works when the saved team is gone. */
   teams: () => call<Team[]>("GET", "/api/teams"),

@@ -41,3 +41,21 @@ def test_hubspot_is_a_source_for_every_tool():
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     for name in ("is_seen", "mark_seen", "add_candidate", "propose_close", "propose_update", "report_source_status"):
         assert "hubspot" in tools[name].input_schema["properties"]["source"]["enum"], name
+
+
+def test_add_candidate_stops_at_the_card_limit_of_config_toml(monkeypatch, tmp_home):
+    from todohub.config import load_settings
+    from todohub.db import CARD_LIMIT_DETAIL
+    load_settings()                                            # writes a new config.toml
+    cfg = tmp_home / "config.toml"
+    cfg.write_text(cfg.read_text().replace("max_cards = 15", "max_cards = 1"))
+    monkeypatch.setattr(mcp_server, "_db", None)
+    db = mcp_server._get_db()
+    run = db.start_run("schedule", "2026-12-06T10:00:00+00:00")
+    monkeypatch.setenv("TODOHUB_RUN_ID", str(run))
+    for n in range(2):
+        asyncio.run(mcp_server.server.call_tool("add_candidate", {
+            "source": "slack", "source_id": f"C1:{n}.0", "title": f"Ask {n}", "signal": "ask",
+            "why": "w", "excerpt": "e", "source_url": f"https://example.slack.com/archives/C1/p{n}"}))
+    assert db.count_candidates_for_run(run) == 1 and db.has_hit_card_limit(run)
+    assert db.get_run(run, with_sources=True)["sources"][0]["detail"] == CARD_LIMIT_DETAIL

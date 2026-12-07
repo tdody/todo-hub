@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from todohub import stats, sweep, tools
 from todohub.api import create_app
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
-from todohub.db import DB
+from todohub.db import CARD_LIMIT_DETAIL, DB
 from todohub.linear import LinearError
 from conftest import FakeLinear
 from test_settings import FakeScheduler
@@ -60,6 +60,7 @@ def settings(tmp_path, monkeypatch):
     s = load_settings()
     s.claude_path = str(fake)
     s.gh_path = "/nonexistent/gh"          # GitHub is tested on its own below
+    s.github_reviews = True                # a new config.toml has it off
     return s
 
 
@@ -163,13 +164,29 @@ def test_slack_reads_the_groups_that_include_the_user(settings):
     text = sweep.source_sections(settings.only("slack"), groups, now)
     assert ("@-mention Ada;\n- channel messages that @-mention one of Ada's Slack groups, @data-team, @analytics "
             "(search for each handle). An ask to a group is a task for Ada, unless someone else in the thread took it "
-            "on;\n- Ada's own messages") in text
+            "on or the thread shows it is resolved;\n- Ada's own messages") in text
 
 
 def test_the_linear_mentions_follow_any_linear_prompt(settings):
     settings.source_prompts = {"linear": "### Linear for {first_name}\nOnly billing questions."}
     text = sweep.source_sections(settings, ADA, datetime.now(timezone.utc), mentions="- ENG-1: \"{since}?\"")
     assert "### Linear for Ada\nOnly billing questions.\n\n- ENG-1: \"{since}?\"" in text   # data: not filled in
+
+
+def test_linear_mentions_are_updates_to_your_own_issues_only(settings):
+    text = sweep.source_sections(settings.only("linear"), ADA, datetime.now(timezone.utc), mentions="- m1")
+    assert "only at the mentions on one of Ada's open issues" in text and "Skip the mentions on other issues" in text
+    assert "add_candidate" not in text
+
+
+def test_meeting_prep_off_still_reads_the_agenda(settings):
+    now = datetime.now(timezone.utc)
+    settings.meeting_prep = True
+    assert sweep.PREP_OFF not in sweep.source_sections(settings.only("calendar"), ADA, now)
+    settings.meeting_prep = False
+    assert sweep.source_sections(settings.only("calendar"), ADA, now).endswith("calendar\".\n\n" + sweep.PREP_OFF)
+    settings.source_prompts = {"calendar": "### My calendar\nList the events."}       # a custom prompt too
+    assert sweep.source_sections(settings.only("calendar"), ADA, now) == "### My calendar\nList the events.\n\n" + sweep.PREP_OFF
 
 
 def test_capture_run(settings):
@@ -396,14 +413,14 @@ def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     from todohub.db import DB
     db = DB(tmp_path / "t.db")
     now = datetime.now(stats.local_tz())                         # start_run stamps the real time
-    assert sweep.meeting_prep_due(db, now)                       # never done
+    assert sweep.calendar_due(db, now)                       # never done
     run = db.start_run("schedule", "2026-11-04T13:00:00+00:00")
     db.report_source_status(run, "calendar", True, "ok", 3)
     db.finish_run(run, "ok")
-    assert not sweep.meeting_prep_due(db, now)                   # done this morning
-    assert sweep.meeting_prep_due(db, now + timedelta(days=1))   # due again tomorrow
+    assert not sweep.calendar_due(db, now)                   # done this morning
+    assert sweep.calendar_due(db, now + timedelta(days=1))   # due again tomorrow
     with_prep = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
-    without = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [], meeting_prep=False)
+    without = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [], read_calendar=False)
     assert "meeting prep" in with_prep and "### Google Calendar" not in without
     nxt = sweep.next_working_day(datetime.now(stats.local_tz()).date()).isoformat()
     assert f"`report_agenda` a second time with day {nxt}" in with_prep               # tomorrow, for the wrap-up
@@ -422,6 +439,27 @@ def test_prompt_leaves_out_stale_backlog(settings):
     ]
     kept = [i["identifier"] for i in sweep.prompt_issues(issues, now)]
     assert "ENG-1" not in kept and set(kept) == {"ENG-2", "ENG-3", "ENG-4", "ENG-5", "ENG-6"}
+
+
+def test_a_sweep_at_the_card_limit_reads_on_next_time(settings):
+    fake = __import__("pathlib").Path(settings.claude_path)       # the fake adds a second card past a limit of 1
+    fake.write_text(fake.read_text().replace(
+        'subtasks=[{"title": "Run the tests locally"}, {"title": "Leave review comments"}])',
+        'subtasks=[{"title": "Run the tests locally"}, {"title": "Leave review comments"}], max_cards=1)\n'
+        'r = tools.add_candidate(db, run_id, source="slack", source_id="C9:3.0", title="Send the deck", signal="ask", '
+        'why="w", excerpt="e", source_url="https://example.slack.com/archives/C9/p30", max_cards=1)\n'
+        'assert r["status"] == "limit", r'))
+    run = sweep.run_sweep(settings, "schedule")
+    assert run["status"] == "ok", run
+    by = {s["source"]: s for s in run["sources"]}
+    stopped = {s for s, v in by.items() if v["detail"] == CARD_LIMIT_DETAIL}
+    assert stopped == {"slack", "gmail", "grain", "calendar", "hubspot", "linear"} and all(by[s]["ok"] for s in stopped)
+    assert by["github"]["detail"] == "Off: gh is not installed"
+    db = DB(settings.db_path)
+    with db.connect() as c:          # the sweep was days ago: the next one still starts where it did
+        c.execute("UPDATE runs SET since = '2026-12-01T08:00:00+00:00' WHERE id = ?", (run["id"],))
+    since, sinces = sweep.sweep_starts(settings, db)
+    assert sinces["slack"] == sinces["gmail"] == datetime.fromisoformat("2026-12-01T08:00:00+00:00")
 
 
 def test_one_source_sweep(settings):
@@ -458,7 +496,7 @@ def test_calendar_check_reads_the_calendar_even_after_prep(settings):
     rid = db.start_run("schedule", "2026-11-04T13:00:00+00:00")
     db.report_source_status(rid, "calendar", True, "ok", 3)
     db.finish_run(rid, "ok")
-    assert not sweep.meeting_prep_due(db)
+    assert not sweep.calendar_due(db)
     sweep.run_sweep(settings, "manual", "calendar")
     argv = json.loads((settings.home / "argv.json").read_text())
     assert "### Google Calendar" in argv[argv.index("-p") + 1]
@@ -649,7 +687,7 @@ def test_the_sweep_uses_the_macs_time_zone(monkeypatch, settings):
     assert "(2026-11-30, Asia/Tokyo)" in sweep.agenda_step(ADA, date(2026, 11, 30))
     start = datetime(2026, 11, 30, 9, 0, tzinfo=stats.local_tz())
     assert "- Time zone: Asia/Tokyo\n" in calendar_block.block_prompt("Focus", "", start, 30)
-    assert "(Asia/Tokyo)" in sweep.source_sections(settings, ADA, datetime.now(timezone.utc), meeting_prep=True)
+    assert "(Asia/Tokyo)" in sweep.source_sections(settings, ADA, datetime.now(timezone.utc), read_calendar=True)
 
 
 INIT_TOOLS = ["Read", "ToolSearch", "mcp__claude_ai_Slack__slack_read_thread",

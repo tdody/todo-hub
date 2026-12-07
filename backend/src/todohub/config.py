@@ -99,7 +99,9 @@ about_me = ""
 # gmail_tools = []
 gmail_account = ""         # your Gmail address for "open in Gmail" links; empty = the browser's first Google account
 linear_mentions = true     # read Linear notifications where someone @-mentions you
-github_reviews = true      # read open PRs requesting your review, with the gh command
+github_reviews = false     # a card for each open PR that asks for your review (the Pull requests tab lists them too)
+meeting_prep = false       # a prep card for each meeting with people from outside your company
+max_cards = 15             # new Inbox cards per sweep (0 = no limit); past it, the next sweep reads on from there
 gh_path = "gh"
 # extra_denied_servers = []  # your own MCP servers that no Claude run of TodoHub may use, on top of the built-in list
 
@@ -173,6 +175,8 @@ class Settings:
     gmail_tools: list[str] = field(default_factory=lambda: list(DEFAULT_GMAIL_TOOLS))
     linear_mentions: bool = True
     github_reviews: bool = True
+    meeting_prep: bool = True        # a config.toml from before this key keeps the prep cards; a new one says false
+    max_cards: int = 15
     gh_path: str = "gh"
     calendar_tools: list[str] = field(default_factory=lambda: list(DEFAULT_CALENDAR_TOOLS))
     hubspot_tools: list[str] = field(default_factory=lambda: list(DEFAULT_HUBSPOT_TOOLS))
@@ -313,6 +317,8 @@ def load_settings() -> Settings:
     s.gmail_draft_tool = sweep.get("gmail_draft_tool", s.gmail_draft_tool)
     s.linear_mentions = bool(sweep.get("linear_mentions", s.linear_mentions))
     s.github_reviews = bool(sweep.get("github_reviews", s.github_reviews))
+    s.meeting_prep = bool(sweep.get("meeting_prep", s.meeting_prep))
+    s.max_cards = int(sweep.get("max_cards", s.max_cards))
     s.gh_path = sweep.get("gh_path", s.gh_path)
     s.extra_denied_servers = list(sweep.get("extra_denied_servers", s.extra_denied_servers))
     s.port = int(app.get("port", s.port))
@@ -397,6 +403,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
                 setattr(s, key, linear[key])
     if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty
         s.about_me = data["about_me"].strip()
+    if isinstance(data.get("meeting_prep"), bool):     # Settings → Sources → Calendar
+        s.meeting_prep = data["meeting_prep"]
     if isinstance(data.get("slack_groups"), list):
         s.slack_groups = [g for g in data["slack_groups"] if isinstance(g, str)]
     if isinstance(data.get("every_source_rules"), str):

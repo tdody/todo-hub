@@ -1821,6 +1821,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .set-src:hover :is(.set-remove, .set-prompt-btn), .set-repo:hover .set-remove, :is(.set-remove, .set-prompt-btn):focus-visible { opacity: 1; }
 .danger-link { color: var(--bad) !important; }
 .set-check { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; cursor: pointer; }
+.set-prep { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer; }
 .set-badge { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 700; color: #fff; background: var(--muted); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
 .sb-slack { background: #5b3a73; } .sb-gmail { background: #a8321f; } .sb-grain { background: #23645a; }

@@ -153,7 +153,7 @@ def add_candidate(
         gmail_account=load_settings().gmail_account, asked_on=asked_on,
         followup_days=load_settings().followup_days, project=project, category=category,
         duplicate_advice=duplicate_advice, duplicate_reason=duplicate_reason, reply_draft=reply_draft,
-        sender=sender, channel=channel,
+        sender=sender, channel=channel, max_cards=load_settings().max_cards,
     )
 
 
@@ -176,7 +176,7 @@ def propose_close(
     s = load_settings()
     return _call(
         tools.propose_close, _get_db(), _run_id(), source=source, source_id=source_id, source_url=source_url,
-        target_issue=target_issue, why=why, excerpt=excerpt, gmail_account=s.gmail_account,
+        target_issue=target_issue, why=why, excerpt=excerpt, gmail_account=s.gmail_account, max_cards=s.max_cards,
     )
 
 
@@ -200,6 +200,7 @@ def propose_update(
     return _call(
         tools.propose_update, _get_db(), _run_id(), source=source, source_id=source_id, source_url=source_url,
         target_issue=target_issue, comment=comment, why=why, excerpt=excerpt, gmail_account=s.gmail_account,
+        max_cards=s.max_cards,
     )
 
 

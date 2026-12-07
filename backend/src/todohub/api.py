@@ -141,6 +141,10 @@ class SlackGroupsIn(BaseModel):
     slack_groups: str = Field(max_length=500)
 
 
+class MeetingPrepIn(BaseModel):
+    meeting_prep: bool
+
+
 class RepoIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)       # a folder in a git repo; ~ is allowed
 
@@ -543,6 +547,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                          "longitude": settings.daylight_longitude},
             "about_me": settings.about_me,
             "slack_groups": settings.slack_groups,
+            "meeting_prep": settings.meeting_prep,
             "linear": {"team_key": settings.team_key, "private_team_key": settings.private_team_key,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
@@ -629,6 +634,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if bad:
             raise HTTPException(400, f"{bad} is not a Slack handle: use letters, numbers, dots, dashes and underscores.")
         save_override(slack_groups=handles)
+        return settings_body()
+
+    @app.put("/api/settings/meeting-prep", dependencies=auth)
+    def set_meeting_prep(body: MeetingPrepIn) -> dict:
+        """A prep card for each meeting with people from outside. Off, the sweep still reads the day's agenda."""
+        save_override(meeting_prep=body.meeting_prep)
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)

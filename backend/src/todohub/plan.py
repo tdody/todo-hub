@@ -200,8 +200,10 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         time_line = (f"Today's meetings:\n{events}\n\nAbout {ctx['free']} minutes are free for {first_name} between "
                      f"{WORKDAY[0]} and {WORKDAY[1]}, after meetings and an hour for lunch.")
     elif agenda_from_this_run:
-        time_line = ("Use today's events you listed for `report_agenda` above. Count the free time between "
-                     f"{WORKDAY[0]} and {WORKDAY[1]}, minus meetings and an hour for lunch.")
+        time_line = ("Use today's events you listed for `report_agenda` above. If you did not list them (the sweep "
+                     "stopped before the calendar), list today's events on the primary calendar and call "
+                     f"`report_agenda` now. Count the free time between {WORKDAY[0]} and {WORKDAY[1]}, minus meetings "
+                     "and an hour for lunch.")
     else:
         time_line = f"Today's calendar for {first_name} isn't available; assume about 5 hours of free time."
     balance = week_balance(ctx)

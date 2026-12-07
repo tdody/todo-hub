@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 
 from . import categories, mutes, stats
-from .db import DB, SOURCES, title_key
+from .db import CARD_LIMIT_DETAIL, DB, SOURCES, title_key
 from .linear import matching_client_labels
 
 DUPLICATE_ADVICE = ("drop", "merge", "new")
@@ -176,6 +176,7 @@ def add_candidate(
     reply_draft: str | None = None,
     sender: str | None = None,
     channel: str | None = None,
+    max_cards: int = 0,
 ) -> dict:
     notes: list[str] = []
     src = _source(source)
@@ -282,6 +283,9 @@ def add_candidate(
             dup_title = next((i["title"] for i in db.get_meta("open_issues", []) if i["identifier"] == dup), None)
             advice, reason = advise_duplicate(clean_title, dup, dup_title)
 
+    if refused := _past_card_limit(db, run_id, src, sid, max_cards):
+        return refused
+
     added, cid = db.add_candidate(
         run_id,
         source=src, source_id=sid, source_url=url, title=clean_title, signal=sig,
@@ -302,6 +306,20 @@ def add_candidate(
     return result
 
 
+def _past_card_limit(db: DB, run_id: int | None, src: str, sid: str, max_cards: int) -> dict | None:
+    """The answer that refuses a card once the run has ``max_cards`` (0 or less: no limit), else None. An item that
+    already has a card still gets its other cards: the next sweep skips an item it has seen, so a split item loses
+    the rest."""
+    if run_id is None or max_cards <= 0 or db.is_seen(src, sid) or db.count_candidates_for_run(run_id) < max_cards:
+        return None
+    db.note_card_limit(run_id)
+    db.report_source_status(run_id, src, True, CARD_LIMIT_DETAIL, None)
+    return {"status": "limit", "notes": [
+        f"This sweep has added {max_cards} cards, the most for one sweep, so this one was not added. Read no more "
+        "sources and add no more cards: the next sweep reads on from here. If this sweep also plans the day or "
+        "writes the note or the wrap-up, do that now. Then finish."]}
+
+
 def _target(db: DB, target_issue: str) -> dict:
     ident = (target_issue or "").strip().upper()
     issue = next((i for i in db.get_meta("open_issues", []) if i["identifier"] == ident), None)
@@ -320,10 +338,12 @@ def _source_link(src: str, sid: str, source_url: str | None, gmail_account: str)
 
 
 def propose_close(db: DB, run_id: int | None, *, source: str, source_id: str, source_url: str | None,
-                  target_issue: str, why: str, excerpt: str, gmail_account: str = "") -> dict:
+                  target_issue: str, why: str, excerpt: str, gmail_account: str = "", max_cards: int = 0) -> dict:
     """The source shows an open issue is finished (or the reply you waited for came in)."""
     src = _source(source)
     issue = _target(db, target_issue)
+    if refused := _past_card_limit(db, run_id, src, source_id.strip(), max_cards):
+        return refused
     added, cid = db.add_candidate(
         run_id, source=src, source_id=source_id.strip(), source_url=_source_link(src, source_id, source_url, gmail_account),
         title=f"Close {issue['identifier']}: {issue['title']}"[:MAX_TITLE], signal="done",
@@ -333,13 +353,16 @@ def propose_close(db: DB, run_id: int | None, *, source: str, source_id: str, so
 
 
 def propose_update(db: DB, run_id: int | None, *, source: str, source_id: str, source_url: str | None,
-                   target_issue: str, comment: str, why: str, excerpt: str, gmail_account: str = "") -> dict:
+                   target_issue: str, comment: str, why: str, excerpt: str, gmail_account: str = "",
+                   max_cards: int = 0) -> dict:
     """New information about an open issue: proposed as a comment on it, not a new task."""
     src = _source(source)
     issue = _target(db, target_issue)
     body = _clip(comment, 2000)
     if not body:
         raise ToolError("comment is required: the update to post on the issue")
+    if refused := _past_card_limit(db, run_id, src, source_id.strip(), max_cards):
+        return refused
     added, cid = db.add_candidate(
         run_id, source=src, source_id=source_id.strip(), source_url=_source_link(src, source_id, source_url, gmail_account),
         title=f"Update {issue['identifier']}: {issue['title']}"[:MAX_TITLE], signal="update",
@@ -600,5 +623,8 @@ def report_source_status(db: DB, run_id: int | None, *, source: str, ok: bool, d
                          items_scanned: int | None = None) -> dict:
     if run_id is None:
         raise ToolError("no active run")
-    db.report_source_status(run_id, _source(source), bool(ok), _clip(detail, MAX_TEXT) or "", items_scanned)
+    detail = _clip(detail, MAX_TEXT) or ""
+    if ok and db.has_hit_card_limit(run_id):      # after the limit, no source was read to the end
+        detail = CARD_LIMIT_DETAIL
+    db.report_source_status(run_id, _source(source), bool(ok), detail, items_scanned)
     return {"status": "recorded"}
