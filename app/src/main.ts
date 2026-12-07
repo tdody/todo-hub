@@ -10,6 +10,7 @@ import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar"
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { currentSchedule, linearChoices, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
+import { lockIcon, membersText } from "./teams";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
 import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
@@ -1646,19 +1647,11 @@ function teamSelect(teams: CardTeam[], value: string, onChange: (key: string) =>
     ...teams.map((t) => h("option", { value: t.key, selected: t.key === value }, t.private ? `${t.name} (private)` : t.name)));
 }
 
-function lockIcon(px: number): SVGElement {
-  return svg("svg", { class: "lock", width: px, height: px, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor",
-    "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
-    svg("rect", { x: 3.25, y: 7.25, width: 9.5, height: 6.25, rx: 1.25 }), svg("path", { d: "M5.5 7.25v-2a2.5 2.5 0 0 1 5 0v2" }));
-}
-
 /** Who sees an issue in this team. */
 function seenBy(team: CardTeam): string {
   if (!team.private) return "The whole workspace sees its issues.";
-  const others = team.other_members;
-  if (!others.length) return "Only you see its issues.";
-  return others.length > 2 ? `You and ${others.length} others see its issues.`
-    : `You${others.length === 2 ? `, ${others[0]}` : ""} and ${others[others.length - 1]} see its issues.`;
+  const members = membersText(team);
+  return `${members[0].toUpperCase()}${members.slice(1)} see its issues.`;
 }
 
 /** A card that goes to another team, or that the sweep recommends for one: who sees the issue there, the switch
@@ -4073,7 +4066,7 @@ const settingsCtx: SettingsCtx = {
   running: () => state.run.status === "running",
   toast: (m) => void toast(m),
   meta: () => state.meta,
-  metaChanged: () => void api.meta().then((m) => { state.meta = m; if (state.tab !== "settings" && !editing()) render(); }).catch(fail),
+  metaChanged: () => api.meta().then((m) => { state.meta = m; if (state.tab !== "settings" && !editing()) render(); }).catch(fail),
   fail,
   when: (iso) => shortWhen(iso),
 };

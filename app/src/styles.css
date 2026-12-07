@@ -628,7 +628,7 @@ button.theme:hover { color: var(--ink); }
 }
 .link-box.new-client, .link-box.team-box { margin: 10px 0 8px; }
 .link-box.new-client strong, .link-box.team-box strong { font-weight: 600; }
-.team-box .lock { vertical-align: -1.5px; margin-right: 4px; }
+.team-box .lock, .set-team-who .lock { vertical-align: -1.5px; margin-right: 4px; }
 .team-box > select { margin-top: 10px; }
 /* A long team name is cut, and the dot of Claude's pick stays. */
 .team-box .segmented.link-switch button.seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; padding: 6px 8px; }
@@ -1797,6 +1797,12 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .pv-dark i { background: #14181f; } .pv-dark b { background: #1c222b; }
 .pv-daylight i { background: #f3e6cf; } .pv-daylight b { background: linear-gradient(90deg, #fff7e8, #fde7c8 60%, #2a2f4a); }
 .set-row-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Settings → Linear → Other teams: one row for each team, with who sees it */
+.set-teams { margin: 8px 0 10px; border-top: 1px solid var(--border); }
+.set-team { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr) auto; gap: 6px 14px; align-items: baseline;
+  padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.set-team-key { margin-left: 6px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.set-team-who { color: var(--muted); font-size: 12px; }
 .set-input { border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); width: 200px; }
 .set-input.num { width: 86px; }
 .set-daylight .set-sub { margin-top: 6px; }

@@ -7,6 +7,7 @@ import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sourc
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
+import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
@@ -18,7 +19,7 @@ export interface SettingsCtx {
   running: () => boolean;
   toast: (message: string) => void;
   meta: () => Meta | null;
-  metaChanged: () => void;           // a repo was added or removed: the ⋯ menus follow
+  metaChanged: () => Promise<void>;  // a repo or a team was added or removed: the ⋯ menus and the cards follow
   fail: (e: unknown) => void;
   when: (iso: string | null) => string;   // "10:02", "Fri 9:14"
 }
@@ -188,7 +189,7 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
     // The statuses, projects and client labels follow the team, and the cards' team field follows the other teams.
-    if ("team_key" in change || "other_team_keys" in change) ctx.metaChanged();
+    if ("team_key" in change || "other_team_keys" in change) await ctx.metaChanged();
     return saved;
   }, done);
   const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
@@ -205,17 +206,24 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
     if (team) set({ other_team_keys: [...others, key] }, team.private ? `${team.name} added. Each card has a team field.`
       : `${team.name} added. It is not private in Linear: the whole workspace sees its issues.`);
   };
-  const otherRow = (key: string) => h("div", { class: "set-row-inline" },
-    options(key, (teams ?? []).filter((t) => t.key === key))[0][1],
-    h("button", { type: "button", class: "link-btn", disabled: busy === "linear",
-      onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
+  const otherRow = (key: string) => {
+    const team = teams?.find((t) => t.key === key);
+    const members = ctx.meta()?.teams.find((t) => t.key === key);      // with who else sees a private team
+    return h("div", { class: "set-team" },
+      h("span", {}, team?.name ?? key, team && h("span", { class: "set-team-key" }, key)),
+      h("span", { class: "set-team-who" }, team?.private && lockIcon(12),
+        !team ? "Not found in Linear" : !team.private ? "Public · the whole workspace"
+          : members ? `Private · ${membersText(members)}` : "Private"),
+      h("button", { type: "button", class: "link-btn", disabled: busy === "linear",
+        onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
+  };
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
     teams ? part("Team", "Approve puts new issues here, assigned to you.",
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
         (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
     teams ? part("Other teams", "A card can also go to one of these teams, with no project. In a private team, the issue "
       + "also has no excerpt and no new client label. The sweep recommends a team from who may see the task.",
-      h("div", {}, ...others.map(otherRow),
+      h("div", {}, others.length ? h("div", { class: "set-teams" }, ...others.map(otherRow)) : "",
         setSelect("linear", "Add a team", "", [["", "Add a team…"],
           ...options("", teams.filter((t) => t.key !== l.team_key && !others.includes(t.key)))], addOther))) : "",
     teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
