@@ -42,7 +42,8 @@ from .selfcmd import self_command
 from .sources import SourceError
 from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
-from .sweep import SOURCE_PROMPTS, TEAM_RULE, User, _env, next_working_day, rules_values, source_prompt, sweep_starts
+from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, next_working_day, rules_values, source_prompt, sweep_starts,
+                    team_rule_values)
 from .tools import ToolError
 from .wrapup import previous_working_day
 
@@ -535,6 +536,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         write_overrides(data)
         reload_settings()
 
+    def own_prompt(text: str, default: str) -> str:
+        """The prompt you saved, or "" when it is the default's text: a later default then still reaches you."""
+        return "" if text.strip() == default else text.strip()
+
+    def default_changed(key: str, default: str, custom: bool) -> bool:
+        """Whether a release changed the default of prompt ``key`` after you saved your own."""
+        return custom and settings.replaced_defaults.get(key, default) != default
+
     def repo_labels() -> list[dict]:
         return [{"repo": r, "label": claude_code.tilde(r)} for r in settings.repos]
 
@@ -550,8 +559,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 return None
             default, custom = SOURCE_PROMPTS[k], k in settings.source_prompts
             return source_prompt(settings, user, k, sinces.get(k, since), "(the new mentions, read when the sweep runs)") | {
-                "default": default, "custom": custom,
-                "default_changed": custom and settings.replaced_defaults.get(k, default) != default}
+                "default": default, "custom": custom, "default_changed": default_changed(k, default, custom)}
 
         return {
             "sources": [{"key": k, "name": name, "reads": reads, "via": via, "state": source_state(settings, k),
@@ -559,10 +567,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                         if k != "github" or settings.dev_tools],
             "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
                              "custom": bool(settings.every_source_rules), "default_changed": False},
-            "team_rule": {"text": settings.team_rule or TEAM_RULE, "default": TEAM_RULE, "values": rules_values(user),
+            "team_rule": {"text": settings.team_rule or TEAM_RULE, "default": TEAM_RULE,
+                          "values": team_rule_values(user, (db.get_meta("teams") or [{"name": "your team"}])[0]["name"]),
                           "after": "", "custom": bool(settings.team_rule),
-                          "default_changed": bool(settings.team_rule)
-                          and settings.replaced_defaults.get("team_rule", TEAM_RULE) != TEAM_RULE},
+                          "default_changed": default_changed("team_rule", TEAM_RULE, bool(settings.team_rule))},
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
@@ -684,7 +692,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if kind == "chat" and prompt.startswith("/"):
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
         default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
-        save_override(start={f"{kind}_prompt": "" if prompt == default else prompt})
+        save_override(start={f"{kind}_prompt": own_prompt(prompt, default)})
         return settings_body()
 
     @app.put("/api/settings/source-prompts/{key}", dependencies=auth)
@@ -693,8 +701,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         follows the default."""
         if key not in SOURCE_PROMPTS:
             raise HTTPException(404, f"{key} has no sweep prompt.")
-        prompt = body.prompt.strip()
-        custom = "" if prompt == SOURCE_PROMPTS[key] else prompt
+        custom = own_prompt(body.prompt, SOURCE_PROMPTS[key])
         save_override(source_prompts={key: custom}, replaced_defaults={key: custom and SOURCE_PROMPTS[key]})
         return settings_body()
 
@@ -708,8 +715,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_team_rule(body: PromptIn) -> dict:
         """Save the team rule, which says when a card goes to a team other than yours, and the default it replaces.
         An empty rule, or the default's text, follows the default."""
-        rule = body.prompt.strip()
-        custom = "" if rule == TEAM_RULE else rule
+        custom = own_prompt(body.prompt, TEAM_RULE)
         save_override(team_rule=custom, replaced_defaults={"team_rule": custom and TEAM_RULE})
         return settings_body()
 

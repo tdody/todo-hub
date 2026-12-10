@@ -230,16 +230,16 @@ def test_the_prompt_asks_for_a_team_only_when_settings_has_other_teams(settings)
     assert "`team`" not in prompt() and [t["key"] for t in DB(settings.db_path).get_meta("teams")] == ["ENG"]
     settings.other_team_keys = ["LEAD", "ME"]
     asked = prompt()
-    assert "the issue then goes to the default team, Engineering (ENG) (public; the whole workspace sees it)" in asked
+    assert "the issue then goes to Engineering (ENG) (public; the whole workspace sees it)" in asked
     assert "  - Leadership (LEAD): private; members: Ada Lovelace, Kim Park\n" in asked
     assert "  - Ada's tasks (ME): private; members: Ada Lovelace\n" in asked
     assert "`team_reason`" in asked
     assert [t["key"] for t in DB(settings.db_path).get_meta("teams")] == ["ENG", "LEAD", "ME"]      # what add_candidate takes
-    assert "  Team rule: A task goes to one of these teams when it must not show in the default team" in asked
+    assert "  Team rule: A task goes to one of these teams when it must not show in Engineering:" in asked
     settings.team_rule = "Personal matters go to ME.\nHiring and pay go to LEAD, never to {first_name}'s team."
     asked = prompt()
     assert "  Team rule: Personal matters go to ME.\n  Hiring and pay go to LEAD, never to Ada's team.\n" in asked
-    assert "must not show in the default team" not in asked and "`team_reason`" in asked
+    assert "must not show in Engineering" not in asked and "`team_reason`" in asked
 
 
 def test_replied_threads_reach_the_prompt_for_a_week(settings):

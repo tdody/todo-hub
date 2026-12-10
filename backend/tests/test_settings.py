@@ -243,7 +243,8 @@ def test_settings_api_team_rule(monkeypatch):
     client, settings, _ = client_for()
     client.get("/api/meta")                                             # the app reads the name from Linear on start
     rule = lambda: client.get("/api/settings").json()["team_rule"]
-    assert rule() == {"text": sweep.TEAM_RULE, "default": sweep.TEAM_RULE, "values": {"first_name": "Ada"}, "after": "",
+    assert rule() == {"text": sweep.TEAM_RULE, "default": sweep.TEAM_RULE,
+                      "values": {"first_name": "Ada", "team": "Engineering"}, "after": "",
                       "custom": False, "default_changed": False}
     r = client.put("/api/settings/team-rule", json={"prompt": " Hiring and pay go to LEAD.\n"})
     assert r.json()["team_rule"]["text"] == "Hiring and pay go to LEAD." and r.json()["team_rule"]["custom"]
