@@ -371,24 +371,38 @@ def client_rule(settings: Settings) -> str:
             "message, never its initials.")
 
 
-def team_field(teams: list[dict], first_name: str) -> str:
+# When a card goes to a team other than yours. Settings → Linear → Team rule replaces it (Settings.team_rule).
+TEAM_RULE = (
+    "A task goes to one of these teams when it must not show in {team}: to the people it is about, "
+    "or to people who were not told. For example: a review of a person, pay, health, conduct, a hire or a departure, "
+    "a deal or a decision that is not announced yet, or a personal matter. Pick the team whose members may all see "
+    "the task, and that the fewest people see. If the task may be confidential and you cannot tell, pick the more "
+    "private team: {first_name} sees the team on the card and can change it."
+)
+
+
+def team_rule_values(user: User, team: str) -> dict[str, str]:
+    """What the placeholders of the team rule become: those of the rules for every source, and {team}, the name of
+    the team that gets new issues."""
+    return rules_values(user) | {"team": team}
+
+
+def team_field(settings: Settings, teams: list[dict], user: User) -> str:
     """The prompt's `team` field, when a card can go to a team other than the user's own (``teams[0]``): each team
-    and who sees its issues."""
+    and who sees its issues, then the team rule (yours, else the default)."""
     if len(teams) < 2:
         return ""
     seen_by = lambda t: (f"private; members: {', '.join(u['name'] for u in t['members'])}" if t["private"]
                          else "public; the whole workspace sees it")
     yours, *others = teams
+    rule = fill(settings.team_rule or TEAM_RULE, team_rule_values(user, yours["name"]))
     return (
-        "\n- `team`: the Linear team the issue belongs in, from who may see the task. Leave it empty for most tasks: "
-        f"the issue then goes to {yours['name']} ({yours['key']}) ({seen_by(yours)}). Give the key of one of these "
-        "teams when the task must not show there:\n"
+        "\n- `team`: the Linear team the issue belongs in. Leave it empty for most tasks: the issue then goes to "
+        f"{yours['name']} ({yours['key']}) ({seen_by(yours)}). Give the key of one of these teams only when the team "
+        "rule below sends the task there:\n"
         + "".join(f"  - {t['name']} ({t['key']}): {seen_by(t)}\n" for t in others)
-        + "  A task must not show to the people it is about, or to people who were not told: a review of a person, "
-        "pay, health, conduct, a hire or a departure, a deal or a decision that is not announced yet, or a personal "
-        "matter. Pick the team whose members may all see the task, and that the fewest people see. If the task may "
-        f"be confidential and you cannot tell, pick the more private team: {first_name} sees the team on the card "
-        "and can change it. Give `team_reason` with it: one short sentence that says why."
+        + "  Team rule: " + rule.replace("\n", "\n  ")
+        + "\n  Give `team_reason` with the team: one short sentence that says why."
     )
 
 
@@ -424,7 +438,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         client_labels=", ".join(client_labels) or "(no client labels loaded)",
         client_rule=client_rule(settings),
         projects=", ".join(projects or []) or "(no projects loaded)",
-        team_field=team_field(teams or [], user.first_name),
+        team_field=team_field(settings, teams or [], user),
         open_issues=issues,
         pending=queue,
         feedback=feedback_section(decisions),
@@ -906,7 +920,7 @@ def build_capture_prompt(settings: Settings, user: User, text: str, client_label
         client_labels=", ".join(client_labels) or "(no client labels loaded)",
         client_rule=client_rule(settings),
         projects=", ".join(projects or []) or "(no projects loaded)",
-        team_field=team_field(teams or [], user.first_name).replace("\n", "\n   "),      # a field of step 3
+        team_field=team_field(settings, teams or [], user).replace("\n", "\n   "),      # a field of step 3
         open_issues=issues,
     )
 

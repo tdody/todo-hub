@@ -207,6 +207,18 @@ function youSection(ctx: SettingsCtx): HTMLElement {
 }
 
 // ---- linear -------------------------------------------------------------------------------------
+/** Settings → Linear → Team rule: when the sweep and the capture box recommend one of your other teams. */
+function teamRuleRow(ctx: SettingsCtx): HTMLElement {
+  const rule = data!.team_rule;
+  return h("div", { class: "set-every" },
+    h("div", { class: "set-every-main" },
+      h("span", { class: "set-src-name" }, "Team rule",
+        rule.default_changed ? h("span", { class: "set-custom set-stale" }, "default changed") : ""),
+      h("span", { class: "set-sub set-every-text" }, `${rule.custom ? "" : "The default: "}${filled(rule.text, rule.values)}`)),
+    h("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", "data-focus": "prompt-team",
+      onclick: () => openPrompt("team", "Team rule", rule, ctx) }, "Edit rule"));
+}
+
 function linearSection(ctx: SettingsCtx): HTMLElement {
   const l = data!.linear;
   if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
@@ -246,10 +258,11 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
         (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
     teams ? part("Other teams", "A card can also go to one of these teams, with no project. In a private team, the issue "
-      + "also has no excerpt and no new client label. The sweep recommends a team from who may see the task.",
+      + "also has no excerpt and no new client label. The sweep recommends a team by the Team rule.",
       h("div", {}, others.length ? h("div", { class: "set-teams" }, ...others.map(otherRow)) : "",
         setSelect("linear", "Add a team", "", [["", "Add a team…"],
-          ...options("", teams.filter((t) => t.key !== l.team_key && !others.includes(t.key)))], addOther))) : "",
+          ...options("", teams.filter((t) => t.key !== l.team_key && !others.includes(t.key)))], addOther),
+        others.length ? teamRuleRow(ctx) : "")) : "",
     teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
       : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
       teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),
@@ -429,6 +442,7 @@ const NEEDS: Record<string, string> = {
   time_zone: "Claude reads the calendar in the wrong time zone",
   slack_groups: "Claude does not read what is sent to your Slack groups",
 };
+const NAMES = ["first_name", "team"];      // placeholders that only name someone: a prompt without them still works
 const sourcePromptDrafts: Record<string, string> = {};   // typed, not saved yet; kept when the dialog closes
 
 function placeholders(text: string): string[] {
@@ -441,11 +455,16 @@ function promptWarnings(text: string, p: SourcePrompt): HTMLElement[] {
   const has = placeholders(text);
   const line = (...children: (string | Node)[]) => h("p", { class: "set-sub set-warn" }, ...children);
   return [
-    ...placeholders(p.default).filter((n) => n !== "first_name" && p.values[n] !== "" && !has.includes(n))
+    ...placeholders(p.default).filter((n) => !NAMES.includes(n) && p.values[n] !== "" && !has.includes(n))
       .map((n) => line("Without ", h("code", {}, `{${n}}`), `, ${NEEDS[n] ?? "Claude does not get its value"}.`)),
     ...has.filter((n) => !Object.hasOwn(p.values, n))
       .map((n) => line(h("code", {}, `{${n}}`), " is not a placeholder. Claude gets it as typed.")),
   ];
+}
+
+/** The text with each placeholder that ``values`` has filled in. */
+function filled(text: string, values: Record<string, string>): string {
+  return text.replace(PLACEHOLDER, (m, n: string) => (Object.hasOwn(values, n) ? values[n] : m));
 }
 
 /** The prompt as the sweep sends it: each placeholder filled in and marked. */
@@ -462,11 +481,38 @@ function filledPrompt(text: string, values: Record<string, string>): Node[] {
   return out;
 }
 
-/** The Prompt dialog: Edit the source's part of the sweep prompt (``key`` "every": the rules for every source), or
- *  see what Claude gets now. Saving an empty box, or the default's text, goes back to the default. Esc, × and the
+/** What the Prompt dialog says, and where it saves, for each kind of prompt: the rules for every source (``key``
+ *  "every"), the team rule ("team"), or a source's part of the sweep prompt. */
+function promptKind(key: string, name: string, p: SourcePrompt) {
+  if (key === "every") return {
+    title: "Rules for every source", placeholder: "Anything about the board goes in the Exec project, whatever the source.",
+    intro: "Claude reads these rules after the prompts of all sources: for example, where a kind of task goes, or what never goes in an excerpt.",
+    preview: "The rules as the next sweep sends them, under a heading, after the prompts of all sources. The marked parts are their values now.",
+    put: api.setEverySourceRules, reset: "Clear the rules",
+    saved: "Rules saved. The next sweep follows them for every source.", back: "No rules for every source.",
+  };
+  if (key === "team") return {
+    title: "Team rule", placeholder: "",
+    intro: "When the sweep and the capture box recommend one of your other teams for a card. Before the rule, Claude "
+      + "gets each team and who sees it, from Linear. Name a team as it is in Linear.",
+    preview: "The rule as the next sweep sends it, after the list of your teams. The marked parts are its values now.",
+    put: api.setTeamRule, reset: "Reset to default",
+    saved: "Team rule saved. The next sweep uses it.", back: "Team rule back to the default.",
+  };
+  return {
+    title: `${name} prompt`, placeholder: "",
+    intro: `What Claude is told when it reads ${name}. The rest of the sweep prompt stays the same.${!p.after ? ""
+      : key === "linear" ? " What TodoHub fetched comes after it, as data." : " What TodoHub adds comes after it."}`,
+    preview: "The prompt as the next sweep sends it. The marked parts are its values now.",
+    put: (text: string) => api.setSourcePrompt(key, text), reset: "Reset to default",
+    saved: `${name} prompt saved. The next sweep uses it.`, back: `${name} prompt back to the default.`,
+  };
+}
+
+/** The Prompt dialog: Edit a prompt (see promptKind), or see what Claude gets now. Saving an empty box, or the default's text, goes back to the default. Esc, × and the
  *  backdrop keep what you typed for the next open; Cancel drops it. */
 function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx) {
-  const every = key === "every";
+  const kind = promptKind(key, name, p);
   const draft = sourcePromptDrafts[key];
   const grow = () => { box.style.height = "auto"; box.style.height = `${Math.min(box.scrollHeight + 2, 440)}px`; };
   let shown = "";
@@ -477,8 +523,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
   };
   const box = h("textarea", {
     class: "set-input set-prompt", rows: 3, value: draft ?? p.text, maxLength: 8000,
-    "aria-label": every ? "Rules for every source" : `${name} prompt`,
-    placeholder: every ? "Anything about the board goes in the Exec project, whatever the source." : "",
+    "aria-label": kind.title, placeholder: kind.placeholder,
     oninput: () => { sourcePromptDrafts[key] = box.value; grow(); warn(); },
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(box.value); } },
   }) as HTMLTextAreaElement;
@@ -495,10 +540,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
     showDefault.setAttribute("aria-expanded", String(!newDefault.hidden));
   } }, "Show the new default");
   const edit = [
-    h("p", { class: "set-sub" }, every
-      ? "Claude reads these rules after the prompts of all sources: for example, where a kind of task goes, or what never goes in an excerpt."
-      : `What Claude is told when it reads ${name}. The rest of the sweep prompt stays the same.${!p.after ? ""
-        : key === "linear" ? " What TodoHub fetched comes after it, as data." : " What TodoHub adds comes after it."}`),
+    h("p", { class: "set-sub" }, kind.intro),
     p.default_changed ? h("div", { class: "set-stale-note" }, h("p", { class: "set-sub set-warn" },
       "The default changed after you saved this prompt. A new save removes this note. ", showDefault), newDefault) : "",
     draft !== undefined && draft !== p.text ? h("p", { class: "set-sub" }, "These edits are not saved yet. Cancel drops them.") : "",
@@ -518,9 +560,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
     body.setAttribute("aria-labelledby", `prompt-tab-${tab}`);
     const text = box.value.trim() || p.default;
     body.replaceChildren(...(tab === "edit" ? edit : !text ? [h("p", { class: "set-sub" }, "No rules: Claude gets nothing more.")] : [
-      h("p", { class: "set-sub" }, every
-        ? "The rules as the next sweep sends them, under a heading, after the prompts of all sources. The marked parts are their values now."
-        : "The prompt as the next sweep sends it. The marked parts are its values now."),
+      h("p", { class: "set-sub" }, kind.preview),
       h("pre", { class: "set-prompt-preview" }, ...filledPrompt(text, p.values),
         ...(p.after ? ["\n\n", h("mark", { class: "set-fill" }, p.after)] : [])),
     ]));
@@ -539,19 +579,18 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
     const back = !text.trim() || text.trim() === p.default;
     saveBtn.disabled = true;
     await save(`prompt-${key}`, ctx, async () => {
-      const saved = await (every ? api.setEverySourceRules(text) : api.setSourcePrompt(key, text));
+      const saved = await kind.put(text);
       delete sourcePromptDrafts[key];
       close();
       return saved;
-    }, every ? (back ? "No rules for every source." : "Rules saved. The next sweep follows them for every source.")
-      : back ? `${name} prompt back to the default.` : `${name} prompt saved. The next sweep uses it.`);
+    }, back ? kind.back : kind.saved);
     saveBtn.disabled = false;
     if (box.isConnected) box.focus();          // the save failed: the dialog is still open
     else document.querySelector<HTMLElement>(`[data-focus="prompt-${key}"]`)?.focus();
   };
-  const close = modal(every ? "Rules for every source" : `${name} prompt`, h("div", { class: "set-prompt-wrap" }, tablist, body), [
+  const close = modal(kind.title, h("div", { class: "set-prompt-wrap" }, tablist, body), [
     p.custom ? h("button", { type: "button", class: "link-btn small", onclick: () => void submit("") },
-      every ? "Clear the rules" : "Reset to default") : "",
+      kind.reset) : "",
     h("span", { class: "spacer" }),
     h("span", { class: "set-sub set-keys" }, h("kbd", {}, "⌘↵"), " saves"),
     h("button", { type: "button", class: "ghost", onclick: () => { delete sourcePromptDrafts[key]; close(); } }, "Cancel"),

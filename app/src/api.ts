@@ -381,6 +381,7 @@ export interface Sides {
 export interface AppSettings {
   sources: SettingsSource[];
   every_source: SourcePrompt;     // rules Claude reads after the prompts of all sources; empty by default
+  team_rule: SourcePrompt;        // Settings → Linear → Team rule: when a card goes to a team other than yours
   schedule: Schedule;
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
@@ -775,6 +776,7 @@ export const api = {
   setSourcePrompt: (key: string, prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/source-prompts/${key}`, { prompt }),
   setEverySourceRules: (prompt: string) => call<AppSettings>("PUT", "/api/settings/every-source", { prompt }),
+  setTeamRule: (prompt: string) => call<AppSettings>("PUT", "/api/settings/team-rule", { prompt }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
   removeRepo: (repo: string) => call<AppSettings>("DELETE", `/api/settings/repos?repo=${encodeURIComponent(repo)}`),
   daylight: () => call<{ location: { lat: number; lon: number; place: string } | null }>("GET", "/api/daylight"),
