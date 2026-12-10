@@ -2,6 +2,35 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.19.0
+
+- **A team for each card:** **Settings → Linear** has an **Other teams** list in place of the one Private team. It holds the teams that a card can also go to, such as a private team that you share with a few people and a private team of your own. Each row shows who sees the team. Your Private team of v0.18 is the first team in the list.
+  - **Team** on an Inbox card replaces the **Private** box. It shows when the list has a team.
+  - **The sweep recommends a team** from who may see the task. A task that names a person's review, or a decision that is not announced, comes with a private team selected. When Claude is not sure, it picks the more private team. You can change the team.
+  - A card for another team has a **Team** box above the fields: who sees the issue there, a switch between your teams (a dot marks Claude's pick), and Claude's reason. The button names the team ("Approve in Leadership"), and the card's row in the list has a chip with the team.
+  - An issue in another team has no project. In a private team other than yours, it also has no excerpt and no new client label, as a Private approve had. A client label goes on an issue in another team only when your client labels belong to the whole workspace.
+  - Bulk **Approve** uses the team that each card shows, and its bar says how many issues go to each team ("3 to Engineering · 1 to Leadership").
+  - A card that Claude recommended for a team that you removed from the list says so, and bulk **Approve** leaves it out.
+  - A link in the capture box gets a team recommendation too.
+- **Close a card without an issue of your own:**
+  - **Replied** (the button, or ⇧R): you answered the message. TodoHub approves the card with no Linear issue, and the card counts as kept. For a week, the sweep reads the Slack or Gmail thread that you answered, and a new ask there becomes a card. ⌘Z undoes it.
+  - **Delegate…** (on a task card): pick a teammate. TodoHub makes the issue in the card's team, assigned to them, with you as a subscriber, so Linear tells you about each change. For a private team, the list holds only its members. The issue is not on your lists.
+  - **Drop → Delegated** (6): you handed the task to someone outside TodoHub. The sweep reads it as a real task, and it never counts toward a mute suggestion.
+  - **Recently decided** shows "Replied" and "Delegated to" with the teammate's name. A Replied card has **Restore**.
+- **Your work has sides:** **Settings → You → Your work** has two boxes. An account manager can turn off the developer tools, and a developer can turn off the client side.
+  - **Client:** the Client tab, the clients in the sidebar, the client balance and meeting prep. Off, every issue shows in Internal, and the plan, the wrap-up, the digest and Insights leave out the balance.
+  - **Client target** (with Client on): No target, or 25% to 75% of what you close. With No target, nothing says that a side fell behind.
+  - **Dev tools:** Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor. Off, TodoHub does not run `gh`, and the pull request lines and panels are hidden.
+  - **"Dev" is now "Internal"** in the app.
+- **Fewer cards for work that is tracked somewhere else:**
+  - **Review cards:** a new install has GitHub review cards off, because the Pull requests tab lists those reviews. Your install keeps them until you remove GitHub in **Settings → Sources**.
+  - **Meeting prep cards:** a new box in **Settings → Sources → Calendar**. A new install has it off, and your install keeps it on. Off, the sweep still reads the agenda for the morning brief and the wrap-up.
+  - **Slack groups:** an ask to a group is no task when the thread shows that it is resolved.
+  - **Linear mentions:** only a mention on one of your own open issues becomes a proposed update, because Linear already tracks the others. The default Linear prompt changes with this, so a Linear prompt of your own now shows "default changed".
+  - **Card limit:** a sweep adds at most 15 new cards (`max_cards` in config.toml). The sources that it did not finish say "Stopped at the card limit", and the next sweep reads them again, so no task is lost.
+- **Client and project labels:** in the reading pane, the client and project dropdowns now have a "Client" or "Project" label before them, and both always show. Before, the client's own project stayed hidden until you pointed at the row, so the same name appeared twice with no label.
+- **The morning plan always comes:** when a sweep ends before it saves the plan, the plan now runs on its own right after it. The midday note and the wrap-up do the same.
+
 ## v0.18.0
 
 - **Settings → Linear:** a new card for where **Approve** puts a task, and what the issue shows.
