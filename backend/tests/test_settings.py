@@ -239,6 +239,29 @@ def test_settings_api_source_prompts():
     assert client.put("/api/settings/source-prompts/slack", json={"prompt": "x" * 8001}).status_code == 422
 
 
+def test_settings_api_team_rule(monkeypatch):
+    client, settings, _ = client_for()
+    client.get("/api/meta")                                             # the app reads the name from Linear on start
+    rule = lambda: client.get("/api/settings").json()["team_rule"]
+    assert rule() == {"text": sweep.TEAM_RULE, "default": sweep.TEAM_RULE, "values": {"first_name": "Ada"}, "after": "",
+                      "custom": False, "default_changed": False}
+    r = client.put("/api/settings/team-rule", json={"prompt": " Hiring and pay go to LEAD.\n"})
+    assert r.json()["team_rule"]["text"] == "Hiring and pay go to LEAD." and r.json()["team_rule"]["custom"]
+    assert load_settings().team_rule == "Hiring and pay go to LEAD."
+    assert settings.replaced_defaults == {"team_rule": sweep.TEAM_RULE}
+    monkeypatch.setattr("todohub.api.TEAM_RULE", "A new default.")        # a later release
+    assert rule()["default_changed"] and rule()["default"] == "A new default."
+    client.put("/api/settings/team-rule", json={"prompt": "Hiring and pay go to LEAD."})
+    assert not rule()["default_changed"]
+    client.put("/api/settings/team-rule", json={"prompt": "A new default."})     # the default's text follows the default
+    assert config.read_overrides()["team_rule"] == "" and rule() | {"values": {}} == {
+        "text": "A new default.", "default": "A new default.", "values": {}, "after": "", "custom": False,
+        "default_changed": False}
+    client.put("/api/settings/team-rule", json={"prompt": "x"})
+    assert client.put("/api/settings/team-rule", json={"prompt": ""}).json()["team_rule"]["custom"] is False
+    assert client.put("/api/settings/team-rule", json={"prompt": "x" * 8001}).status_code == 422
+
+
 def test_a_new_default_shows_on_a_custom_prompt_until_the_next_save(monkeypatch):
     client, settings, _ = client_for()
     slack = lambda: next(s for s in client.get("/api/settings").json()["sources"] if s["key"] == "slack")["prompt"]

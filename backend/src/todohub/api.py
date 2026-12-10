@@ -42,7 +42,7 @@ from .selfcmd import self_command
 from .sources import SourceError
 from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
-from .sweep import SOURCE_PROMPTS, User, _env, next_working_day, rules_values, source_prompt, sweep_starts
+from .sweep import SOURCE_PROMPTS, TEAM_RULE, User, _env, next_working_day, rules_values, source_prompt, sweep_starts
 from .tools import ToolError
 from .wrapup import previous_working_day
 
@@ -559,6 +559,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                         if k != "github" or settings.dev_tools],
             "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
                              "custom": bool(settings.every_source_rules), "default_changed": False},
+            "team_rule": {"text": settings.team_rule or TEAM_RULE, "default": TEAM_RULE, "values": rules_values(user),
+                          "after": "", "custom": bool(settings.team_rule),
+                          "default_changed": bool(settings.team_rule)
+                          and settings.replaced_defaults.get("team_rule", TEAM_RULE) != TEAM_RULE},
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
@@ -698,6 +702,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_every_source_rules(body: PromptIn) -> dict:
         """Save the rules for every source, which Claude reads after the prompts of all sources. Empty: no rules."""
         save_override(every_source_rules=body.prompt.strip())
+        return settings_body()
+
+    @app.put("/api/settings/team-rule", dependencies=auth)
+    def set_team_rule(body: PromptIn) -> dict:
+        """Save the team rule, which says when a card goes to a team other than yours, and the default it replaces.
+        An empty rule, or the default's text, follows the default."""
+        rule = body.prompt.strip()
+        custom = "" if rule == TEAM_RULE else rule
+        save_override(team_rule=custom, replaced_defaults={"team_rule": custom and TEAM_RULE})
         return settings_body()
 
     @app.post("/api/settings/repos", dependencies=auth)

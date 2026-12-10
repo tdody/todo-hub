@@ -230,11 +230,16 @@ def test_the_prompt_asks_for_a_team_only_when_settings_has_other_teams(settings)
     assert "`team`" not in prompt() and [t["key"] for t in DB(settings.db_path).get_meta("teams")] == ["ENG"]
     settings.other_team_keys = ["LEAD", "ME"]
     asked = prompt()
-    assert "the issue then goes to Engineering (ENG) (public; the whole workspace sees it)" in asked
+    assert "the issue then goes to the default team, Engineering (ENG) (public; the whole workspace sees it)" in asked
     assert "  - Leadership (LEAD): private; members: Ada Lovelace, Kim Park\n" in asked
     assert "  - Ada's tasks (ME): private; members: Ada Lovelace\n" in asked
     assert "`team_reason`" in asked
     assert [t["key"] for t in DB(settings.db_path).get_meta("teams")] == ["ENG", "LEAD", "ME"]      # what add_candidate takes
+    assert "  Team rule: A task goes to one of these teams when it must not show in the default team" in asked
+    settings.team_rule = "Personal matters go to ME.\nHiring and pay go to LEAD, never to {first_name}'s team."
+    asked = prompt()
+    assert "  Team rule: Personal matters go to ME.\n  Hiring and pay go to LEAD, never to Ada's team.\n" in asked
+    assert "must not show in the default team" not in asked and "`team_reason`" in asked
 
 
 def test_replied_threads_reach_the_prompt_for_a_week(settings):
@@ -690,6 +695,8 @@ def test_the_capture_prompt_asks_for_a_team_as_the_sweep_does(settings):
     assert "`team`" not in sweep.build_capture_prompt(settings, ADA, "a note", ["Globex"], [], teams=teams[:1])
     asked = sweep.build_capture_prompt(settings, ADA, "a note", ["Globex"], [], teams=teams)
     assert "  - Leadership (LEAD): private; members: Kim Park\n" in asked and "`team_reason`" in asked
+    settings.team_rule = "Hiring goes to LEAD."
+    assert "   Team rule: Hiring goes to LEAD.\n" in sweep.build_capture_prompt(settings, ADA, "a note", ["Globex"], [], teams=teams)
 
 
 def test_client_rule_looks_up_hubspot_only_when_it_can(settings):

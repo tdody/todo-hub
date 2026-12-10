@@ -203,8 +203,9 @@ class Settings:
     chat_prompt: str = DEFAULT_CHAT_PROMPT
     repos: list[str] = field(default_factory=list)     # Start in Claude Code's repos: absolute top folders
     source_prompts: dict[str, str] = field(default_factory=dict)   # Settings → Sources: a source's own prompt
-    replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each source prompt replaced, at its save
+    replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each prompt replaced, at its save
     every_source_rules: str = ""   # Settings → Sources → Every source: read after the prompts of all sources
+    team_rule: str = ""            # Settings → Linear → Team rule: when a card goes to another team; "" = the default
     # Settings page: each source's state ("on", "paused", "removed"); a source not listed follows
     # config.toml. And when the sweep runs on its own.
     source_states: dict[str, str] = field(default_factory=dict)
@@ -426,8 +427,9 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.meeting_prep = data["meeting_prep"]
     if isinstance(data.get("slack_groups"), list):
         s.slack_groups = [g for g in data["slack_groups"] if isinstance(g, str)]
-    if isinstance(data.get("every_source_rules"), str):
-        s.every_source_rules = data["every_source_rules"].strip()
+    for key in ("every_source_rules", "team_rule"):
+        if isinstance(data.get(key), str):
+            setattr(s, key, data[key].strip())
     start = data.get("start")
     if isinstance(start, dict):
         if isinstance(start.get("repos"), list):
