@@ -257,12 +257,14 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
     teams ? part("Team", "Approve puts new issues here, assigned to you.",
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
         (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
-    teams ? part("Other teams", "A card can also go to one of these teams, with no project. In a private team, the issue "
-      + "also has no excerpt and no new client label. The sweep recommends a team by the Team rule.",
-      h("div", {}, others.length ? h("div", { class: "set-teams" }, ...others.map(otherRow)) : "",
+    // Hidden while the list is empty, because most people cannot make a private team in Linear. A team in settings.json
+    // (linear.other_team_keys) shows it.
+    teams && others.length ? part("Other teams", "A card can also go to one of these teams, with no project. In a private "
+      + "team, the issue also has no excerpt and no new client label. The sweep recommends a team by the Team rule.",
+      h("div", {}, h("div", { class: "set-teams" }, ...others.map(otherRow)),
         setSelect("linear", "Add a team", "", [["", "Add a team…"],
           ...options("", teams.filter((t) => t.key !== l.team_key && !others.includes(t.key)))], addOther),
-        others.length ? teamRuleRow(ctx) : "")) : "",
+        teamRuleRow(ctx))) : "",
     teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
       : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
       teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),

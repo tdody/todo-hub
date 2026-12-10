@@ -523,7 +523,7 @@ A card that goes to a team other than yours, or that Claude recommends for one. 
 - **Button:** the primary button's name ends with the team ("Approve in Leadership").
 - **List chip:** the card's list item has a chip with the team's name, with a 10px lock for a private team. The lock has the name "Private team" for a screen reader.
 - **Bulk bar:** when a selected card goes to another team, the bar has a 12px Pencil line with the count for each team ("3 to Engineering · 1 to Leadership"). A card for a team that is not listed is left out, with its own line.
-- **Settings → Linear → Other teams:** one row for each team, between hairlines: the name, the key in 12px Pencil, who sees the team in 12px Pencil ("Private · you and Kim Park" after the lock, or "Public · the whole workspace"), and **Remove** as a link button at the right.
+- **Settings → Linear → Other teams:** shown only when the list has a team. One row for each team, between hairlines: the name, the key in 12px Pencil, who sees the team in 12px Pencil ("Private · you and Kim Park" after the lock, or "Public · the whole workspace"), and **Remove** as a link button at the right.
 
 ### New project (Inbox cards and reading panes)
 
