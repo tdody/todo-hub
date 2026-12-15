@@ -30,10 +30,10 @@ from pydantic import BaseModel, Field
 
 from . import calendar_block, digest, gmail_draft, handled
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
+from . import claude_code, claude_desktop, claude_setup, connectors, cursor, logos, mutes, pulls, schedule, stats, summary, tools
 from .categories import categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, SCHEDULE_DAYS, SCHEDULE_EVERY,
-                     SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, Settings, get_linear_key, load_settings,
+                     SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, Settings, get_linear_key, load_settings, set_linear_key,
                      read_overrides, source_state, write_overrides)
 from .db import DB
 from .linear import (Linear, LinearError, TeamMeta, card_teams, client_labels_of, is_linear_upload, matching_client_labels,
@@ -107,6 +107,14 @@ class ReplyDraftIn(BaseModel):
 
 class TodayIn(BaseModel):
     issue_ids: list[str] = Field(max_length=TODAY_MAX)
+
+
+class LinearKeyIn(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
+
+
+class ClaudeCodeIn(BaseModel):
+    code: str = Field(min_length=1, max_length=2000)
 
 
 class SourceStateIn(BaseModel):
@@ -298,7 +306,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                periscope_factory: Callable[[], Periscope] | None = None,
                front_fn: Callable[[str], None] | None = None,
                name_fn: Callable[[str, str], str] | None = None,
-               scheduler=schedule) -> FastAPI:
+               scheduler=schedule, claude_jobs: claude_setup.Jobs | None = None,
+               linear_for_key: Callable[[str], Linear] = Linear) -> FastAPI:
     settings = settings or load_settings()
     db = db or DB(settings.db_path)
     db.release()     # approvals interrupted by a crash go back to the Inbox
@@ -592,7 +601,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "meeting_prep": settings.meeting_prep,
             "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools,
                       "client_target": settings.client_target},
-            "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
+            "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys, "has_key": has_linear_key(),
+                       "terminal": f"{claude_setup.todohub_command()} set-linear-key",
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
@@ -639,6 +649,100 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             scheduler.install(settings)
         except schedule.ScheduleError as exc:
             raise HTTPException(502, str(exc))
+        return settings_body()
+
+    # ---- Claude Code: install, update, sign in, from the app (see claude_setup.py) ----
+    jobs = claude_jobs or claude_setup.Jobs()
+    claude_cache: dict = {"status": None}
+
+    def claude_body(fresh: bool = True) -> dict:
+        """Claude Code's state and the step running now. While a step runs, the state is the one read before it
+        (each read starts Claude Code three times), so the app can ask every second or two."""
+        job = jobs.snapshot()
+        if fresh or claude_cache["status"] is None or not (job and job["running"]):
+            claude_cache["status"] = claude_setup.status(settings)
+        return {**claude_cache["status"], "job": jobs.snapshot()}
+
+    @app.get("/api/claude", dependencies=auth)
+    def claude_status() -> dict:
+        return claude_body(fresh=False)
+
+    def start_claude_job(kind: str, cmd: list[str], before: str) -> dict:
+        try:
+            jobs.start(kind, cmd, before)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+        return claude_body(fresh=False)
+
+    @app.post("/api/claude/install", dependencies=auth)
+    def claude_install() -> dict:
+        """Install Claude Code when it is missing, else update it."""
+        path = claude_setup.find(settings)
+        state = claude_setup.status(settings)["state"]
+        return start_claude_job("install" if path is None else "update", claude_setup.install_command(path), state)
+
+    @app.post("/api/claude/login", dependencies=auth)
+    def claude_login(switch: bool = False) -> dict:
+        """Sign in with ``claude auth login``, which opens the browser. ``switch`` signs out first, in the same step."""
+        path = claude_setup.find(settings)
+        if not path:
+            raise HTTPException(409, "Install Claude Code first.")
+        now = claude_setup.status(settings)
+        if now["fixed_by_env"]:
+            raise HTTPException(409, now["detail"])
+        return start_claude_job("sign-in", claude_setup.sign_in_command(path, switch), now["state"])
+
+    @app.post("/api/claude/login/code", dependencies=auth)
+    def claude_login_code(body: ClaudeCodeIn) -> dict:
+        """The code that the browser shows after sign-in, typed into the waiting ``claude auth login``."""
+        try:
+            jobs.send(body.code)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+        return claude_body(fresh=False)
+
+    @app.delete("/api/claude/job", dependencies=auth)
+    def claude_cancel() -> dict:
+        jobs.cancel()
+        return claude_body(fresh=False)
+
+    @app.get("/api/claude/connectors", dependencies=auth)
+    def claude_connectors() -> list[dict]:
+        """The claude.ai connectors that Claude Code loads, as a sweep starts it. No model call."""
+        try:
+            found = connectors.discover(settings)
+        except connectors.DiscoveryError as exc:
+            raise HTTPException(502, str(exc))
+        # A sweep lifts HubSpot's block when it reads HubSpot (see sweep.claude_command), so don't show it as blocked.
+        def blocked(c: dict) -> bool:
+            return c["denied"] and not (c["builtin"] == "hubspot" and settings.hubspot_tools)
+        return [{"name": c["name"], "status": c["status"], "tools": len(c["tools"]), "builtin": c["builtin"],
+                 "denied": blocked(c)} for c in found]
+
+    # ---- the Linear key, from the app (the CLI's set-linear-key does the same) ----
+    def has_linear_key() -> bool:
+        try:
+            get_linear_key()
+            return True
+        except RuntimeError:
+            return False
+
+    @app.put("/api/settings/linear-key", dependencies=auth)
+    def set_linear_key_route(body: LinearKeyIn) -> dict:
+        """Check the key with Linear, keep it in the Keychain, then list the teams it sees. With no team yet and
+        only one team, that team is saved too."""
+        key = body.key.strip()
+        client = linear_for_key(key)
+        try:
+            found = client.teams()
+        except LinearError as exc:
+            raise HTTPException(400, f"Linear didn't accept that key: {exc}")
+        finally:
+            client.close()
+        set_linear_key(key)
+        cache["meta"] = None                   # read again with the new key
+        if not settings.team_key and len(found) == 1:
+            save_override(linear={"team_key": found[0]["key"]})
         return settings_body()
 
     @app.put("/api/settings/daylight", dependencies=auth)

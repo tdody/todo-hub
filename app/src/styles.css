@@ -2331,3 +2331,18 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .set-side { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; cursor: pointer; }
 .set-side input { flex: none; margin-top: 2px; }
 .set-target { margin: 2px 0 6px 23px; gap: 8px; }
+
+/* Settings → Claude Code, and the banner that leads there while it isn't ready. */
+.cc-banner { display: flex; align-items: center; gap: 10px; }
+.cc-banner .link-btn { font-size: 13px; color: inherit; text-decoration: underline; }
+.cc-state { margin-bottom: 8px; }
+.cc-state .set-src-name small { margin-left: 6px; }
+.cc-job { margin: 6px 0 8px; display: grid; gap: 6px; max-width: 640px; }
+.cc-code .set-input { width: 300px; }
+.cc-out { margin: 0; padding: 8px 10px; border-radius: 7px; background: var(--bad-bg, var(--surface)); font-size: 11.5px;
+  white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto; }
+.cc-connectors { margin-top: 10px; max-width: 640px; }
+.cc-connectors ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.cc-term code { font-size: 11.5px; user-select: all; }
+.cc-term { margin-top: 6px; }
+.cc-confirm { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }

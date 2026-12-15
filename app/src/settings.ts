@@ -6,6 +6,7 @@ import { api, ApiError, isOff } from "./api";
 import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, modal, pageHead, svg } from "./dom";
+import { claudeCard, CONNECTORS_URL, terminalLine } from "./claude";
 import { agentTools } from "./start";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
@@ -52,7 +53,15 @@ export function currentSides(): Sides {
 
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
-  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true };
+  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true, has_key: true, terminal: "" };
+}
+
+/** What Linear still needs before Approve works: a key, then a team. "" when it has both, or before the settings load. */
+export function linearSetupNeeded(): string {
+  if (!data) return "";
+  if (!data.linear.has_key) return "TodoHub has no Linear key yet, so it can't show or create your issues.";
+  if (!data.linear.team_key) return "Pick your Linear team, so Approve knows where new issues go.";
+  return "";
 }
 
 let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
@@ -76,7 +85,6 @@ function setSelect(key: string, label: string, value: string | number, options: 
     ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
 }
 
-const CONNECTORS_URL = "https://claude.ai/settings/connectors";
 
 export function hourLabel(h: number): string {
   return `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
@@ -97,9 +105,15 @@ async function save(key: string, ctx: SettingsCtx, call: () => Promise<AppSettin
   }
 }
 
+/** Open Settings at a section, such as "claude", the next time the page draws. */
+export function showSection(id: string) {
+  section = id;
+  requestAnimationFrame(() => document.getElementById(`set-${id}`)?.scrollIntoView({ block: "start" }));
+}
+
 export function settingsView(ctx: SettingsCtx): HTMLElement {
   if (!data && !loading && !loadError) void loadSettings().then(ctx.rerender);
-  const head = pageHead("Settings", { sub: "Saved as you change them. Nothing here can send anything." });
+  const head = pageHead("Settings", { sub: "Saved as you change them. Nothing here sends a message for you." });
   if (!data) {
     return h("div", { class: "settings" }, head,
       loadError ? h("div", { class: "banner error" }, `Couldn't load the settings: ${loadError}`)
@@ -108,6 +122,8 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
   const sections: [string, string, () => HTMLElement][] = [
     ["you", "You", () => youSection(ctx)],
     ["appearance", "Appearance", () => appearance(ctx)],
+    ["claude", "Claude Code", () => card("claude", "Claude Code",
+      "Every sweep runs Claude Code, signed in to the claude.ai account that has your connectors.", "", ...claudeCard(ctx.fail))],
     ["sources", "Sources", () => sources(data!, ctx)],
     ["linear", "Linear", () => linearSection(ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
@@ -132,7 +148,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
+    id === "you" ? "☺" : id === "claude" ? "✳" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -220,9 +236,32 @@ function teamRuleRow(ctx: SettingsCtx): HTMLElement {
       onclick: () => openPrompt("team", "Team rule", rule, ctx) }, "Edit rule"));
 }
 
+let keyDraft = "";                   // the Linear key as typed, until it is saved
+let keyError = "";
+
+async function saveKey(ctx: SettingsCtx) {
+  if (!keyDraft.trim() || busy) return;
+  busy = "linear-key";
+  keyError = "";
+  ctx.rerender();
+  try {
+    data = await api.setLinearKey(keyDraft.trim());
+    keyDraft = "";
+    teams = null;                     // read the teams again, with the new key
+    teamsError = "";
+    ctx.toast(data.linear.team_key ? `Key saved. New issues go to ${data.linear.team_key}.` : "Key saved. Now pick your team.");
+    await ctx.metaChanged();
+  } catch (e) {
+    keyError = e instanceof ApiError ? e.message : String(e);
+  } finally {
+    busy = "";
+    ctx.rerender();
+  }
+}
+
 function linearSection(ctx: SettingsCtx): HTMLElement {
   const l = data!.linear;
-  if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
+  if (l.has_key && !teams && !teamsLoading && !teamsError) loadTeams(ctx);
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
     // The statuses, projects and client labels follow the team, and the cards' team field follows the other teams.
@@ -254,8 +293,22 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
       h("button", { type: "button", class: "link-btn", disabled: busy === "linear", "aria-label": `Remove ${team?.name ?? key}`,
         onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
   };
+  const keyPart = part("Linear key", l.has_key
+      ? "Saved in your Mac's Keychain. Paste a new one to replace it."
+      : h("p", { class: "set-sub" }, "Create a personal API key in Linear under Settings → Security & access → Personal API keys, then paste it here. ",
+          link("Open Linear ↗", "https://linear.app/settings/account/security", "link-btn")),
+    h("div", {},
+      h("form", { class: "set-row-inline", onsubmit: (e: Event) => { e.preventDefault(); void saveKey(ctx); } },
+        h("input", { type: "password", class: "set-input", placeholder: "lin_api_…", value: keyDraft, autocomplete: "off",
+          "aria-label": "Linear API key", "data-focus": "linear-key",
+          oninput: (e: Event) => { keyDraft = (e.target as HTMLInputElement).value; } }),
+        h("button", { type: "submit", class: l.has_key ? "ghost small-btn" : "primary small-btn", disabled: busy === "linear-key" },
+          busy === "linear-key" ? "Checking…" : l.has_key ? "Replace key" : "Save key")),
+      keyError ? h("p", { class: "set-sub bad" }, keyError) : "",
+      l.has_key ? "" : terminalLine(l.terminal)));
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
-    teams ? part("Team", "Approve puts new issues here, assigned to you.",
+    keyPart,
+    !l.has_key ? "" : teams ? part("Team", "Approve puts new issues here, assigned to you.",
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
         (v) => set({ team_key: v }, "Team saved. New issues go there."))) : "",
     // Hidden while the list is empty, because most people cannot make a private team in Linear. A team in settings.json
@@ -266,7 +319,7 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
         setSelect("linear", "Add a team", "", [["", "Add a team…"],
           ...options("", teams.filter((t) => t.key !== l.team_key && !others.includes(t.key)))], addOther),
         teamRuleRow(ctx))) : "",
-    teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
+    teams || !l.has_key ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
       : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
       teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),
     part("What the issue shows", "The excerpt is the message text on the card. Off: the issue only links to the message, email or meeting.",

@@ -309,6 +309,8 @@ export interface LinearSettings {
   other_team_keys: string[];      // the teams a card can go to, after your team
   quote_excerpt: boolean;         // the issue quotes the card's excerpt; off, it only links to the source
   due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
+  has_key: boolean;               // a Linear key is saved (Keychain or $LINEAR_API_KEY)
+  terminal: string;               // the same in Terminal: "<todohub> set-linear-key"
 }
 
 export interface SourceStatus {
@@ -688,6 +690,34 @@ interface BackendInfo {
 
 let backend: BackendInfo | null = null;
 
+/** Claude Code as the sweeps run it (Settings → Claude Code). */
+export interface ClaudeStatus {
+  state: "missing" | "broken" | "old" | "signed_out" | "not_claude_ai" | "ready";
+  path: string | null;
+  version: string | null;
+  email: string | null;
+  org: string | null;
+  auth_method: string | null;
+  detail: string | null;
+  /** The setting in TodoHub's environment that makes Claude Code skip claude.ai, which signing in can't change. */
+  fixed_by_env: string | null;
+  /** The command that does the same in Terminal. */
+  terminal: string | null;
+  /** The install, update or sign-in running now, or the last one, and the state it was started to fix. */
+  job: {
+    kind: "install" | "update" | "sign-in"; running: boolean; exit: number | null; cancelled: boolean;
+    url: string | null; output: string[]; state_before: ClaudeStatus["state"] | null;
+  } | null;
+}
+
+export interface ClaudeConnector {
+  name: string;
+  status: string | null;
+  tools: number;
+  builtin: string | null;
+  denied: boolean;       // blocked for sweeps (sweep.extra_denied_servers)
+}
+
 export class ApiError extends Error {}
 
 async function info(): Promise<BackendInfo> {
@@ -786,6 +816,16 @@ export const api = {
   muteSuggestion: (id: number) =>
     call<{ suggestion: (MuteKey & { drops: number }) | null }>("GET", `/api/candidates/${id}/mute-suggestion`),
   settings: () => call<AppSettings>("GET", "/api/settings"),
+  claude: () => call<ClaudeStatus>("GET", "/api/claude"),
+  /** Install Claude Code when it is missing, else update it. */
+  claudeInstall: () => call<ClaudeStatus>("POST", "/api/claude/install"),
+  /** Sign in (the browser opens); ``switchAccount`` signs out first. */
+  claudeLogin: (switchAccount: boolean) => call<ClaudeStatus>("POST", `/api/claude/login${switchAccount ? "?switch=true" : ""}`),
+  claudeCode: (code: string) => call<ClaudeStatus>("POST", "/api/claude/login/code", { code }),
+  claudeCancel: () => call<ClaudeStatus>("DELETE", "/api/claude/job"),
+  /** Check a Linear key with Linear and keep it in the Keychain. */
+  setLinearKey: (key: string) => call<AppSettings>("PUT", "/api/settings/linear-key", { key }),
+  claudeConnectors: () => call<ClaudeConnector[]>("GET", "/api/claude/connectors"),
   setSource: (key: string, state: SourceState) =>
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),

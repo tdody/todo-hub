@@ -13,12 +13,11 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from . import schedule
+from . import claude_setup, schedule
 from .config import ensure_home, get_linear_key, load_settings, set_linear_key
 from .linear import Linear, LinearError
 from .selfcmd import self_command
@@ -100,12 +99,15 @@ def cmd_check(_: argparse.Namespace) -> int:
     except (LinearError, RuntimeError) as exc:
         ok = False
         print(f"Linear: FAILED. {exc}")
-    claude = shutil.which(settings.claude_path) or (settings.claude_path if Path(settings.claude_path).exists() else None)
-    if claude:
-        print(f"Claude Code: {claude}")
+    cc = claude_setup.status(settings)          # the same check as Settings → Claude Code in the app
+    if cc["state"] == "ready":
+        print(f"Claude Code: {cc['path']} v{cc['version']}, signed in as {cc['email'] or 'your claude.ai account'}"
+              + (f" ({cc['org']})" if cc["org"] else ""))
     else:
         ok = False
-        print(f"Claude Code: not found as {settings.claude_path!r}. Set sweep.claude_path in config.toml.")
+        print(f"Claude Code: {claude_setup.SUMMARY[cc['state']]}" + (f" {cc['detail']}" if cc["detail"] else ""))
+        if cc["terminal"]:
+            print(f"  Fix it here with: {cc['terminal']}   (or in the app: Settings → Claude Code)")
     risky = broad_allow_rules(settings)
     if not settings.restricted and (risky or bypass_default()):
         ok = False

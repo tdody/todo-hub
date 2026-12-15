@@ -1728,7 +1728,8 @@ def test_settings_linear_takes_only_teams_linear_has(env):
                         json={"team_key": "ENG", "other_team_keys": ["LEAD", "ME", "LEAD", "ENG", "NOPE"]}).json()["linear"]
     assert linear["other_team_keys"] == ["LEAD", "ME"]
     linear = client.put("/api/settings/linear", json={"team_key": "ME"}).json()["linear"]
-    assert linear == {"team_key": "ME", "other_team_keys": ["LEAD"], "quote_excerpt": True, "due_today": True}
+    assert linear == {"team_key": "ME", "other_team_keys": ["LEAD"], "quote_excerpt": True, "due_today": True,
+                      "has_key": True, "terminal": "todohub set-linear-key"}
     assert load_settings().team_key == "ME"          # settings.json wins over config.toml
 
 
