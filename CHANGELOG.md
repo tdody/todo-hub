@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.21.2
+
+- **A source that cannot be read says why:** before each sweep, TodoHub checks which claude.ai connectors Claude Code loads. A source whose connector did not load fails with what to do: log in to Claude Code with the claude.ai account where the connector is connected, reconnect the connector in claude.ai, or update TodoHub when the connector's tools changed names. The sweep skips that source and reads the others. When Claude Code stops before it reads anything, each source shows its error, and a Claude Code that is too old says to run `claude update`. `todohub set-linear-key` now saves a key before a team is set, and lists the teams to pick from.
+- **Start from Mine with no worktree on the branch:** **Start** no longer asks you to check out the branch first. TodoHub gets the pull request's branch from GitHub, and periscope makes the worktree on it, so Claude has the latest commits.
+
 ## v0.21.1
 
 - **Today's sort uses tabs, as Client and Internal do:** **By urgency**, **By status** and **By client or project** sit under the title, in place of the Sort buttons at the top right, and **v** steps through them. A keyboard user on a page tab, in Today, Client or Internal, keeps the focus when the page refreshes.
