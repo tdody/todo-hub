@@ -671,8 +671,41 @@ def test_pull_options_for_your_own_branch_leave_claude_code_out(git_repo):
 
 def test_pull_start_on_your_branch_sends_the_branch(env, peri):
     client, _, _ = env
-    r = client.post(f"{PULL}/periscope", json={**PULL_START, "ticket": "ENG-1", "branch": "me/eng-1"})
+    peri.catalog = SLUGGED
+    r = client.post("/api/pulls/acme/web/9/periscope",
+                    json={**PULL_START, "repo": "/dev/web", "ticket": "ENG-1", "branch": "me/eng-1"})
     assert r.status_code == 200
-    assert peri.calls == [("POST", "/api/linear/start", {
-        "repo": "/dev/api", "branch": "me/eng-1", "ticket": "ENG-1", "title": "", "prompt": "Review it.",
-        "name": "pr-812-rebin"})]
+    assert peri.calls == [("GET", "/api/open/catalog", None), ("POST", "/api/linear/start", {
+        "repo": "/dev/web", "branch": "me/eng-1", "ticket": "ENG-1", "title": "", "prompt": "Review it.",
+        "name": "pr-9-rebin"})]
+
+
+def only_repo(path) -> dict:
+    """A catalog with one repo, at ``path``, whose origin is acme/api, and no worktree."""
+    return {"repos": [{"repo": str(path), "label": "api", "slug": "acme/api"}], "worktrees": [], "roots": []}
+
+
+def test_pull_start_on_your_branch_with_no_worktree_gets_origins_branch_first(env, peri, git_repo):
+    client, _, _ = env
+    peri.catalog = only_repo(git_repo)
+    r = client.post(f"{PULL}/periscope", json={**PULL_START, "repo": str(git_repo), "branch": "me/eng-2"})
+    assert r.status_code == 200 and r.json()["warnings"] == []
+    assert git("rev-parse", "--abbrev-ref", "me/eng-2@{upstream}", cwd=git_repo).strip() == "origin/me/eng-2"
+    assert peri.calls[-1][1:] == ("/api/linear/start", {
+        "repo": str(git_repo), "branch": "me/eng-2", "prompt": "Review it.", "name": "pr-812-rebin"})
+
+
+def test_pull_start_on_a_branch_that_origin_does_not_have_does_not_start(env, peri, git_repo):
+    client, _, _ = env
+    peri.catalog = only_repo(git_repo)
+    r = client.post(f"{PULL}/periscope", json={**PULL_START, "repo": str(git_repo), "branch": "me/eng-9"})
+    assert r.status_code == 502 and "couldn't find remote ref refs/heads/me/eng-9" in r.json()["error"]
+    assert [c[1] for c in peri.calls] == ["/api/open/catalog"]
+
+
+def test_pull_start_on_your_branch_in_a_repo_of_another_origin_is_refused(env, peri):
+    client, _, _ = env
+    peri.catalog = SLUGGED
+    r = client.post(f"{PULL}/periscope", json={**PULL_START, "repo": "/dev/web", "branch": "me/eng-1"})
+    assert r.status_code == 400 and r.json() == {"error": "No periscope repo at /dev/web has acme/api as its origin."}
+    assert [c[1] for c in peri.calls] == ["/api/open/catalog"]

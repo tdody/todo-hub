@@ -302,6 +302,56 @@ def test_a_pr_in_a_folder_in_no_repo_is_an_error(tmp_path):
         claude_code.find_or_add_pr_worktree(str(tmp_path), 812)
 
 
+@pytest.fixture
+def push_branch(git_repo):
+    """``push_branch()`` adds a commit to me/eng-2 on origin, and gives its sha."""
+    author = git_repo.parent / "author"
+    git("clone", "-q", "-b", "me/eng-2", str(git_repo.parent / "origin.git"), str(author), cwd=git_repo.parent)
+
+    def push() -> str:
+        git("commit", "-q", "--allow-empty", "-m", "theirs", cwd=author)
+        git("push", "-q", "origin", "HEAD:me/eng-2", cwd=author)
+        return git("rev-parse", "HEAD", cwd=author).strip()
+
+    return push
+
+
+def tip(repo: Path, ref: str) -> str:
+    return git("rev-parse", ref, cwd=repo).strip()
+
+
+def test_fetch_branch_makes_a_branch_only_origin_has_and_tracks_it(git_repo, push_branch):
+    sha = push_branch()
+    assert claude_code.fetch_branch(str(git_repo), "me/eng-2") == []
+    assert tip(git_repo, "me/eng-2") == sha
+    assert git("rev-parse", "--abbrev-ref", "me/eng-2@{upstream}", cwd=git_repo).strip() == "origin/me/eng-2"
+
+
+def test_fetch_branch_fast_forwards_a_local_branch_that_is_behind(git_repo, push_branch):
+    git("branch", "me/eng-2", "origin/me/eng-2", cwd=git_repo)
+    sha = push_branch()
+    assert claude_code.fetch_branch(str(git_repo), "me/eng-2") == []
+    assert tip(git_repo, "me/eng-2") == sha
+
+
+def test_fetch_branch_keeps_a_local_branch_with_its_own_commits(git_repo, push_branch):
+    other = git_repo.parent / "other"
+    git("worktree", "add", "-q", "--track", "-b", "me/eng-2", str(other), "origin/me/eng-2", cwd=git_repo)
+    git("commit", "-q", "--allow-empty", "-m", "mine", cwd=other)
+    git("worktree", "remove", str(other), cwd=git_repo)
+    mine = tip(git_repo, "me/eng-2")
+    push_branch()
+    [warning] = claude_code.fetch_branch(str(git_repo), "me/eng-2")
+    assert warning.startswith("me/eng-2 may be behind origin: ") and "(non-fast-forward)" in warning
+    assert tip(git_repo, "me/eng-2") == mine
+
+
+def test_fetch_branch_with_no_branch_anywhere_is_an_error(git_repo):
+    with pytest.raises(StartError, match="couldn't find remote ref refs/heads/me/eng-9"):
+        claude_code.fetch_branch(str(git_repo), "me/eng-9")
+    assert not git("branch", "--list", "me/eng-9", cwd=git_repo)
+
+
 def test_a_git_worktree_add_error_carries_gits_message(git_repo):
     taken = git_repo.parent / "api-worktrees" / "me-eng-5"
     taken.mkdir(parents=True)

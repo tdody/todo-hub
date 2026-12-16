@@ -1759,11 +1759,20 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.post("/api/pulls/{owner}/{name}/{number}/periscope", dependencies=periscope_auth)
     def pull_periscope_start(owner: str, name: str, number: int, body: PullPeriscopeStartIn) -> dict:
         """Ask periscope to start Claude on the PR with the prompt and a name from Haiku: on pr-<N>, or on ``branch``
-        for your own PR, in a worktree already on it (the app offers no other). The repo is one of the options, whose
-        origin is the PR's repo. A Claude already on the branch is answered as mode "existing"."""
-        return start_in_periscope(
+        for your own PR. With no worktree on ``branch``, the local branch first gets origin's commits, because periscope
+        makes a branch that is not local from the default branch and does not fetch one that is. The repo is one of the
+        options, whose origin is the PR's repo. A Claude already on the branch is answered as mode "existing"."""
+        warnings = []
+        if body.branch:
+            found = pr_repos(periscope_call(lambda p: p.catalog()), f"{owner}/{name}", body.branch)
+            if body.repo not in [r["repo"] for r in found["repos"]]:       # git runs in it
+                raise HTTPException(400, f"No periscope repo at {body.repo} has {owner}/{name} as its origin.")
+            if body.repo not in found["branch_worktrees"]:
+                warnings = claude_code.fetch_branch(body.repo, body.branch)
+        result = start_in_periscope(
             f"#{number}", repo=body.repo, branch=body.branch, pr=None if body.branch else number, ticket=body.ticket,
             title=body.ticket_title, prompt=body.prompt, name=name_claude(f"pr-{number}", body.title))
+        return {**result, "warnings": warnings + result["warnings"]}
 
     @app.post("/api/pulls/{owner}/{name}/{number}/claude-code", dependencies=claude_code_auth)
     def pull_claude_code_start(owner: str, name: str, number: int, body: PullStartIn) -> dict:
