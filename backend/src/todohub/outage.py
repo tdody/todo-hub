@@ -62,3 +62,19 @@ def detail(failure: str, incident: str | None) -> str:
     status = f" ({failure})" if failure else ""
     text = f"Anthropic's connector service didn't respond{status}, so it wasn't read."
     return f'{text} Anthropic reports "{incident}" ({STATUS_PAGE}).' if incident else text
+
+
+def no_result_error(returncode: int, stderr: str) -> str:
+    """Why Claude Code exited without its JSON result. "unknown option" means it is older than a flag TodoHub
+    uses, such as --restricted."""
+    if "unknown option" in stderr:
+        return f"Your Claude Code is too old for TodoHub. In Terminal, run `claude update`, then try again. Details: {stderr.strip()[:300]}"
+    return f"Claude Code exited {returncode} without JSON output: {stderr.strip()[:500]}"
+
+
+def unreported_detail(result: dict, error: str | None, card_limit_detail: str | None) -> str:
+    """Why a source the sweep didn't report wasn't read. With no result from Claude Code (not found, too old, timed
+    out, crashed), its error says why: "Not reported" would read as a problem with the source itself."""
+    if card_limit_detail:
+        return card_limit_detail
+    return f"The sweep stopped before reading this source. {error}" if not result and error else "Not reported by the sweep."

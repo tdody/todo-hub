@@ -257,6 +257,11 @@ class Settings:
             github_reviews=self.github_reviews and source == "github",
         )
 
+    def without(self, *sources: str) -> "Settings":
+        """A copy with these claude.ai sources (keys of SOURCE_FIELDS) turned off, for a sweep that can't read them."""
+        from dataclasses import replace
+        return replace(self, **{SOURCE_FIELDS[s][0]: [] for s in sources})
+
     @property
     def periscope_on(self) -> bool:
         return bool(self.periscope_url) and self.dev_tools

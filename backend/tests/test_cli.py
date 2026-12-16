@@ -94,6 +94,48 @@ def test_check_warns_about_each_status_setting_linear_lacks(tmp_home, monkeypatc
     ]
 
 
+def _set_key(tmp_home, monkeypatch, team_key, fake):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text(f'[linear]\nteam_key = "{team_key}"\n')
+    saved = []
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: "lin_api_x")
+    monkeypatch.setattr(cli, "Linear", lambda key: fake)
+    monkeypatch.setattr(cli, "set_linear_key", saved.append)
+    return cli.cmd_set_linear_key(None), saved
+
+
+def test_set_linear_key_works_before_a_team_is_picked(tmp_home, monkeypatch, capsys):
+    # Settings → Linear lists the teams only once a key is saved, so the key must save without a team.
+    from conftest import FakeLinear
+    code, saved = _set_key(tmp_home, monkeypatch, "", FakeLinear())
+    out = capsys.readouterr().out
+    assert code == 0 and saved == ["lin_api_x"] and "Pick your team in Settings → Linear" in out and "ENG (Engineering)" in out
+
+
+def test_set_linear_key_with_a_team(tmp_home, monkeypatch, capsys):
+    from conftest import FakeLinear
+    code, saved = _set_key(tmp_home, monkeypatch, "ENG", FakeLinear())
+    assert code == 0 and saved == ["lin_api_x"] and "Saved. Team ENG:" in capsys.readouterr().out
+
+
+def test_set_linear_key_with_a_team_from_another_workspace(tmp_home, monkeypatch, capsys):
+    from conftest import FakeLinear
+    code, saved = _set_key(tmp_home, monkeypatch, "NOPE", FakeLinear())
+    out = capsys.readouterr().out
+    assert code == 0 and saved == ["lin_api_x"] and "Team NOPE isn't in this key's workspace" in out
+
+
+def test_set_linear_key_rejected(tmp_home, monkeypatch, capsys):
+    from conftest import FakeLinear
+    from todohub.linear import LinearError
+    fake = FakeLinear()
+    def rejected():
+        raise LinearError("Linear rejected the API key (401).")
+    fake.teams = rejected
+    code, saved = _set_key(tmp_home, monkeypatch, "", fake)
+    assert code == 1 and saved == [] and "Key not saved" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("code, state", [(0, "ok"), (1, "signed_out"), (None, "missing"), ("timeout", "missing")])
 def test_gh_state(monkeypatch, code, state):
     from todohub import sources

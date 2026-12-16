@@ -21,16 +21,24 @@ deliberately cautious: a read tool with an odd name is left unclear rather than 
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
+import tempfile
 import threading
+from pathlib import Path
 from typing import Callable
 
-from .config import Settings
+from . import outage
+from .config import SOURCE_FIELDS, Settings
+
+log = logging.getLogger("todohub.connectors")
 
 CONNECTOR_PREFIX = "mcp__claude_ai_"
 # Connectors TodoHub already reads as built-in sources (see config.py's tool lists).
 BUILTIN = {"Slack": "slack", "Gmail": "gmail", "Grain": "grain", "Google_Calendar": "calendar", "HubSpot": "hubspot"}
+# Each of those sources' connector as /mcp names it: "calendar" -> "Google Calendar".
+CONNECTOR_NAMES = {source: server.replace("_", " ") for server, source in BUILTIN.items()}
 
 # Verbs a tool name may start with to count as reading.
 READ_VERBS = {
@@ -128,10 +136,15 @@ def init_only(cmd: list[str]) -> list[str]:
     return cmd
 
 
+def sweep_check_command(settings: Settings) -> list[str]:
+    """A sweep's own command, stopped at its init message: it loads exactly the tools a sweep gets."""
+    from .sweep import claude_command, mcp_config
+    return init_only(claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0))))
+
+
 def discovery_command(settings: Settings) -> list[str]:
     """A sweep's start-up check without the deny list, so that write tools show too."""
-    from .sweep import claude_command, mcp_config
-    cmd = init_only(claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0))))
+    cmd = sweep_check_command(settings)
     i = cmd.index("--disallowedTools")
     del cmd[i:i + 2]
     return cmd
@@ -188,8 +201,8 @@ def summarize(event: dict) -> dict:
 def probe_commands(settings: Settings) -> list[tuple[str, list[str]]]:
     """Ways to start Claude Code, to see which one loads the claude.ai connectors. Each run is
     stopped at its init message, before the model answers."""
-    from .sweep import claude_command, hardening_flags, mcp_config
-    sweep = init_only(claude_command(settings, "Reply with OK.", json.dumps(mcp_config(settings, 0))))
+    from .sweep import hardening_flags
+    sweep = sweep_check_command(settings)
     bare = [settings.claude_path, "-p", "Reply with OK.", *hardening_flags(settings),
             "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1"]
     return [("restricted, no MCP config", bare),
@@ -206,3 +219,55 @@ def probe(settings: Settings, **kw) -> list[tuple[str, dict | str]]:
         except DiscoveryError as exc:
             out.append((label, str(exc)))
     return out
+
+
+def missing(settings: Settings, timeout: float = 30) -> dict[str, str]:
+    """The sweep's claude.ai sources that Claude Code can't read, each with what to do. A start-up check
+    (a few seconds, no model call) lists the tools a sweep would get. Without it, such a source gets no tools,
+    and shows only "Not reported by the sweep." Empty when no claude.ai source is on, when Anthropic's connector
+    service failed (the sweep reports that itself), or when the check fails: the sweep then reads every source,
+    and the check's failure goes to the log only."""
+    wanted = {source: getattr(settings, SOURCE_FIELDS[source][0]) for source in BUILTIN.values()}
+    if not any(wanted.values()):
+        return {}
+    with tempfile.TemporaryDirectory() as tmp:
+        debug = Path(tmp) / "claudeai.log"
+        try:
+            event = init_event(settings, timeout=timeout, cmd=[
+                *sweep_check_command(settings), "--debug=claudeai-mcp", "--debug-file", str(debug)])
+        except DiscoveryError as exc:
+            log.warning("The connector check failed, so the sweep reads every source: %s", exc)
+            return {}
+        lines = debug.read_text(errors="replace").splitlines() if debug.exists() else []
+    if outage.connector_failure(lines) is not None:
+        return {}
+    loaded = set(event.get("tools") or [])
+    servers = {s.get("name"): s.get("status") for s in event.get("mcp_servers") or []}
+    out = {}
+    for server, source in BUILTIN.items():
+        if not wanted[source] or loaded & set(wanted[source]):
+            continue
+        name = CONNECTOR_NAMES[source]
+        status = servers.get(f"claude.ai {name}")
+        if any(t.startswith(f"{CONNECTOR_PREFIX}{server}__") for t in loaded):
+            out[source] = (f"The {name} connector is connected, but none of the tools TodoHub may use are among its "
+                           "tools, so it wasn't read. Its tool names may have changed: update TodoHub, or set "
+                           f"`{SOURCE_FIELDS[source][0]}` in config.toml.")
+        elif status not in (None, "connected"):
+            out[source] = (f"The claude.ai {name} connector didn't connect ({status}), so it wasn't read. Reconnect "
+                           f"{name} in claude.ai → Settings → Connectors, or turn this source off.")
+        else:
+            out[source] = (f"Claude Code didn't load the claude.ai {name} connector, so it wasn't read. In Terminal, "
+                           f"run `claude`, then `/mcp`, and check that {name} is connected. If it isn't listed, run "
+                           f"`/logout` and `/login` with the claude.ai account where {name} is connected, "
+                           "or turn this source off.")
+    return out
+
+
+def skip_missing(settings: Settings, db, run_id: int) -> tuple[Settings, dict[str, str]]:
+    """Report each source that Claude Code can't read (``missing``) as failed, with what to do, and turn it off
+    for this run."""
+    found = missing(settings)
+    for source, detail in found.items():
+        db.report_source_status(run_id, source, False, detail, None)
+    return settings.without(*found), found

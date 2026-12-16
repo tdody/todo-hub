@@ -701,7 +701,7 @@ def _invoke_claude(settings: Settings, run_id: int, prompt: str, log_path: Path,
         try:
             result = json.loads(proc.stdout)
         except json.JSONDecodeError:
-            out["error"] = f"Claude Code exited {proc.returncode} without JSON output: {proc.stderr.strip()[:500]}"
+            out["error"] = outage.no_result_error(proc.returncode, proc.stderr)
             return out
         out["result"] = result
         out["cost"], out["turns"] = result.get("total_cost_usd"), result.get("num_turns")
@@ -775,6 +775,10 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
             scopes[str(run_id)] = only
         db.set_meta("run_scopes", scopes)
 
+        settings, missing = connectors.skip_missing(settings, db, run_id)
+        if only in missing:                 # a Check now with nothing left to read
+            db.finish_run(run_id, "error", error=missing[only])
+            return db.get_run(run_id, with_sources=True) or {}
         open_issues = refresh_linear_context(settings, db)
         recheck_pending(settings, db, open_issues)
         if settings.github_reviews:
@@ -811,10 +815,10 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
 
         statuses = {s["source"]: s for s in db.get_run(run_id, with_sources=True)["sources"]}
         hit_card_limit = db.has_hit_card_limit(run_id)
+        unreported = outage.unreported_detail(out["result"], out["error"], hit_card_limit and CARD_LIMIT_DETAIL)
         for source in settings.enabled_sources():
             if source not in statuses:
-                db.report_source_status(run_id, source, hit_card_limit,
-                                        CARD_LIMIT_DETAIL if hit_card_limit else "Not reported by the sweep.", None)
+                db.report_source_status(run_id, source, hit_card_limit, unreported, None)
         if hit_card_limit and statuses.get("linear", {}).get("ok"):
             # TodoHub read the mentions before Claude ran, and Claude can have stopped before it got to them.
             db.report_source_status(run_id, "linear", True, CARD_LIMIT_DETAIL, statuses["linear"]["items_scanned"])

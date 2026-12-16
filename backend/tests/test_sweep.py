@@ -49,6 +49,7 @@ FAKE_CLAUDE = textwrap.dedent("""\
 """)
 
 ADA = sweep.User("Ada Lovelace")
+MISSING = sweep.connectors.missing     # the real check; the settings fixture stubs it out
 
 
 @pytest.fixture
@@ -58,6 +59,7 @@ def settings(tmp_path, monkeypatch):
     fake.write_text(FAKE_CLAUDE.format(python=sys.executable, src=src))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(sweep, "Linear", lambda key: FakeLinear())
+    monkeypatch.setattr(sweep.connectors, "missing", lambda s: {})      # tested on its own below
     s = load_settings()
     s.claude_path = str(fake)
     s.gh_path = "/nonexistent/gh"          # GitHub is tested on its own below
@@ -123,6 +125,9 @@ def test_bad_output(settings, tmp_path):
     settings.claude_path = str(bad)
     run = sweep.run_sweep(settings)
     assert run["status"] == "error" and "Error: auth" in run["error"]
+    # each source says why, not "Not reported by the sweep."
+    details = {s["source"]: s["detail"] for s in run["sources"] if not s["ok"]}
+    assert details["slack"].startswith("The sweep stopped before reading this source.") and "Error: auth" in details["gmail"]
 
 
 def test_gmail_section_when_configured(settings):
@@ -828,6 +833,103 @@ def test_milestone_field_lists_open_milestones_of_the_listed_projects(settings):
     assert "  [milestone: Beta]" in sweep.issue_lines([{"identifier": "ENG-1", "title": "x", "milestone": "Beta"}])
     capture = sweep.build_capture_prompt(settings, ADA, "a note", ["Globex"], [], projects=["Globex"], milestones=milestones)
     assert "\n     - Globex: Beta (next, target 2026-12-15); Launch" in capture      # indented under its list item
+
+
+def _init_with(monkeypatch, tools, debug="", servers=()):
+    """Stub the start-up check: Claude Code loads ``tools`` and ``servers``, and its connector fetch writes ``debug``."""
+    def init_event(s, cmd=(), **kw):
+        if debug and "--debug-file" in cmd:
+            open(cmd[cmd.index("--debug-file") + 1], "w").write(debug)
+        return {"tools": tools, "mcp_servers": list(servers)}
+    monkeypatch.setattr(sweep.connectors, "init_event", init_event)
+
+
+def test_a_connector_claude_code_does_not_load_fails_with_what_to_do(settings, monkeypatch):
+    _init_with(monkeypatch, [*settings.slack_tools, *settings.grain_tools, *settings.hubspot_tools])  # no Gmail, Calendar
+    missing = MISSING(settings)
+    assert set(missing) == {"gmail", "calendar"} and "/logout" in missing["calendar"]
+    monkeypatch.setattr(sweep.connectors, "missing", MISSING)
+    run = sweep.run_sweep(settings)
+    by = {s["source"]: s for s in run["sources"]}
+    assert not by["gmail"]["ok"] and "Google Calendar connector" in by["calendar"]["detail"]
+    assert by["slack"]["ok"]
+    argv = json.loads((settings.home / "argv.json").read_text())
+    prompt, allowed = argv[argv.index("-p") + 1], argv[argv.index("--allowedTools") + 1].split(",")
+    assert "### Gmail" not in prompt and "### Slack" in prompt
+    assert set(settings.grain_tools + settings.hubspot_tools) <= set(allowed)          # the other sources still read
+    assert not set(settings.gmail_tools) & set(allowed)
+
+
+def test_a_check_now_on_a_missing_connector_never_starts_claude(settings, monkeypatch):
+    _init_with(monkeypatch, settings.slack_tools)
+    monkeypatch.setattr(sweep.connectors, "missing", MISSING)
+    run = sweep.run_sweep(settings, "manual", "gmail")
+    assert run["status"] == "error" and "/logout" in run["error"]
+    assert {s["source"]: s["ok"] for s in run["sources"]} == {"gmail": False}
+    assert not (settings.home / "argv.json").exists()
+
+
+def test_the_connector_check_is_skipped_with_no_claude_ai_source(settings, monkeypatch):
+    def boom(*a, **kw):
+        raise AssertionError("started Claude Code")
+    monkeypatch.setattr(sweep.connectors, "init_event", boom)
+    assert MISSING(settings.only("linear")) == {} and MISSING(settings.only("github")) == {}
+
+
+def test_a_connector_outage_is_not_blamed_on_the_account(settings, monkeypatch):
+    _init_with(monkeypatch, [], debug="2026-12-14T00:25:44Z [DEBUG] [claudeai-mcp] Fetch failed (503) after 3 attempt(s)\n")
+    assert MISSING(settings) == {}
+
+
+def test_a_loaded_connector_with_unknown_tool_names_says_so(settings, monkeypatch):
+    _init_with(monkeypatch, [*settings.slack_tools, *settings.grain_tools, *settings.hubspot_tools,
+                             *settings.calendar_tools, "mcp__claude_ai_Gmail__search_emails_v2"])
+    missing = MISSING(settings)
+    assert set(missing) == {"gmail"} and "gmail_tools" in missing["gmail"] and "/logout" not in missing["gmail"]
+
+
+def test_a_connector_that_did_not_connect_says_to_reconnect_it(settings, monkeypatch):
+    _init_with(monkeypatch, [*settings.slack_tools, *settings.grain_tools, *settings.hubspot_tools, *settings.calendar_tools],
+               servers=[{"name": "claude.ai Gmail", "status": "needs-auth"}])
+    missing = MISSING(settings)
+    assert set(missing) == {"gmail"} and "Reconnect Gmail" in missing["gmail"] and "/logout" not in missing["gmail"]
+
+
+def test_without_turns_off_only_the_named_sources(settings):
+    s2 = settings.without("gmail", "calendar")
+    assert s2.gmail_tools == s2.calendar_tools == [] and settings.gmail_tools
+    assert (s2.slack_tools, s2.grain_tools, s2.hubspot_tools) == (settings.slack_tools, settings.grain_tools,
+                                                                  settings.hubspot_tools)
+    assert (s2.linear_mentions, s2.github_reviews) == (settings.linear_mentions, settings.github_reviews)
+
+
+def test_a_failed_connector_check_lets_the_sweep_run(settings, monkeypatch):
+    def fail(s, cmd=(), **kw):
+        raise sweep.connectors.DiscoveryError("boom")
+    monkeypatch.setattr(sweep.connectors, "init_event", fail)
+    assert MISSING(settings) == {}
+
+
+def test_an_old_claude_code_says_to_update(settings, tmp_path):
+    old = tmp_path / "old"
+    old.write_text("#!/bin/sh\necho \"error: unknown option '--restricted'\" >&2; exit 1\n")
+    old.chmod(0o755)
+    settings.claude_path = str(old)
+    run = sweep.run_sweep(settings)
+    assert run["error"].startswith("Your Claude Code is too old")
+    by = {s["source"]: s for s in run["sources"]}
+    for source in ("slack", "gmail", "grain", "calendar", "hubspot"):
+        assert "claude update" in by[source]["detail"]
+
+
+def test_a_run_that_returned_a_result_keeps_not_reported(settings, tmp_path):
+    stopped = tmp_path / "stopped"
+    stopped.write_text("#!/bin/sh\necho '{\"type\": \"result\", \"subtype\": \"error_max_turns\", \"is_error\": true}'; exit 1\n")
+    stopped.chmod(0o755)
+    settings.claude_path = str(stopped)
+    run = sweep.run_sweep(settings)
+    assert run["error"].startswith("Claude Code ended with")
+    assert {s["source"]: s["detail"] for s in run["sources"]}["gmail"] == "Not reported by the sweep."
 
 
 # ---- cost ---------------------------------------------------------------------------------------
