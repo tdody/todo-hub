@@ -408,15 +408,9 @@ export async function openReview(pull: PullRequest, ident: string, mineStart: Mi
   }
 }
 
-/** From Mine, the repo has a worktree on the branch. Periscope would make a branch that is not local from the default
- *  branch, and would not fetch one that is: Claude would not get the PR's latest commits. */
-const hasBranchWorktree = (r: Review): boolean =>
-  !!r.target && !!r.mineStart && !!r.options?.targets[r.target]?.branch_worktrees.includes(r.repo);
-
-/** Start can run: a target with a repo (from Mine, one with a worktree on the branch), and a prompt, and no start
- *  already running there. */
+/** Start can run: a target with a repo, and a prompt, and no start already running there. */
 function canReview(r: Review): boolean {
-  return !r.starting && r.target !== null && (!r.mineStart || hasBranchWorktree(r)) && !!r.prompt.trim();
+  return !r.starting && r.target !== null && !!r.prompt.trim();
 }
 
 async function startReview() {
@@ -454,10 +448,9 @@ export function reviewPopover(): HTMLElement | "" {
   const hintClass = only ? "start-hint lead" : "start-hint";      // under the title when there is no Where
   const selected = r.target && o.targets[r.target];
   const branch = mineStart?.branch ?? `pr-${n}`;
-  const noWorktree = !!selected && !!mineStart && !hasBranchWorktree(r);
   const hint = !selected ? ""
     : selected.branch_worktrees.includes(r.repo) ? `A worktree is already on ${branch}.`
-    : mineStart ? `Start needs a worktree on ${branch}. Check out the branch first, so that Claude gets its latest commits.`
+    : mineStart ? `Periscope makes a worktree on ${branch}, with its latest commits from GitHub.`
     : r.target === "periscope" ? "Periscope checks out the PR in a new worktree."
     : `A new worktree next to the repo, on pr-${n}.`;
   const reasons = targets.filter((t) => !o.targets[t]!.repos.length).map((t) => h("p", { class: `${hintClass} off` },
@@ -465,7 +458,7 @@ export function reviewPopover(): HTMLElement | "" {
   return frame(`${mineStart ? "Start" : "Review"} #${n}${only ? ` in ${TARGET_NAME[targets[0]]}` : ""}`, run,
     o.issue_hint ? h("p", { class: "start-hint lead" }, o.issue_hint) : "",
     where,
-    hint ? h("p", { class: noWorktree ? `${hintClass} off` : hintClass }, hint) : "",
+    hint ? h("p", { class: hintClass }, hint) : "",
     ...reasons,
     selected ? repoField(r, selected.repos) : "",
     selected ? promptField(r, update) : "",

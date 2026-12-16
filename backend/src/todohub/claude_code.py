@@ -151,6 +151,21 @@ def find_or_add_pr_worktree(repo: str, number: int) -> tuple[str, bool, list[str
     return path, reused, [f"{branch} may be behind #{number}: {problem}"] if problem else []
 
 
+def fetch_branch(repo: str, branch: str) -> list[str]:
+    """Make the local ``branch`` from origin's, tracking it, or fast-forward it to origin's. Call it only when no
+    worktree is on ``branch``: git does not fetch into a branch that a worktree has. A local branch that the fetch
+    cannot move stays as it is, with a warning for the toast."""
+    ref = f"refs/heads/{branch}"
+    had = _has_ref(repo, ref)
+    problem = _git_problem(repo, "fetch", "origin", f"{ref}:{ref}", timeout=FETCH_SECONDS)
+    if had:
+        return [f"{branch} may be behind origin: {problem}"] if problem else []
+    if problem:
+        raise StartError(problem)
+    _git(repo, "branch", f"--set-upstream-to=origin/{branch}", branch)
+    return []
+
+
 def find_claude(settings: Settings) -> str | None:
     """Claude Code's full path, on the PATH that the sweeps use; None when it is not there."""
     return shutil.which(settings.claude_path, path=_env()["PATH"])
