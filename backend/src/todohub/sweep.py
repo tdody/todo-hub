@@ -145,7 +145,9 @@ SOURCE_PROMPTS = {
         "- direct and group messages sent to {first_name};\n"
         "- channel messages that @-mention {first_name};\n"
         "{slack_groups}"
-        "- {first_name}'s own messages (`from:me`), to catch commitments.\n"
+        "- {first_name}'s own messages (`from:me`), to catch commitments;\n"
+        "- replies in the channel threads that {first_name} started or joined (`with:me is:thread`, with "
+        "`channel_types` `public_channel,private_channel`).\n"
         "Open the thread (`slack_read_thread`) when you need context or to check whether it was already "
         "handled. Use `<channel id>:<message ts>` as the source_id."
     ),

@@ -12,7 +12,7 @@ This page tells what TodoHub reads, what it keeps, and where each piece goes. It
 
 | Source | What TodoHub reads | What stays on your Mac | What goes to Linear, when you click Approve |
 |---|---|---|---|
-| Slack | Messages to you, messages that @-mention you, your own messages, and their threads | The card: title, why, a short excerpt, the sender and a link | The title, why, the excerpt as a quote, the sender and the link |
+| Slack | Messages to you, messages that @-mention you, your own messages, replies in the channel threads you started or joined, and their threads | The card: title, why, a short excerpt, the sender and a link | The title, why, the excerpt as a quote, the sender and the link |
 | Gmail | Emails that a person wrote to you, your sent emails, and Google Docs emails that assign you an action item or mention you | Same as Slack | Same as Slack |
 | Grain | The action items and notes of the meetings that you attended | Same as Slack | Same as Slack |
 | Google Calendar | Your events today and on the next workday | Today's agenda, and a prep card for each meeting with people outside your company | The prep task and its steps |
