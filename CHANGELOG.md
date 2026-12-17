@@ -2,6 +2,10 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.21.3
+
+- **Replies in your Slack threads:** the sweep now reads the replies in channel threads that you started or joined, also when a reply does not @-mention you. This includes shared channels with clients. A Slack prompt of your own in **Settings → Sources → Prompt** does not get this change.
+
 ## v0.21.2
 
 - **A source that cannot be read says why:** before each sweep, TodoHub checks which claude.ai connectors Claude Code loads. A source whose connector did not load fails with what to do: log in to Claude Code with the claude.ai account where the connector is connected, reconnect the connector in claude.ai, or update TodoHub when the connector's tools changed names. The sweep skips that source and reads the others. When Claude Code stops before it reads anything, each source shows its error, and a Claude Code that is too old says to run `claude update`. `todohub set-linear-key` now saves a key before a team is set, and lists the teams to pick from.
