@@ -7,11 +7,14 @@ import logging
 import re
 import shutil
 import subprocess
+import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import claude_code
-from .config import DEFAULT_AGY_MODEL, Settings
+from . import claude_code, connectors
+from .config import DEFAULT_AGY_MODEL, SOURCE_FIELDS, Settings
+from .db import DB, now_iso
 
 log = logging.getLogger("todohub.agents")
 
@@ -221,7 +224,11 @@ def check_claude_status(settings: Settings) -> dict:
     }
 
 
-def check_antigravity_status(settings: Settings, cfg_dir: Path | None = None) -> dict:
+def check_antigravity_status(
+    settings: Settings,
+    cfg_dir: Path | None = None,
+    include_models: bool = True,
+) -> dict:
     """Check Antigravity CLI installation, available models, plugins, and MCP servers."""
     cfg_dir = cfg_dir or gemini_config_dir()
     path = find_agy(settings)
@@ -274,7 +281,10 @@ def check_antigravity_status(settings: Settings, cfg_dir: Path | None = None) ->
             "sources": sources_status,
         }
 
-    models = _with_saved_model(list_agy_models(settings), settings.agy_model)
+    models = _with_saved_model(
+        list_agy_models(settings) if include_models else FALLBACK_AGY_MODELS,
+        settings.agy_model,
+    )
     return {
         "installed": True,
         "ready": True,
@@ -291,3 +301,470 @@ def check_all_statuses(settings: Settings) -> dict[str, dict]:
         c = pool.submit(check_claude_status, settings)
         a = pool.submit(check_antigravity_status, settings)
         return {"claude": c.result(), "antigravity": a.result()}
+
+
+AGY_FAST_MODEL = "gemini-4-hydrogen-low"
+AGY_PLUGIN_DIR_NAME = "todohub"
+AGY_TODO_DB_SERVER = f"{AGY_PLUGIN_DIR_NAME}_todo-db"
+
+_AGY_FLAT_GCALENDAR_MUTATIONS = [
+    "command(gcalendar create)",
+    "command(gcalendar delete)",
+    "command(gcalendar update)",
+    "command(gcalendar rsvp)",
+    "command(gcalendar move)",
+    "command(gcalendar quick-add)",
+    "command(gcalendar recurring)",
+    "command(gcalendar import-ics)",
+    "command(gcalendar workloc-set)",
+]
+
+_AGY_SWEEP_DENY_BASE = [
+    "write_file(*)",
+    "command(gmail mutate)",
+    "command(gcalendar mutate)",
+    *_AGY_FLAT_GCALENDAR_MUTATIONS,
+    "command(gcalendar focus-time)",
+    "mcp(linear/*)",
+    "mcp(linear-personal/*)",
+]
+_AGY_BLOCK_DENY = [
+    "write_file(*)",
+    "mcp(*)",
+    "command(gmail)",
+    "command(gcalendar mutate create)",
+    "command(gcalendar mutate delete)",
+    "command(gcalendar mutate update)",
+    "command(gcalendar mutate rsvp)",
+    "command(gcalendar mutate quick-add)",
+    "command(gcalendar mutate move)",
+    "command(gcalendar mutate recurring)",
+    "command(gcalendar mutate import-ics)",
+    "command(gcalendar mutate workloc-set)",
+    *_AGY_FLAT_GCALENDAR_MUTATIONS,
+]
+_AGY_DRAFT_DENY = [
+    "write_file(*)",
+    "mcp(*)",
+    "command(gcalendar)",
+    "command(gmail mutate send)",
+    "command(gmail mutate reply)",
+    "command(gmail mutate forward)",
+    "command(gmail mutate send-draft)",
+    "command(gmail mutate send-with-attachment)",
+    "command(gmail mutate delete-draft)",
+    "command(gmail mutate trash)",
+    "command(gmail mutate react)",
+    "command(gmail mutate archive)",
+    "command(gmail mutate batch-modify)",
+    "command(gmail mutate thread-modify)",
+    "command(gmail mutate update-draft)",
+    "command(gmail mutate create-label)",
+    "command(gmail mutate update-label)",
+    "command(gmail mutate delete-label)",
+    "command(gmail mutate add-label)",
+    "command(gmail mutate remove-label)",
+    "command(gmail mutate mark-read)",
+    "command(gmail mutate mark-unread)",
+    "command(gmail mutate create-reaction)",
+    "command(gmail mutate delete-reaction)",
+    "command(gmail mutate unreact)",
+]
+
+
+class AgentError(RuntimeError):
+    """Raised when a one-off agent run (block, draft, name) fails."""
+
+
+def _agy_source_tools_setting(settings: Settings, source: str) -> list[str]:
+    return list(getattr(settings, f"agy_{source}_tools", []) or [])
+
+
+def introspect_stdio_mcp_tools(server_cfg: dict, timeout: float = 8.0) -> list[str]:
+    """Query a local stdio MCP server's ``tools/list`` without calling any tool. Returns [] on error."""
+    if not isinstance(server_cfg, dict):
+        return []
+    cmd = server_cfg.get("command")
+    if not isinstance(cmd, str) or not cmd:
+        return []
+    raw_args = server_cfg.get("args")
+    args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+    raw_env = server_cfg.get("env")
+    extra_env = {str(k): str(v) for k, v in raw_env.items()} if isinstance(raw_env, dict) else {}
+    env = {**_sweep_env(), **extra_env}
+    init_req = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": {"name": "todohub", "version": "1.0"},
+        },
+    })
+    notif = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    list_req = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    try:
+        proc = subprocess.Popen(
+            [cmd, *args],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            text=True,
+        )
+    except OSError:
+        return []
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        if proc.stdin is not None:
+            proc.stdin.write(f"{init_req}\n{notif}\n{list_req}\n")
+            proc.stdin.flush()
+        if proc.stdout is None:
+            return []
+        for line in proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("id") == 2 and isinstance(msg.get("result"), dict):
+                tools = msg["result"].get("tools")
+                if not isinstance(tools, list):
+                    return []
+                return [
+                    t["name"]
+                    for t in tools
+                    if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"]
+                ]
+        return []
+    except (OSError, ValueError):
+        return []
+    finally:
+        timer.cancel()
+        if proc.stdin is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+
+
+def _classify_agy_mcp_tools(
+    source: str,
+    server_name: str,
+    settings: Settings,
+    servers: dict[str, dict],
+) -> tuple[list[str], list[str]]:
+    """Return ``(allowed_rules, denied_rules)`` for an Antigravity MCP source. Never grants blind ``mcp(server/*)``."""
+    explicit = _agy_source_tools_setting(settings, source)
+    if explicit:
+        return [f"mcp({server_name}/{t})" for t in explicit], []
+    discovered = introspect_stdio_mcp_tools(servers.get(server_name) or {})
+    allowed, denied = [], []
+    for tool in discovered:
+        rule = f"mcp({server_name}/{tool})"
+        if connectors.classify(tool, server_name) == "read":
+            allowed.append(rule)
+        else:
+            denied.append(rule)
+    return allowed, denied
+
+
+def antigravity_permissions(
+    settings: Settings,
+    kind: str,
+    cfg_dir: Path | None = None,
+) -> dict[str, list[str]]:
+    """Build ``permissions`` ({allow, deny}) for ``agy --settings`` according to run ``kind``."""
+    if kind == "block":
+        return {
+            "allow": ["command(gcalendar readonly)", "command(gcalendar mutate focus-time)"],
+            "deny": list(_AGY_BLOCK_DENY),
+        }
+    if kind == "draft":
+        return {
+            "allow": ["command(gmail readonly)", "command(gmail mutate create-draft)"],
+            "deny": list(_AGY_DRAFT_DENY),
+        }
+    if kind == "name":
+        return {"allow": [], "deny": ["write_file(*)", "command(*)", "mcp(*)"]}
+    if kind != "sweep":
+        raise ValueError(f"Unknown Antigravity run kind: {kind!r}")
+
+    # Sweep: strictly read-only + todohub_todo-db.
+    allow = [f"mcp({AGY_TODO_DB_SERVER}/*)"]
+    deny = list(_AGY_SWEEP_DENY_BASE)
+    if settings.gmail_tools:
+        allow.append("command(gmail readonly)")
+    else:
+        deny.append("command(gmail)")
+    if settings.calendar_tools:
+        allow.append("command(gcalendar readonly)")
+    else:
+        deny.append("command(gcalendar)")
+
+    servers = configured_agy_mcp_servers(cfg_dir or gemini_config_dir())
+    enabled_servers: set[str] = set()
+    for source in AGY_MCP_SOURCES:
+        if not getattr(settings, SOURCE_FIELDS[source][0]):
+            continue
+        server_name = match_agy_mcp_server(source, settings, servers)
+        if not server_name:
+            continue
+        src_allow, src_deny = _classify_agy_mcp_tools(source, server_name, settings, servers)
+        if src_allow:
+            enabled_servers.add(server_name)
+        allow.extend(src_allow)
+        deny.extend(src_deny)
+
+    for server_name in servers:
+        if server_name not in enabled_servers:
+            deny.append(f"mcp({server_name}/*)")
+    for extra in settings.extra_denied_servers:
+        clean = extra.strip().removeprefix("mcp__").replace("__", "/").strip("/")
+        if clean:
+            deny.append(f"mcp({clean})" if "/" in clean else f"mcp({clean}/*)")
+
+    return {"allow": list(dict.fromkeys(allow)), "deny": list(dict.fromkeys(deny))}
+
+
+def _write_workspace_files(run_dir: Path, files: dict[str, str]) -> None:
+    """Write ``files`` inside ``run_dir`` while rejecting absolute paths and traversal outside ``run_dir``."""
+    root = run_dir.resolve()
+    for rel, content in files.items():
+        if not rel or Path(rel).is_absolute():
+            raise ValueError(f"Invalid relative file path: {rel!r}")
+        target = (run_dir / rel).resolve()
+        if not target.is_relative_to(root) or target == root:
+            raise ValueError(f"Path escapes workspace: {rel!r}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+
+
+def _prepare_agy_workspace(
+    settings: Settings,
+    run_id: int,
+    kind: str,
+    files: dict[str, str] | None = None,
+    cfg_dir: Path | None = None,
+) -> tuple[Path, Path]:
+    """Create an isolated run dir with optional todohub MCP plugin, session-settings.json, and extra files."""
+    from .sweep import mcp_config
+
+    settings.sweep_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = settings.sweep_dir / f"agy-{kind}-{run_id}-{uuid.uuid4().hex[:8]}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        if kind == "sweep":
+            plugin_dir = run_dir / ".agents" / "plugins" / AGY_PLUGIN_DIR_NAME
+            plugin_dir.mkdir(parents=True, exist_ok=True)
+            (plugin_dir / "plugin.json").write_text(json.dumps({"name": AGY_PLUGIN_DIR_NAME}))
+            (plugin_dir / "mcp_config.json").write_text(json.dumps(mcp_config(settings, run_id), indent=2))
+        if files:
+            _write_workspace_files(run_dir, files)
+        settings_path = run_dir / "session-settings.json"
+        settings_path.write_text(json.dumps(
+            {"permissions": antigravity_permissions(settings, kind, cfg_dir=cfg_dir)},
+            indent=2,
+        ))
+        return run_dir, settings_path
+    except Exception:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        raise
+
+
+def antigravity_command(
+    settings: Settings,
+    prompt: str,
+    settings_path: Path,
+    timeout_seconds: int,
+    model: str | None = None,
+) -> list[str]:
+    """Build the headless ``agy`` CLI invocation."""
+    return [
+        settings.agy_path,
+        "--print", prompt,
+        "--output-format", "json",
+        "--no-server",
+        "--sandbox",
+        "--disable-slash-commands",
+        "--model", model or settings.agy_model,
+        "--print-timeout", f"{timeout_seconds}s",
+        "--settings", str(settings_path),
+    ]
+
+
+def _agy_env() -> dict[str, str]:
+    """Subprocess environment for headless Antigravity with outbound Gmail mutations blocked."""
+    env = _sweep_env()
+    env["AGY_UNATTENDED"] = "1"
+    return env
+
+
+def parse_agy_json(stdout: str, returncode: int, stderr: str) -> tuple[dict, str | None]:
+    """Parse ``agy --output-format json`` stdout into a normalized result dict and optional error string."""
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError:
+        return {}, f"Antigravity exited {returncode} without JSON output: {stderr.strip()[:500]}"
+    if not isinstance(payload, dict):
+        return {}, f"Antigravity returned unexpected JSON: {stdout[:300]}"
+    text = str(payload.get("response") or payload.get("result") or "")
+    status_val = str(payload.get("status") or "")
+    is_ok = (
+        returncode == 0
+        and status_val.upper() in ("SUCCESS", "OK", "")
+        and not payload.get("is_error")
+        and not payload.get("error")
+    )
+    normalized = {
+        "result": text,
+        "num_turns": payload.get("num_turns"),
+        "total_cost_usd": payload.get("total_cost_usd"),
+        "status": status_val,
+        "conversation_id": payload.get("conversation_id"),
+        "usage": payload.get("usage"),
+    }
+    if not is_ok:
+        detail = payload.get("error") or text or stderr.strip()
+        return normalized, f"Antigravity ended with {status_val or f'exit {returncode}'}: {str(detail)[:500]}"
+    return normalized, None
+
+
+def invoke_antigravity(settings: Settings, run_id: int, prompt: str, log_path: Path, header: str) -> dict:
+    """Run headless Antigravity once for a sweep/plan/note/wrapup/capture. Never raises."""
+    out: dict = {"status": "error", "cost": None, "turns": None, "error": None, "result": {}, "connector_failure": None}
+    timeout_s = settings.timeout_minutes * 60
+    run_dir: Path | None = None
+    try:
+        run_dir, settings_path = _prepare_agy_workspace(settings, run_id, "sweep")
+        cmd = antigravity_command(settings, prompt, settings_path, timeout_s)
+        proc = subprocess.run(cmd, cwd=run_dir, env=_agy_env(), capture_output=True, text=True, timeout=timeout_s + 30)
+        log_path.write_text(
+            f"$ agy --print <prompt> ({header})\n\n"
+            f"--- prompt ---\n{prompt}\n\n--- stdout ---\n{proc.stdout}\n\n--- stderr ---\n{proc.stderr}\n"
+        )
+        normalized, err = parse_agy_json(proc.stdout, proc.returncode, proc.stderr)
+        out["result"] = normalized
+        out["turns"] = normalized.get("num_turns")
+        out["cost"] = normalized.get("total_cost_usd")
+        if err is None:
+            out["status"] = "ok"
+        else:
+            out["error"] = err
+    except FileNotFoundError:
+        out["error"] = f"Can't find Antigravity at {settings.agy_path!r}. Install agy or set sweep.agy_path in config.toml."
+    except subprocess.TimeoutExpired:
+        out["error"] = f"Timed out after {settings.timeout_minutes} minutes."
+    except (OSError, subprocess.SubprocessError) as exc:
+        out["error"] = f"Antigravity failed: {exc}"
+    finally:
+        if run_dir is not None:
+            shutil.rmtree(run_dir, ignore_errors=True)
+    return out
+
+
+def invoke_sweep(settings: Settings, run_id: int, prompt: str, log_path: Path, header: str) -> dict:
+    """Run a sweep/plan/note/wrapup/capture with the configured agent."""
+    if settings.agent == "antigravity":
+        return invoke_antigravity(settings, run_id, prompt, log_path, header)
+    from .sweep import _invoke_claude
+    return _invoke_claude(settings, run_id, prompt, log_path, header)
+
+
+def run_one_off(
+    settings: Settings,
+    kind: str,
+    prompt: str,
+    timeout: int,
+    trigger: str,
+    *,
+    claude_allowed: list[str] | None = None,
+    claude_max_turns: int = 3,
+    claude_cmd: list[str] | None = None,
+    files: dict[str, str] | None = None,
+) -> dict:
+    """Run a targeted helper (block, draft, name) using the configured agent. Raises AgentError on failure."""
+    if settings.agent != "antigravity":
+        from .sweep import ClaudeCodeError, one_off_command, run_claude_code
+
+        cmd = claude_cmd if claude_cmd is not None else one_off_command(
+            settings, prompt, claude_allowed or [], claude_max_turns,
+        )
+        try:
+            return run_claude_code(settings, cmd, timeout, trigger)
+        except ClaudeCodeError as exc:
+            raise AgentError(str(exc)) from None
+
+    db = DB(settings.db_path)
+    run_id = db.start_run(trigger, now_iso())
+    run_dir: Path | None = None
+    normalized: dict = {}
+    ok = False
+    error: str | None = None
+    try:
+        try:
+            run_dir, settings_path = _prepare_agy_workspace(settings, run_id, kind, files=files)
+        except (OSError, ValueError) as exc:
+            raise AgentError(f"Failed to prepare Antigravity workspace: {exc}") from None
+        model = AGY_FAST_MODEL if kind == "name" else settings.agy_model
+        cmd = antigravity_command(settings, prompt, settings_path, timeout, model=model)
+        try:
+            proc = subprocess.run(cmd, cwd=run_dir, env=_agy_env(), capture_output=True, text=True, timeout=timeout + 15)
+        except FileNotFoundError:
+            raise AgentError(f"Can't find Antigravity at {settings.agy_path!r}.") from None
+        except subprocess.TimeoutExpired:
+            raise AgentError(f"Antigravity did not finish in {timeout} s.") from None
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise AgentError(f"Antigravity failed: {exc}") from None
+        normalized, err = parse_agy_json(proc.stdout, proc.returncode, proc.stderr)
+        if err is not None:
+            raise AgentError(err)
+        ok = True
+        return normalized
+    except Exception as exc:
+        error = str(exc)
+        raise
+    finally:
+        if run_dir is not None:
+            shutil.rmtree(run_dir, ignore_errors=True)
+        db.finish_run(
+            run_id,
+            "ok" if ok else "error",
+            cost_usd=normalized.get("total_cost_usd"),
+            num_turns=normalized.get("num_turns"),
+            error=error if not ok else None,
+        )
+
+
+def skip_missing_sources(
+    settings: Settings,
+    db: DB,
+    run_id: int,
+    cfg_dir: Path | None = None,
+) -> tuple[Settings, dict[str, str]]:
+    """Report enabled sources the active agent can't read as failed and turn them off for this run."""
+    if settings.agent != "antigravity":
+        return connectors.skip_missing(settings, db, run_id)
+    st = check_antigravity_status(settings, cfg_dir=cfg_dir, include_models=False)
+    missing: dict[str, str] = {}
+    for source in (*AGY_PLUGIN_SOURCES, *AGY_MCP_SOURCES):
+        if not getattr(settings, SOURCE_FIELDS[source][0]):
+            continue
+        info = st["sources"].get(source) or {}
+        if not info.get("ready"):
+            detail = info.get("detail") or f"{SOURCE_LABELS[source]} is not ready in Antigravity."
+            missing[source] = detail
+            db.report_source_status(run_id, source, False, detail, None)
+    return settings.without(*missing), missing

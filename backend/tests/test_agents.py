@@ -1,8 +1,14 @@
+import io
 import json
 import subprocess
+import sys
+from pathlib import Path
 
-from todohub import agents, claude_code
+import pytest
+
+from todohub import agents, claude_code, sweep
 from todohub.config import load_settings
+from todohub.db import DB, now_iso
 
 
 def test_parse_agy_models_output():
@@ -191,3 +197,399 @@ def test_source_via_for_agent():
     assert agents.source_via("antigravity", "slack") == "Antigravity MCP"
     assert agents.source_via("antigravity", "linear") == "Linear API"
     assert agents.source_via("antigravity", "github") == "gh command"
+
+
+def test_antigravity_permissions_sweep_read_only(tmp_path):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "linear": {"url": "https://mcp.linear.app/mcp"},
+            "slack": {"command": "npx", "args": ["slack-mcp"]},
+            "other": {"command": "npx", "args": ["other-mcp"]},
+        }
+    }))
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_slack_tools = ["slack_search_public_and_private", "slack_read_thread"]
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(todohub_todo-db/*)" in perms["allow"]
+    assert "command(gmail readonly)" in perms["allow"]
+    assert "command(gcalendar readonly)" in perms["allow"]
+    assert "mcp(slack/slack_search_public_and_private)" in perms["allow"]
+    assert "mcp(slack/slack_read_thread)" in perms["allow"]
+    assert "mcp(slack/*)" not in perms["allow"]
+    assert "write_file(*)" in perms["deny"]
+    assert "command(gmail mutate)" in perms["deny"]
+    assert "command(gcalendar mutate)" in perms["deny"]
+    assert "mcp(linear/*)" in perms["deny"]
+    assert "mcp(other/*)" in perms["deny"]
+
+
+def test_antigravity_permissions_introspects_mcp_tools(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "slack": {"command": "npx", "args": ["slack-mcp"]},
+        }
+    }))
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_slack_tools = []
+    monkeypatch.setattr(
+        agents,
+        "introspect_stdio_mcp_tools",
+        lambda server_cfg, timeout=8.0: ["search_messages", "send_message", "mystery_op"],
+    )
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(slack/search_messages)" in perms["allow"]
+    assert "mcp(slack/send_message)" in perms["deny"]
+    assert "mcp(slack/mystery_op)" in perms["deny"]
+    assert "mcp(slack/*)" not in perms["allow"]
+
+
+def test_antigravity_permissions_one_off_modes():
+    s = load_settings()
+    block = agents.antigravity_permissions(s, kind="block")
+    assert block["allow"] == ["command(gcalendar readonly)", "command(gcalendar mutate focus-time)"]
+    assert "write_file(*)" in block["deny"]
+    assert "mcp(*)" in block["deny"]
+    assert "command(gcalendar mutate delete)" in block["deny"]
+
+    draft = agents.antigravity_permissions(s, kind="draft")
+    assert draft["allow"] == ["command(gmail readonly)", "command(gmail mutate create-draft)"]
+    assert "write_file(*)" in draft["deny"]
+    assert "mcp(*)" in draft["deny"]
+    assert "command(gmail mutate send)" in draft["deny"]
+
+    name = agents.antigravity_permissions(s, kind="name")
+    assert name["allow"] == []
+    assert set(name["deny"]) >= {"write_file(*)", "command(*)", "mcp(*)"}
+
+
+def test_invoke_antigravity_mounts_todohub_plugin_and_cleans_up(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_model = "gemini-4-neon-medium"
+    seen = {}
+
+    def fake_run(cmd, cwd, env, capture_output, text, timeout):
+        seen["cmd"] = cmd
+        seen["cwd"] = Path(cwd)
+        seen["env"] = env
+        plugin_dir = Path(cwd) / ".agents" / "plugins" / "todohub"
+        seen["plugin_json"] = json.loads((plugin_dir / "plugin.json").read_text())
+        seen["mcp_json"] = json.loads((plugin_dir / "mcp_config.json").read_text())
+        settings_path = Path(cmd[cmd.index("--settings") + 1])
+        seen["settings_json"] = json.loads(settings_path.read_text())
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=json.dumps({
+                "conversation_id": "abc",
+                "status": "SUCCESS",
+                "response": "Added 2 candidates.",
+                "num_turns": 4,
+                "usage": {"total_tokens": 1200},
+            }),
+            stderr="",
+        )
+
+    monkeypatch.setattr(agents.subprocess, "run", fake_run)
+    log_path = s.log_dir / "sweep-test.log"
+    s.log_dir.mkdir(parents=True, exist_ok=True)
+    out = agents.invoke_antigravity(s, run_id=42, prompt="Scan sources", log_path=log_path, header="sweep 42")
+
+    assert out["status"] == "ok"
+    assert out["turns"] == 4
+    assert out["cost"] is None
+    assert out["result"]["result"] == "Added 2 candidates."
+    assert out["connector_failure"] is None
+    assert seen["env"]["AGY_UNATTENDED"] == "1"
+    assert "--no-server" in seen["cmd"]
+    assert "--sandbox" in seen["cmd"]
+    assert "--disable-slash-commands" in seen["cmd"]
+    assert seen["cmd"][seen["cmd"].index("--model") + 1] == "gemini-4-neon-medium"
+    assert seen["plugin_json"] == {"name": "todohub"}
+    assert seen["mcp_json"]["mcpServers"]["todo-db"]["env"]["TODOHUB_RUN_ID"] == "42"
+    assert "mcp(todohub_todo-db/*)" in seen["settings_json"]["permissions"]["allow"]
+    assert not seen["cwd"].exists()
+    assert "Added 2 candidates." in log_path.read_text()
+
+
+def test_invoke_antigravity_handles_missing_binary_and_timeout(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_path = "missing-agy"
+    s.log_dir.mkdir(parents=True, exist_ok=True)
+
+    seen_cwds = []
+
+    def raise_missing(cmd, cwd, **kwargs):
+        seen_cwds.append(Path(cwd))
+        raise FileNotFoundError("no such file")
+
+    monkeypatch.setattr(agents.subprocess, "run", raise_missing)
+    out_missing = agents.invoke_antigravity(
+        s, run_id=10, prompt="Scan", log_path=s.log_dir / "missing.log", header="sweep 10",
+    )
+    assert out_missing["status"] == "error"
+    assert "missing-agy" in (out_missing["error"] or "")
+    assert len(seen_cwds) == 1 and not seen_cwds[0].exists()
+
+    def raise_timeout(cmd, cwd, **kwargs):
+        seen_cwds.append(Path(cwd))
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 1))
+
+    monkeypatch.setattr(agents.subprocess, "run", raise_timeout)
+    out_timeout = agents.invoke_antigravity(
+        s, run_id=11, prompt="Scan", log_path=s.log_dir / "timeout.log", header="sweep 11",
+    )
+    assert out_timeout["status"] == "error"
+    assert "timed out" in (out_timeout["error"] or "").lower()
+    assert len(seen_cwds) == 2 and not seen_cwds[1].exists()
+
+
+def test_run_antigravity_one_off_writes_files_and_records_run(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    seen = {}
+
+    def fake_run(cmd, cwd, env, capture_output, text, timeout):
+        seen["cwd"] = Path(cwd)
+        seen["body"] = (Path(cwd) / "draft-body.txt").read_text()
+        seen["has_plugin"] = (Path(cwd) / ".agents").exists()
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=json.dumps({
+                "status": "SUCCESS",
+                "response": "https://mail.google.com/mail/u/0/#drafts/r123",
+                "num_turns": 2,
+            }),
+            stderr="",
+        )
+
+    monkeypatch.setattr(agents.subprocess, "run", fake_run)
+    res = agents.run_one_off(s, "draft", "Create draft", 60, "draft", files={"draft-body.txt": "Line 1\nLine 2"})
+    assert seen["body"] == "Line 1\nLine 2"
+    assert seen["has_plugin"] is False
+    assert not seen["cwd"].exists()
+    assert "https://mail.google.com/mail/u/0/#drafts/r123" in res["result"]
+
+    db = DB(s.db_path)
+    runs = db.list_runs()
+    assert len(runs) == 1
+    assert runs[0]["trigger"] == "draft"
+    assert runs[0]["status"] == "ok"
+    assert runs[0]["num_turns"] == 2
+    assert runs[0]["cost_usd"] is None
+
+
+def test_skip_missing_sources_for_antigravity(tmp_home, tmp_path, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    (cfg_dir / "plugins" / "gmail").mkdir(parents=True)
+    (cfg_dir / "plugins" / "gmail" / "plugin.json").write_text('{"name": "gmail"}')
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": {}}))
+
+    monkeypatch.setattr(agents, "find_agy", lambda _: "/usr/local/bin/agy")
+    monkeypatch.setattr(
+        agents,
+        "list_agy_models",
+        lambda _: pytest.fail("skip_missing_sources should not run agy models"),
+    )
+
+    s = load_settings()
+    s.agent = "antigravity"
+    s.grain_tools = []
+    s.calendar_tools = []
+    s.hubspot_tools = []
+
+    db = DB(s.db_path)
+    run_id = db.start_run("manual", now_iso())
+    updated_settings, missing = agents.skip_missing_sources(s, db, run_id, cfg_dir=cfg_dir)
+
+    assert "slack" in missing
+    assert "gmail" not in missing
+    assert updated_settings.slack_tools == []
+    assert updated_settings.gmail_tools == s.gmail_tools
+
+    run = db.get_run(run_id, with_sources=True)
+    by_source = {src["source"]: src for src in run["sources"]}
+    assert "slack" in by_source
+    assert by_source["slack"]["ok"] is False
+    assert "slack" in (by_source["slack"]["detail"] or "").lower()
+    assert "gmail" not in by_source
+
+
+def test_introspect_stdio_mcp_tools_real_stdio_and_edge_cases(tmp_path, monkeypatch):
+    # Non-command / HTTP server config returns [].
+    assert agents.introspect_stdio_mcp_tools({"url": "https://example.com/mcp"}) == []
+    assert agents.introspect_stdio_mcp_tools({}) == []
+
+    # Real tiny python stdio MCP server that keeps stdin open and exits only after responding or on EOF.
+    server_script = tmp_path / "mcp_server.py"
+    server_script.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    msg = json.loads(line)\n"
+        "    if msg.get('id') == 1:\n"
+        "        print(json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': {}}), flush=True)\n"
+        "    elif msg.get('id') == 2:\n"
+        "        print('123', flush=True)\n"
+        "        print(json.dumps({'jsonrpc': '2.0', 'id': 2, 'result': {'tools': [{'name': 'list_channels'}, {'name': 42}, 'bad']}}), flush=True)\n"
+    )
+    tools = agents.introspect_stdio_mcp_tools({"command": sys.executable, "args": [str(server_script)]}, timeout=5.0)
+    assert tools == ["list_channels"]
+
+    # Fake Popen returning non-dict JSON stdout line followed by non-list tools.
+    class FakeProc:
+        def __init__(self, stdout_text):
+            self.stdin = io.StringIO()
+            self.stdout = io.StringIO(stdout_text)
+            self.stderr = io.StringIO()
+            self._rc = None
+
+        def poll(self):
+            return self._rc
+
+        def terminate(self):
+            self._rc = 0
+
+        def kill(self):
+            self._rc = -9
+
+        def wait(self, timeout=None):
+            self._rc = 0 if self._rc is None else self._rc
+            return self._rc
+
+    monkeypatch.setattr(
+        agents.subprocess,
+        "Popen",
+        lambda *a, **kw: FakeProc('["not-a-dict"]\n' + json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": "bad"}}) + "\n"),
+    )
+    assert agents.introspect_stdio_mcp_tools({"command": "fake-mcp"}) == []
+
+
+def test_write_workspace_files_rejects_traversal_and_cleans_up_on_failure(tmp_home):
+    s = load_settings()
+    s.sweep_dir.mkdir(parents=True, exist_ok=True)
+    before = set(s.sweep_dir.iterdir())
+
+    for bad_path in ("../escape.txt", "/abs/path.txt", "", "."):
+        with pytest.raises(ValueError):
+            agents._prepare_agy_workspace(s, run_id=99, kind="draft", files={bad_path: "x"})
+
+    assert set(s.sweep_dir.iterdir()) == before
+
+    # Unknown kind also triggers cleanup.
+    with pytest.raises(ValueError, match="Unknown Antigravity run kind"):
+        agents._prepare_agy_workspace(s, run_id=100, kind="bogus")
+
+    assert set(s.sweep_dir.iterdir()) == before
+
+
+def test_parse_agy_json_failure_modes():
+    norm, err = agents.parse_agy_json("not json", 1, "boom stderr")
+    assert norm == {}
+    assert "without JSON output" in err and "boom stderr" in err
+
+    norm, err = agents.parse_agy_json("[1, 2]", 0, "")
+    assert norm == {}
+    assert "unexpected JSON" in err
+
+    norm, err = agents.parse_agy_json(json.dumps({"status": "SUCCESS", "response": "ok"}), 2, "bad exit")
+    assert norm["result"] == "ok"
+    assert "SUCCESS" in err
+
+    norm, err = agents.parse_agy_json(json.dumps({"status": "ERROR", "response": "rate limit"}), 0, "")
+    assert "ERROR" in err and "rate limit" in err
+
+    norm, err = agents.parse_agy_json(json.dumps({"status": "SUCCESS", "is_error": True, "response": "failed"}), 0, "")
+    assert "failed" in err
+
+    norm, err = agents.parse_agy_json(json.dumps({"status": "SUCCESS", "error": "permission denied"}), 0, "")
+    assert "permission denied" in err
+
+
+def test_run_one_off_error_fast_model_and_claude_delegation(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    seen_cmds = []
+    seen_cwds = []
+
+    def fake_name_run(cmd, cwd, **kwargs):
+        seen_cmds.append(cmd)
+        seen_cwds.append(Path(cwd))
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=json.dumps({"status": "SUCCESS", "response": "login-fix", "num_turns": 1}), stderr="",
+        )
+
+    monkeypatch.setattr(agents.subprocess, "run", fake_name_run)
+    res = agents.run_one_off(s, "name", "Name this", 15, "name")
+    assert res["result"] == "login-fix"
+    assert seen_cmds[0][seen_cmds[0].index("--model") + 1] == agents.AGY_FAST_MODEL
+    assert not seen_cwds[0].exists()
+
+    # Antigravity error path records status="error" in DB and cleans up workspace.
+    def fake_fail_run(cmd, cwd, **kwargs):
+        seen_cwds.append(Path(cwd))
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=json.dumps({"status": "ERROR", "error": "quota exceeded", "num_turns": 1}), stderr="",
+        )
+
+    monkeypatch.setattr(agents.subprocess, "run", fake_fail_run)
+    with pytest.raises(agents.AgentError, match="quota exceeded"):
+        agents.run_one_off(s, "block", "Block time", 30, "block")
+    assert not seen_cwds[1].exists()
+
+    db = DB(s.db_path)
+    runs = db.list_runs()
+    assert runs[0]["trigger"] == "block"
+    assert runs[0]["status"] == "error"
+    assert "quota exceeded" in (runs[0]["error"] or "")
+
+    # Claude delegation wraps ClaudeCodeError -> AgentError.
+    s_claude = load_settings()
+    s_claude.agent = "claude"
+
+    def raise_claude_err(*args, **kwargs):
+        raise sweep.ClaudeCodeError("claude exploded")
+
+    monkeypatch.setattr(sweep, "run_claude_code", raise_claude_err)
+    with pytest.raises(agents.AgentError, match="claude exploded"):
+        agents.run_one_off(s_claude, "name", "Name", 15, "name", claude_cmd=["claude", "-p", "x"])
+
+
+def test_antigravity_permissions_empty_discovery_unknown_kind_and_flat_gcalendar(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "slack": {"url": "https://remote.slack.example/mcp"},
+        }
+    }))
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_slack_tools = []
+    s.extra_denied_servers = [" mcp__custom__tool/ ", "   ", "/"]
+    monkeypatch.setattr(agents, "introspect_stdio_mcp_tools", lambda server_cfg, timeout=8.0: [])
+
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(slack/*)" in perms["deny"]
+    assert "mcp(slack/*)" not in perms["allow"]
+    assert "command(gcalendar create)" in perms["deny"]
+    assert "command(gcalendar focus-time)" in perms["deny"]
+    assert "mcp(custom/tool)" in perms["deny"]
+
+    block = agents.antigravity_permissions(s, kind="block", cfg_dir=cfg_dir)
+    assert "command(gcalendar create)" in block["deny"]
+    assert "command(gcalendar mutate workloc-set)" in block["deny"]
+
+    draft = agents.antigravity_permissions(s, kind="draft", cfg_dir=cfg_dir)
+    assert "command(gmail mutate archive)" in draft["deny"]
+    assert "command(gmail mutate update-draft)" in draft["deny"]
+
+    with pytest.raises(ValueError, match="Unknown Antigravity run kind"):
+        agents.antigravity_permissions(s, kind="unknown", cfg_dir=cfg_dir)
