@@ -2140,7 +2140,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         clear_stale()
         run = db.latest_run("plan")
         if run and run["status"] == "running":
-            raise HTTPException(409, "Claude is already planning")
+            raise HTTPException(409, f"{settings.agent_short_name} is already planning")
         launch(["--plan"])
         return {"started": True}
 
@@ -2150,7 +2150,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         clear_stale()
         run = db.latest_run("note")
         if run and run["status"] == "running":
-            raise HTTPException(409, "Claude is already writing a note")
+            raise HTTPException(409, f"{settings.agent_short_name} is already writing a note")
         launch(["--note"])
         return {"started": True}
 
@@ -2160,7 +2160,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         clear_stale()
         run = db.latest_run("wrapup")
         if run and run["status"] == "running":
-            raise HTTPException(409, "Claude is already wrapping up")
+            raise HTTPException(409, f"{settings.agent_short_name} is already wrapping up")
         launch(["--wrapup"])
         return {"started": True}
 

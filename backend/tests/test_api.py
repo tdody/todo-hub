@@ -1352,6 +1352,24 @@ def test_brief_has_the_note_and_redo_starts_a_run(env):
     assert client.post("/api/note").status_code == 202
 
 
+def test_running_plan_note_wrapup_conflict_uses_active_agent_name():
+    settings = load_settings()
+    settings.agent = "antigravity"
+    db = DB(settings.db_path)
+    app = create_app(settings, db, linear_factory=FakeLinear, sweep_launcher=lambda args: None)
+    client = TestClient(app)
+
+    for kind, endpoint, expected in (
+        ("plan", "/api/plan", "Antigravity is already planning"),
+        ("note", "/api/note", "Antigravity is already writing a note"),
+        ("wrapup", "/api/wrapup", "Antigravity is already wrapping up"),
+    ):
+        db.start_run(kind, "x")
+        res = client.post(endpoint)
+        assert res.status_code == 409
+        assert res.json()["error"] == expected
+
+
 def test_undo_carry_and_next_today(env):
     client, db, fake, _ = env
     b = client.get("/api/brief").json()

@@ -408,9 +408,7 @@ def client_rule(settings: Settings) -> str:
     can_read_hubspot = bool(settings.hubspot_tools)
     if can_read_hubspot and settings.agent == "antigravity":
         from . import agents
-        can_read_hubspot = bool(
-            agents.match_agy_mcp_server("hubspot", settings, agents.configured_agy_mcp_servers())
-        )
+        can_read_hubspot = agents.is_agy_mcp_source_ready("hubspot", settings)
     if can_read_hubspot:
         return ("If the task is for a customer that has no name in this list, look the company up in HubSpot "
                 "(`search_crm_objects`, objectType `COMPANY`, the company name as the query, properties `name` and "

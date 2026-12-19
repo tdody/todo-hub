@@ -718,3 +718,134 @@ def test_claude_name_uses_antigravity_fast_model(tmp_home, monkeypatch):
 
     monkeypatch.setattr(agents, "run_one_off", fail_one_off)
     assert start.claude_name(s, "ENG-42", "Fix invoice totals") == "eng-42"
+
+
+def test_antigravity_permissions_deny_enabled_plugin_mcp_servers_only(tmp_path):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    (cfg_dir / "plugins" / "data-agent-kit").mkdir(parents=True)
+    (cfg_dir / "plugins" / "data-agent-kit" / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "dak-bigquery": {"command": "bq-mcp"},
+            "dak-gcs": {"url": "https://gcs.example/mcp"},
+        }
+    }))
+    (cfg_dir / "plugins" / "cloudsql-helper").mkdir(parents=True)
+    (cfg_dir / "plugins" / "cloudsql-helper" / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {"cloudsql": {"command": "sql-mcp"}}
+    }))
+    (cfg_dir / "plugins" / "disabled-plugin").mkdir(parents=True)
+    (cfg_dir / "plugins" / "disabled-plugin" / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {"secret": {"command": "secret-mcp"}}
+    }))
+    (cfg_dir / "plugins" / "gmail").mkdir(parents=True)
+    (cfg_dir / "plugins" / "gmail" / "plugin.json").write_text('{"name": "gmail"}')
+    (cfg_dir / "config.json").write_text(json.dumps({
+        "plugins": {
+            "cloudsql-helper": {"enabled": True},
+            "disabled-plugin": {"enabled": False},
+        }
+    }))
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": {}}))
+
+    assert agents.configured_agy_plugin_mcp_servers(cfg_dir) == [
+        "cloudsql-helper_cloudsql",
+        "data-agent-kit_dak-bigquery",
+        "data-agent-kit_dak-gcs",
+    ]
+
+    s = load_settings()
+    s.agent = "antigravity"
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(data-agent-kit_dak-bigquery/*)" in perms["deny"]
+    assert "mcp(data-agent-kit_dak-gcs/*)" in perms["deny"]
+    assert "mcp(cloudsql-helper_cloudsql/*)" in perms["deny"]
+    assert "mcp(disabled-plugin_secret/*)" not in perms["deny"]
+
+
+def test_antigravity_permissions_rejects_wildcards_in_explicit_tools(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "slack": {"url": "https://remote.slack.example/mcp"},
+        }
+    }))
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_slack_tools = ["*", "slack/*", "bad tool", ""]
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert not any(rule.startswith("mcp(slack/") for rule in perms["allow"])
+    assert "mcp(slack/*)" in perms["deny"]
+
+    s.agy_slack_tools = ["*", "slack_read_thread", "foo/bar", "bad tool", ""]
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(slack/slack_read_thread)" in perms["allow"]
+    assert "mcp(slack/*)" not in perms["allow"]
+    assert "mcp(slack/foo/bar)" not in perms["allow"]
+    assert "mcp(slack/bad tool)" not in perms["allow"]
+    assert "mcp(slack/*)" not in perms["deny"]
+
+    # Stdio server with explicit allowlist also denies any introspected tool outside the explicit list.
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "slack": {"command": "npx", "args": ["slack-mcp"]},
+        }
+    }))
+    monkeypatch.setattr(
+        agents,
+        "introspect_stdio_mcp_tools",
+        lambda server_cfg, timeout=8.0: ["slack_read_thread", "slack_list_channels", "slack_send_message"],
+    )
+    s.agy_slack_tools = ["*", "slack_read_thread"]
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(slack/slack_read_thread)" in perms["allow"]
+    assert "mcp(slack/*)" not in perms["allow"]
+    assert "mcp(slack/slack_list_channels)" in perms["deny"]
+    assert "mcp(slack/slack_send_message)" in perms["deny"]
+
+
+def test_check_antigravity_status_and_client_rule_remote_mcp(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {
+            "slack": {"url": "https://remote.slack.example/mcp"},
+            "hubspot": {"url": "https://remote.hubspot.example/mcp"},
+        }
+    }))
+    monkeypatch.setattr(agents, "find_agy", lambda s: "/Users/test/.local/bin/agy")
+
+    s = load_settings()
+    s.agent = "antigravity"
+    s.agy_slack_tools = []
+    s.agy_hubspot_tools = []
+
+    st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
+    assert st["sources"]["slack"]["ready"] is False
+    assert st["sources"]["slack"]["server"] == "slack"
+    assert "agy_slack_tools" in (st["sources"]["slack"]["detail"] or "")
+    assert agents.is_agy_mcp_source_ready("hubspot", s, cfg_dir=cfg_dir) is False
+
+    # Wildcard-only list still does not make a remote server ready.
+    s.agy_slack_tools = ["*"]
+    st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
+    assert st["sources"]["slack"]["ready"] is False
+    assert "agy_slack_tools" in (st["sources"]["slack"]["detail"] or "")
+
+    s.agy_slack_tools = ["slack_read_thread"]
+    s.agy_hubspot_tools = ["search_crm_objects"]
+    st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
+    assert st["sources"]["slack"]["ready"] is True
+    assert st["sources"]["slack"]["server"] == "slack"
+    assert st["sources"]["slack"]["detail"] is None
+    assert agents.is_agy_mcp_source_ready("hubspot", s, cfg_dir=cfg_dir) is True
+
+    monkeypatch.setattr(
+        agents,
+        "configured_agy_mcp_servers",
+        lambda cfg_dir=None: {"hubspot": {"url": "https://remote.hubspot.example/mcp"}},
+    )
+    s.agy_hubspot_tools = []
+    assert "search_crm_objects" not in sweep.client_rule(s)
+    s.agy_hubspot_tools = ["search_crm_objects"]
+    assert "search_crm_objects" in sweep.client_rule(s)

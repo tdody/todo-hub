@@ -183,6 +183,32 @@ def configured_agy_mcp_servers(cfg_dir: Path | None = None) -> dict[str, dict]:
     return servers if isinstance(servers, dict) else {}
 
 
+def configured_agy_plugin_mcp_servers(cfg_dir: Path | None = None) -> list[str]:
+    """Return namespaced MCP server IDs (``<plugin>_<server>``) mounted by enabled Antigravity plugins."""
+    root = cfg_dir or gemini_config_dir()
+    plugins_dir = root / "plugins"
+    if not plugins_dir.is_dir():
+        return []
+    plugins_cfg = _read_json_dict(root / "config.json").get("plugins")
+    if not isinstance(plugins_cfg, dict):
+        plugins_cfg = {}
+    servers_out: list[str] = []
+    for plugin_dir in sorted(plugins_dir.iterdir()):
+        if not plugin_dir.is_dir():
+            continue
+        entry = plugins_cfg.get(plugin_dir.name)
+        if isinstance(entry, dict) and entry.get("enabled") is False:
+            continue
+        mcp_cfg = _read_json_dict(plugin_dir / "mcp_config.json")
+        servers = mcp_cfg.get("mcpServers")
+        if not isinstance(servers, dict):
+            continue
+        for server_key in servers:
+            if isinstance(server_key, str) and server_key:
+                servers_out.append(f"{plugin_dir.name}_{server_key}")
+    return servers_out
+
+
 def match_agy_mcp_server(source: str, settings: Settings, servers: dict[str, dict]) -> str | None:
     """Find the MCP server name in ~/.gemini/config/mcp_config.json for ``source``."""
     source = source.lower()
@@ -261,15 +287,25 @@ def check_antigravity_status(
         label = SOURCE_LABELS[source]
         via = source_via("antigravity", source)
         server_name = match_agy_mcp_server(source, settings, servers)
-        if server_name:
-            sources_status[source] = {"ready": True, "via": via, "detail": None, "server": server_name}
-        else:
+        if not server_name:
             sources_status[source] = {
                 "ready": False,
                 "via": via,
                 "server": None,
                 "detail": f"No {label} MCP server in ~/.gemini/config/mcp_config.json",
             }
+        elif not _is_agy_mcp_server_ready(source, server_name, settings, servers):
+            sources_status[source] = {
+                "ready": False,
+                "via": via,
+                "server": server_name,
+                "detail": (
+                    f"Remote MCP server '{server_name}' needs read-only tools listed in "
+                    f"sweep.agy_{source}_tools in config.toml."
+                ),
+            }
+        else:
+            sources_status[source] = {"ready": True, "via": via, "detail": None, "server": server_name}
 
     if not path:
         return {
@@ -376,8 +412,38 @@ class AgentError(RuntimeError):
     """Raised when a one-off agent run (block, draft, name) fails."""
 
 
+def _is_valid_agy_tool_name(name: object) -> bool:
+    return isinstance(name, str) and bool(name) and not any(ch in "*/" or ch.isspace() for ch in name)
+
+
 def _agy_source_tools_setting(settings: Settings, source: str) -> list[str]:
-    return list(getattr(settings, f"agy_{source}_tools", []) or [])
+    raw = getattr(settings, f"agy_{source}_tools", []) or []
+    return [t for t in raw if _is_valid_agy_tool_name(t)]
+
+
+def _is_stdio_mcp_server(server_cfg: dict) -> bool:
+    return isinstance(server_cfg, dict) and isinstance(server_cfg.get("command"), str) and bool(server_cfg["command"])
+
+
+def _is_agy_mcp_server_ready(
+    source: str,
+    server_name: str,
+    settings: Settings,
+    servers: dict[str, dict],
+) -> bool:
+    server_cfg = servers.get(server_name) or {}
+    return _is_stdio_mcp_server(server_cfg) or bool(_agy_source_tools_setting(settings, source))
+
+
+def is_agy_mcp_source_ready(
+    source: str,
+    settings: Settings,
+    cfg_dir: Path | None = None,
+) -> bool:
+    """Whether an Antigravity MCP source has a configured server and can expose tools (stdio or explicit allowlist)."""
+    servers = configured_agy_mcp_servers(cfg_dir)
+    server_name = match_agy_mcp_server(source, settings, servers)
+    return bool(server_name and _is_agy_mcp_server_ready(source, server_name, settings, servers))
 
 
 def introspect_stdio_mcp_tools(server_cfg: dict, timeout: float = 8.0) -> list[str]:
@@ -467,10 +533,18 @@ def _classify_agy_mcp_tools(
     servers: dict[str, dict],
 ) -> tuple[list[str], list[str]]:
     """Return ``(allowed_rules, denied_rules)`` for an Antigravity MCP source. Never grants blind ``mcp(server/*)``."""
+    server_cfg = servers.get(server_name) or {}
     explicit = _agy_source_tools_setting(settings, source)
     if explicit:
-        return [f"mcp({server_name}/{t})" for t in explicit], []
-    discovered = introspect_stdio_mcp_tools(servers.get(server_name) or {})
+        allowed = [f"mcp({server_name}/{t})" for t in explicit]
+        denied: list[str] = []
+        if _is_stdio_mcp_server(server_cfg):
+            explicit_set = set(explicit)
+            for tool in introspect_stdio_mcp_tools(server_cfg):
+                if tool not in explicit_set:
+                    denied.append(f"mcp({server_name}/{tool})")
+        return allowed, denied
+    discovered = introspect_stdio_mcp_tools(server_cfg)
     allowed, denied = [], []
     for tool in discovered:
         rule = f"mcp({server_name}/{tool})"
@@ -514,7 +588,8 @@ def antigravity_permissions(
     else:
         deny.append("command(gcalendar)")
 
-    servers = configured_agy_mcp_servers(cfg_dir or gemini_config_dir())
+    resolved_cfg_dir = cfg_dir or gemini_config_dir()
+    servers = configured_agy_mcp_servers(resolved_cfg_dir)
     enabled_servers: set[str] = set()
     for source in AGY_MCP_SOURCES:
         if not getattr(settings, SOURCE_FIELDS[source][0]):
@@ -531,6 +606,8 @@ def antigravity_permissions(
     for server_name in servers:
         if server_name not in enabled_servers:
             deny.append(f"mcp({server_name}/*)")
+    for ns_server in configured_agy_plugin_mcp_servers(resolved_cfg_dir):
+        deny.append(f"mcp({ns_server}/*)")
     for extra in settings.extra_denied_servers:
         clean = extra.strip().removeprefix("mcp__").replace("__", "/").strip("/")
         if clean:
