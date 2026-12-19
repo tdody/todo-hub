@@ -2,6 +2,22 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.22.0
+
+- **Pick your sweep agent (Claude Code or Antigravity):** **Settings → Sweep agent** lets you switch sweeps, daily plans, midday notes, wrap-ups, link capture, Block time, Gmail drafts and session naming between **Claude Code** and **Antigravity (`agy`)**.
+  - Antigravity runs read-only during sweeps using its native `gmail` and `gcalendar` plugins alongside read-only Antigravity MCP servers in `~/.gemini/config/mcp_config.json`.
+  - The card shows live install/sign-in status, how many enabled sources are ready for each agent, a grouped **Model** picker (with **Recommended** Balanced / Fast / Deep options when using Antigravity), and one-click **Sign in…** (opening Terminal with `agy login` or `claude auth login`) or **Switch back** recovery when an agent isn't ready.
+  - First-run Setup also lets you choose between Claude Code and Antigravity, and **Settings → Sources → Prompt** warns when a custom prompt was saved for the other agent.
+- **Unified reading pane & quieter Inbox:**
+  - Client, Internal and Calendar reading panes now match Today: **Mark done** (`⌘↵`) works in all of them, **Open in Linear** (`o`) sits in the header, set due dates stay plain text until hovered or focused, and inline title/description edits support keyboard activation with a `Saving…` indicator.
+  - Active Inbox cards keep empty optional fields out of the way (with a **+ More fields** toggle) and tuck **Replied** and **Delegate…** under **⋯** so every decision row stays focused.
+- **Polish across Today, Calendar, Pull requests, Insights and keyboard navigation:**
+  - **Today** hides the **Sort by** tabs on full-bleed Morning and Night covers, adds a **Morning brief** pill on the daytime band to revisit your morning moons after **Start my day**, and recovers cleanly with **Try again** if Linear can't be reached.
+  - **Calendar** lets you click weekend days with due issues to inspect them, adds a **← Back to day** link inside Month popovers, and lets you browse two weeks earlier.
+  - **Pull requests** keeps titles readable on narrow `760px` windows (hiding **Comments** at `≤780px` and showing Client / project inline below `1120px`), makes selected-row **Review** and **Hide** buttons reachable by keyboard, and adds **Try again** on GitHub errors.
+  - **Insights** marks **Cost this week** with a **History ↗** cue, wraps wide tables cleanly, and explains `–` cost rows for Antigravity runs.
+  - **Shortcuts (`?`)** are now grouped into a two-column sheet with the current view first; modals trap keyboard focus; page tabs support `←`/`→`; and contrast, `760×520` minimum-window layouts, and macOS Reduce motion have been tightened across Light, Dark and all Daylight phases.
+
 ## v0.21.3
 
 - **Replies in your Slack threads:** the sweep now reads the replies in channel threads that you started or joined, also when a reply does not @-mention you. This includes shared channels with clients. A Slack prompt of your own in **Settings → Sources → Prompt** does not get this change.
