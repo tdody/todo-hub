@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -85,6 +86,7 @@ AGY_SOURCE_VIA = {
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _MODEL_LINE_RE = re.compile(r"^([a-z0-9][a-z0-9._-]+)\s{2,}(.+)$")
+_AUTH_ERR_RE = re.compile(r"login|sign[ -]?in|unauthenticated|not authenticated|credential|token", re.IGNORECASE)
 
 
 def source_via(provider: str, source_key: str) -> str:
@@ -120,9 +122,14 @@ def _sweep_env() -> dict[str, str]:
     return _env()
 
 
+def _resolve_agy_path(settings: Settings) -> str:
+    """Expand ``~`` in ``settings.agy_path`` so ``~/.local/bin/agy`` works in ``which`` and ``subprocess``."""
+    return os.path.expanduser(settings.agy_path)
+
+
 def find_agy(settings: Settings) -> str | None:
     """Antigravity CLI's full path on the sweep PATH, or None if not found."""
-    return shutil.which(settings.agy_path, path=_sweep_env()["PATH"])
+    return shutil.which(_resolve_agy_path(settings), path=_sweep_env()["PATH"])
 
 
 def parse_agy_models(stdout: str) -> list[dict]:
@@ -141,11 +148,14 @@ def parse_agy_models(stdout: str) -> list[dict]:
     return models
 
 
-def list_agy_models(settings: Settings, timeout: int = 8) -> list[dict]:
-    """Run ``agy models`` and parse available models, falling back to ``FALLBACK_AGY_MODELS``."""
+def probe_agy_models(settings: Settings, timeout: int = 8) -> tuple[bool, list[dict], str]:
+    """Run ``agy models`` and return ``(ok, models, error_detail)``.
+
+    ``ok`` is False when ``agy`` is missing, signed out, or fails to list models.
+    """
     agy = find_agy(settings)
     if not agy:
-        return list(FALLBACK_AGY_MODELS)
+        return False, list(FALLBACK_AGY_MODELS), f"Not installed · {settings.agy_path} not found"
     try:
         proc = subprocess.run(
             [agy, "models"],
@@ -156,11 +166,21 @@ def list_agy_models(settings: Settings, timeout: int = 8) -> list[dict]:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("Failed to list Antigravity models via %s: %s", agy, exc)
-        return list(FALLBACK_AGY_MODELS)
+        return False, list(FALLBACK_AGY_MODELS), f"Couldn't check Antigravity: {exc}"
     if proc.returncode != 0:
-        log.warning("`%s models` exited with %s: %s", agy, proc.returncode, (proc.stderr or "").strip())
-        return list(FALLBACK_AGY_MODELS)
-    return parse_agy_models(proc.stdout) or list(FALLBACK_AGY_MODELS)
+        combined = f"{(proc.stderr or '').strip()} {(proc.stdout or '').strip()}".strip()
+        log.warning("`%s models` exited with %s: %s", agy, proc.returncode, combined[:300])
+        if _AUTH_ERR_RE.search(combined):
+            return False, list(FALLBACK_AGY_MODELS), "Signed out · run agy login"
+        detail = f"Not ready · {combined[:120]}" if combined else f"Not ready · agy exited with {proc.returncode}"
+        return False, list(FALLBACK_AGY_MODELS), detail
+    return True, parse_agy_models(proc.stdout) or list(FALLBACK_AGY_MODELS), ""
+
+
+def list_agy_models(settings: Settings, timeout: int = 8) -> list[dict]:
+    """Run ``agy models`` and parse available models, falling back to ``FALLBACK_AGY_MODELS``."""
+    _ok, models, _err = probe_agy_models(settings, timeout=timeout)
+    return models
 
 
 def _read_json_dict(path: Path) -> dict:
@@ -183,6 +203,14 @@ def configured_agy_mcp_servers(cfg_dir: Path | None = None) -> dict[str, dict]:
     return servers if isinstance(servers, dict) else {}
 
 
+def _is_plugin_enabled(plugin_dir: Path, plugins_cfg: dict) -> bool:
+    """Whether an installed plugin is active: config.json ``enabled`` wins, else plugin.json ``disabled``."""
+    entry = plugins_cfg.get(plugin_dir.name) if isinstance(plugins_cfg, dict) else None
+    if isinstance(entry, dict) and isinstance(entry.get("enabled"), bool):
+        return entry["enabled"]
+    return not bool(_read_json_dict(plugin_dir / "plugin.json").get("disabled"))
+
+
 def configured_agy_plugin_mcp_servers(cfg_dir: Path | None = None) -> list[str]:
     """Return namespaced MCP server IDs (``<plugin>_<server>``) mounted by enabled Antigravity plugins."""
     root = cfg_dir or gemini_config_dir()
@@ -196,8 +224,7 @@ def configured_agy_plugin_mcp_servers(cfg_dir: Path | None = None) -> list[str]:
     for plugin_dir in sorted(plugins_dir.iterdir()):
         if not plugin_dir.is_dir():
             continue
-        entry = plugins_cfg.get(plugin_dir.name)
-        if isinstance(entry, dict) and entry.get("enabled") is False:
+        if not _is_plugin_enabled(plugin_dir, plugins_cfg):
             continue
         mcp_cfg = _read_json_dict(plugin_dir / "mcp_config.json")
         servers = mcp_cfg.get("mcpServers")
@@ -266,15 +293,13 @@ def check_antigravity_status(
         via = source_via("antigravity", source)
         plugin_dir = cfg_dir / "plugins" / plugin_name
         installed = plugin_dir.is_dir()
-        entry = plugins_cfg.get(plugin_name) if isinstance(plugins_cfg, dict) else None
-        disabled = isinstance(entry, dict) and entry.get("enabled") is False
         if not installed:
             sources_status[source] = {
                 "ready": False,
                 "via": via,
                 "detail": f"Antigravity {plugin_name} plugin is not installed. Run `agy plugin install {plugin_name}`.",
             }
-        elif disabled:
+        elif not _is_plugin_enabled(plugin_dir, plugins_cfg):
             sources_status[source] = {
                 "ready": False,
                 "via": via,
@@ -317,15 +342,23 @@ def check_antigravity_status(
             "sources": sources_status,
         }
 
-    models = _with_saved_model(
-        list_agy_models(settings) if include_models else FALLBACK_AGY_MODELS,
-        settings.agy_model,
-    )
+    if not include_models:
+        return {
+            "installed": True,
+            "ready": True,
+            "path": claude_code.tilde(path),
+            "detail": f"Ready · {claude_code.tilde(path)}",
+            "models": _with_saved_model(FALLBACK_AGY_MODELS, settings.agy_model),
+            "sources": sources_status,
+        }
+
+    probe_ok, raw_models, probe_err = probe_agy_models(settings)
+    models = _with_saved_model(raw_models, settings.agy_model)
     return {
         "installed": True,
-        "ready": True,
+        "ready": probe_ok,
         "path": claude_code.tilde(path),
-        "detail": f"Ready · {claude_code.tilde(path)}",
+        "detail": f"Ready · {claude_code.tilde(path)}" if probe_ok else probe_err,
         "models": models,
         "sources": sources_status,
     }
@@ -475,7 +508,7 @@ def introspect_stdio_mcp_tools(server_cfg: dict, timeout: float = 8.0) -> list[s
             [cmd, *args],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             env=env,
             text=True,
         )
@@ -559,6 +592,7 @@ def antigravity_permissions(
     settings: Settings,
     kind: str,
     cfg_dir: Path | None = None,
+    include_source_mcps: bool = True,
 ) -> dict[str, list[str]]:
     """Build ``permissions`` ({allow, deny}) for ``agy --settings`` according to run ``kind``."""
     if kind == "block":
@@ -576,10 +610,10 @@ def antigravity_permissions(
     if kind != "sweep":
         raise ValueError(f"Unknown Antigravity run kind: {kind!r}")
 
-    # Sweep: strictly read-only + todohub_todo-db.
+    # Sweep (or plan/note/wrapup with include_source_mcps=False): strictly read-only + todohub_todo-db.
     allow = [f"mcp({AGY_TODO_DB_SERVER}/*)"]
     deny = list(_AGY_SWEEP_DENY_BASE)
-    if settings.gmail_tools:
+    if include_source_mcps and settings.gmail_tools:
         allow.append("command(gmail readonly)")
     else:
         deny.append("command(gmail)")
@@ -591,17 +625,18 @@ def antigravity_permissions(
     resolved_cfg_dir = cfg_dir or gemini_config_dir()
     servers = configured_agy_mcp_servers(resolved_cfg_dir)
     enabled_servers: set[str] = set()
-    for source in AGY_MCP_SOURCES:
-        if not getattr(settings, SOURCE_FIELDS[source][0]):
-            continue
-        server_name = match_agy_mcp_server(source, settings, servers)
-        if not server_name:
-            continue
-        src_allow, src_deny = _classify_agy_mcp_tools(source, server_name, settings, servers)
-        if src_allow:
-            enabled_servers.add(server_name)
-        allow.extend(src_allow)
-        deny.extend(src_deny)
+    if include_source_mcps:
+        for source in AGY_MCP_SOURCES:
+            if not getattr(settings, SOURCE_FIELDS[source][0]):
+                continue
+            server_name = match_agy_mcp_server(source, settings, servers)
+            if not server_name:
+                continue
+            src_allow, src_deny = _classify_agy_mcp_tools(source, server_name, settings, servers)
+            if src_allow:
+                enabled_servers.add(server_name)
+            allow.extend(src_allow)
+            deny.extend(src_deny)
 
     for server_name in servers:
         if server_name not in enabled_servers:
@@ -635,6 +670,7 @@ def _prepare_agy_workspace(
     kind: str,
     files: dict[str, str] | None = None,
     cfg_dir: Path | None = None,
+    include_source_mcps: bool = True,
 ) -> tuple[Path, Path]:
     """Create an isolated run dir with optional todohub MCP plugin, session-settings.json, and extra files."""
     from .sweep import mcp_config
@@ -647,12 +683,21 @@ def _prepare_agy_workspace(
             plugin_dir = run_dir / ".agents" / "plugins" / AGY_PLUGIN_DIR_NAME
             plugin_dir.mkdir(parents=True, exist_ok=True)
             (plugin_dir / "plugin.json").write_text(json.dumps({"name": AGY_PLUGIN_DIR_NAME}))
-            (plugin_dir / "mcp_config.json").write_text(json.dumps(mcp_config(settings, run_id), indent=2))
+            # Antigravity's stdio mcp_config.json schema uses command/args/env (no Claude "type" key).
+            agy_mcp = {
+                "mcpServers": {
+                    name: {k: v for k, v in srv.items() if k != "type"}
+                    for name, srv in mcp_config(settings, run_id).get("mcpServers", {}).items()
+                }
+            }
+            (plugin_dir / "mcp_config.json").write_text(json.dumps(agy_mcp, indent=2))
         if files:
             _write_workspace_files(run_dir, files)
         settings_path = run_dir / "session-settings.json"
         settings_path.write_text(json.dumps(
-            {"permissions": antigravity_permissions(settings, kind, cfg_dir=cfg_dir)},
+            {"permissions": antigravity_permissions(
+                settings, kind, cfg_dir=cfg_dir, include_source_mcps=include_source_mcps,
+            )},
             indent=2,
         ))
         return run_dir, settings_path
@@ -670,7 +715,7 @@ def antigravity_command(
 ) -> list[str]:
     """Build the headless ``agy`` CLI invocation."""
     return [
-        settings.agy_path,
+        _resolve_agy_path(settings),
         "--print", prompt,
         "--output-format", "json",
         "--no-server",
@@ -719,13 +764,23 @@ def parse_agy_json(stdout: str, returncode: int, stderr: str) -> tuple[dict, str
     return normalized, None
 
 
-def invoke_antigravity(settings: Settings, run_id: int, prompt: str, log_path: Path, header: str) -> dict:
+def invoke_antigravity(
+    settings: Settings,
+    run_id: int,
+    prompt: str,
+    log_path: Path,
+    header: str,
+    *,
+    include_source_mcps: bool = True,
+) -> dict:
     """Run headless Antigravity once for a sweep/plan/note/wrapup/capture. Never raises."""
     out: dict = {"status": "error", "cost": None, "turns": None, "error": None, "result": {}, "connector_failure": None}
     timeout_s = settings.timeout_minutes * 60
     run_dir: Path | None = None
     try:
-        run_dir, settings_path = _prepare_agy_workspace(settings, run_id, "sweep")
+        run_dir, settings_path = _prepare_agy_workspace(
+            settings, run_id, "sweep", include_source_mcps=include_source_mcps,
+        )
         cmd = antigravity_command(settings, prompt, settings_path, timeout_s)
         proc = subprocess.run(cmd, cwd=run_dir, env=_agy_env(), capture_output=True, text=True, timeout=timeout_s + 30)
         log_path.write_text(
@@ -752,10 +807,20 @@ def invoke_antigravity(settings: Settings, run_id: int, prompt: str, log_path: P
     return out
 
 
-def invoke_sweep(settings: Settings, run_id: int, prompt: str, log_path: Path, header: str) -> dict:
+def invoke_sweep(
+    settings: Settings,
+    run_id: int,
+    prompt: str,
+    log_path: Path,
+    header: str,
+    *,
+    include_source_mcps: bool = True,
+) -> dict:
     """Run a sweep/plan/note/wrapup/capture with the configured agent."""
     if settings.agent == "antigravity":
-        return invoke_antigravity(settings, run_id, prompt, log_path, header)
+        return invoke_antigravity(
+            settings, run_id, prompt, log_path, header, include_source_mcps=include_source_mcps,
+        )
     from .sweep import _invoke_claude
     return _invoke_claude(settings, run_id, prompt, log_path, header)
 

@@ -90,11 +90,22 @@ def test_setup_state_reports_antigravity(monkeypatch):
     c = client()
     data = c.get("/api/setup").json()
     assert data["agent"] == "claude"
-    assert data["antigravity"] == {"path": None, "installed": False, "ready": False}
+    assert data["antigravity"]["installed"] is False
+    assert data["antigravity"]["ready"] is False
+    assert data["antigravity"]["path"] is None
+
     monkeypatch.setattr(agents, "find_agy", lambda settings: str(Path.home() / ".local/bin/agy"))
+    monkeypatch.setattr(agents, "probe_agy_models", lambda settings, timeout=8: (False, agents.FALLBACK_AGY_MODELS, "Signed out · run agy login"))
     data = c.get("/api/setup").json()
-    assert data["agent"] == "claude"
-    assert data["antigravity"] == {"path": "~/.local/bin/agy", "installed": True, "ready": True}
+    assert data["antigravity"] == {
+        "path": "~/.local/bin/agy", "installed": True, "ready": False, "detail": "Signed out · run agy login",
+    }
+
+    monkeypatch.setattr(agents, "probe_agy_models", lambda settings, timeout=8: (True, agents.FALLBACK_AGY_MODELS, ""))
+    data = c.get("/api/setup").json()
+    assert data["antigravity"]["path"] == "~/.local/bin/agy"
+    assert data["antigravity"]["installed"] is True
+    assert data["antigravity"]["ready"] is True
 
 
 def test_a_good_key_is_saved_and_never_sent_back(keychain):

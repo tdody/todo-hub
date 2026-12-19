@@ -1041,3 +1041,30 @@ def test_run_sweep_dispatches_to_antigravity(tmp_home, monkeypatch):
     assert run["status"] == "ok"
     assert seen["agent"] == "antigravity"
     assert "gmail readonly" in seen["prompt"]
+
+
+def test_run_sweep_skips_llm_when_all_sources_missing(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    s.gmail_tools = []
+    s.calendar_tools = []
+    s.linear_mentions = False
+    s.github_reviews = False
+
+    def fake_skip(settings, db, run_id, cfg_dir=None):
+        missing = {"slack": "No Slack MCP server", "grain": "No Grain MCP server", "hubspot": "No HubSpot MCP server"}
+        for k, v in missing.items():
+            db.report_source_status(run_id, k, False, v, None)
+        return settings.without(*missing), missing
+
+    monkeypatch.setattr(agents, "skip_missing_sources", fake_skip)
+    monkeypatch.setattr(sweep, "refresh_linear_context", lambda settings, db: [])
+    monkeypatch.setattr(sweep, "recheck_pending", lambda settings, db, open_issues: 0)
+    monkeypatch.setattr(sweep.plan, "plan_due", lambda db: False)
+    monkeypatch.setattr(sweep.note, "note_due", lambda db: False)
+    monkeypatch.setattr(sweep.wrapup, "wrapup_due", lambda db: False)
+    monkeypatch.setattr(agents, "invoke_sweep", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("LLM must not run")))
+
+    run = sweep.run_sweep(s, trigger="manual")
+    assert run["status"] == "error"
+    assert "No Slack MCP server" in (run["error"] or "")

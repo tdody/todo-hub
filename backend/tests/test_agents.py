@@ -158,8 +158,8 @@ def test_check_antigravity_status_plugins_and_mcp(tmp_path, monkeypatch):
     monkeypatch.setattr(agents, "find_agy", lambda s: "/Users/test/.local/bin/agy")
     monkeypatch.setattr(
         agents,
-        "list_agy_models",
-        lambda s: [{"value": "gemini-4-neon-medium", "label": "Gemini Neon (Medium)"}],
+        "probe_agy_models",
+        lambda s, timeout=8: (True, [{"value": "gemini-4-neon-medium", "label": "Gemini Neon (Medium)"}], ""),
     )
 
     s = load_settings()
@@ -849,3 +849,83 @@ def test_check_antigravity_status_and_client_rule_remote_mcp(tmp_path, monkeypat
     assert "search_crm_objects" not in sweep.client_rule(s)
     s.agy_hubspot_tools = ["search_crm_objects"]
     assert "search_crm_objects" in sweep.client_rule(s)
+
+
+def test_check_antigravity_status_signed_out_marks_not_ready(tmp_path, monkeypatch):
+    s = load_settings()
+    monkeypatch.setattr(agents, "find_agy", lambda _: "/Users/test/.local/bin/agy")
+    monkeypatch.setattr(
+        agents.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="Error: not authenticated, run agy login"),
+    )
+    st = agents.check_antigravity_status(s, cfg_dir=tmp_path / "empty")
+    assert st["installed"] is True
+    assert st["ready"] is False
+    assert "signed out" in st["detail"].lower()
+
+
+def test_agy_path_expands_tilde(tmp_path, monkeypatch):
+    fake_home = tmp_path / "home_dir"
+    bin_dir = fake_home / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    agy_bin = bin_dir / "agy"
+    agy_bin.write_text("#!/bin/sh\nexit 0\n")
+    agy_bin.chmod(0o755)
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    s = load_settings()
+    s.agy_path = "~/.local/bin/agy"
+    assert agents.find_agy(s) == str(agy_bin)
+    cmd = agents.antigravity_command(s, "hi", tmp_path / "s.json", 30)
+    assert cmd[0] == str(agy_bin)
+
+
+def test_plugin_json_disabled_respected(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    for name, body in (
+        ("gmail", {"name": "gmail", "disabled": True}),
+        ("gcalendar", {"name": "gcalendar", "disabled": True}),
+        ("extra-off", {"name": "extra-off", "disabled": True}),
+    ):
+        d = cfg_dir / "plugins" / name
+        d.mkdir(parents=True)
+        (d / "plugin.json").write_text(json.dumps(body))
+    (cfg_dir / "plugins" / "extra-off" / "mcp_config.json").write_text(json.dumps({"mcpServers": {"db": {"command": "x"}}}))
+    # config.json overrides gcalendar back on, leaves gmail and extra-off at their plugin.json defaults
+    (cfg_dir / "config.json").write_text(json.dumps({"plugins": {"gcalendar": {"enabled": True}}}))
+    monkeypatch.setattr(agents, "find_agy", lambda _: "/usr/local/bin/agy")
+
+    s = load_settings()
+    st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
+    assert st["sources"]["gmail"]["ready"] is False
+    assert "disabled" in (st["sources"]["gmail"]["detail"] or "").lower()
+    assert st["sources"]["calendar"]["ready"] is True
+    assert agents.configured_agy_plugin_mcp_servers(cfg_dir) == []
+
+
+def test_antigravity_permissions_skip_source_mcps_and_strip_stdio_type(tmp_path, tmp_home, monkeypatch):
+    cfg_dir = tmp_path / ".gemini" / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "mcp_config.json").write_text(json.dumps({
+        "mcpServers": {"slack": {"command": "npx", "args": ["slack-mcp"]}},
+    }))
+    called = []
+    monkeypatch.setattr(agents, "introspect_stdio_mcp_tools", lambda *a, **kw: called.append(1) or ["search_messages"])
+
+    s = load_settings()
+    s.agent = "antigravity"
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir, include_source_mcps=False)
+    assert called == []
+    assert "mcp(slack/*)" in perms["deny"]
+    assert "command(gmail)" in perms["deny"]
+    assert "mcp(todohub_todo-db/*)" in perms["allow"]
+
+    run_dir, _ = agents._prepare_agy_workspace(s, 7, "sweep", cfg_dir=cfg_dir, include_source_mcps=False)
+    try:
+        mcp = json.loads((run_dir / ".agents" / "plugins" / "todohub" / "mcp_config.json").read_text())
+        assert "type" not in mcp["mcpServers"]["todo-db"]
+        assert "command" in mcp["mcpServers"]["todo-db"]
+    finally:
+        import shutil as _sh
+        _sh.rmtree(run_dir, ignore_errors=True)

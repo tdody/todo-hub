@@ -210,15 +210,15 @@ class PeriscopeResumeIn(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)   # from the options' session; periscope checks it is a UUID
 
 
-# The Settings page's sources, in the order it lists them: key, name, what it reads, how.
+# The Settings page's sources, in the order it lists them: key, name, what it reads.
 SOURCE_INFO = [
-    ("slack", "Slack", "Direct asks and mentions", "claude.ai connector"),
-    ("gmail", "Email", "Someone asking you for something", "Gmail · claude.ai connector"),
-    ("grain", "Grain", "Meeting action items", "claude.ai connector"),
-    ("calendar", "Calendar", "Meetings and free time", "Google Calendar · claude.ai connector"),
-    ("hubspot", "HubSpot", "Tickets and notes waiting on you", "claude.ai connector"),
-    ("linear", "Linear mentions", "Where someone @-mentions you", "Linear API"),
-    ("github", "GitHub reviews", "PRs waiting on your review", "gh command"),
+    ("slack", "Slack", "Direct asks and mentions"),
+    ("gmail", "Email", "Someone asking you for something"),
+    ("grain", "Grain", "Meeting action items"),
+    ("calendar", "Calendar", "Meetings and free time"),
+    ("hubspot", "HubSpot", "Tickets and notes waiting on you"),
+    ("linear", "Linear mentions", "Where someone @-mentions you"),
+    ("github", "GitHub reviews", "PRs waiting on your review"),
 ]
 
 
@@ -348,6 +348,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     cache: dict = {"meta": None, "at": 0.0, "teams": []}
     lock = threading.Lock()
+    overrides_lock = threading.Lock()
     agent_status_cache: dict = {"statuses": None, "at": 0.0, "gen": 0}
     agent_status_lock = threading.Lock()
     create_lock = threading.Lock()   # one check-and-create of a client label or project at a time
@@ -553,6 +554,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def save_override(**sections) -> None:
         """Write these sections of settings.json in one write. A dict merges into a section that is a map of keys."""
+        with overrides_lock:
+            _save_override_unlocked(**sections)
+
+    def _save_override_unlocked(**sections) -> None:
         data = read_overrides()
         for section, value in sections.items():
             if (isinstance(value, dict) and isinstance(data.get(section), dict)
@@ -595,7 +600,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {
             "sources": [{"key": k, "name": name, "reads": reads, "via": agents.source_via(settings.agent, k),
                          "state": source_state(settings, k), "status": status.get(k), "prompt": prompt(k)}
-                        for k, name, reads, _via in SOURCE_INFO
+                        for k, name, reads in SOURCE_INFO
                         if k != "github" or settings.dev_tools],
             "agent": {
                 "provider": settings.agent,
@@ -648,21 +653,27 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_agent(body: AgentIn) -> dict:
         if body.provider is not None and body.provider not in VALID_AGENTS:
             raise HTTPException(400, f"Unknown agent {body.provider!r}")
-        provider = body.provider if body.provider is not None else settings.agent
-        agent_patch: dict = {}
-        if body.provider is not None:
-            agent_patch["provider"] = provider
+        model: str | None = None
         if body.model is not None:
             model = body.model.strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}", model):
                 raise HTTPException(400, "Invalid model name.")
-            existing_agent = read_overrides().get("agent")
-            existing_models = (existing_agent.get("models")
-                               if isinstance(existing_agent, dict) and isinstance(existing_agent.get("models"), dict)
-                               else {})
-            agent_patch["models"] = {**existing_models, provider: model}
-        if agent_patch:
-            save_override(agent=agent_patch)
+        changed = False
+        with overrides_lock:
+            provider = body.provider if body.provider is not None else settings.agent
+            agent_patch: dict = {}
+            if body.provider is not None:
+                agent_patch["provider"] = provider
+            if model is not None:
+                existing_agent = read_overrides().get("agent")
+                existing_models = (existing_agent.get("models")
+                                   if isinstance(existing_agent, dict) and isinstance(existing_agent.get("models"), dict)
+                                   else {})
+                agent_patch["models"] = {**existing_models, provider: model}
+            if agent_patch:
+                _save_override_unlocked(agent=agent_patch)
+                changed = True
+        if changed:
             with agent_status_lock:
                 agent_status_cache["statuses"] = None
                 agent_status_cache["at"] = 0.0
@@ -751,9 +762,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             claude = claude_code.find_claude(settings)
             return claude, claude_code.auth_status(settings) if claude else {}
 
+        def agy_check() -> dict:
+            st = agents.check_antigravity_status(settings)
+            return {"path": st["path"], "installed": st["installed"], "ready": st["ready"], "detail": st["detail"]}
+
         with ThreadPoolExecutor(4) as pool:
             claude_future = pool.submit(claude_check)
-            agy_future = pool.submit(agents.find_agy, settings)
+            agy_future = pool.submit(agy_check)
             desktop = pool.submit(claude_desktop.is_installed)
             gh = pool.submit(gh_state, settings) if settings.dev_tools else None
             try:
@@ -770,15 +785,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 finally:
                     client.close()
         claude, status = claude_future.result()
-        agy_path = agy_future.result()
         return {
             "linear": linear,
             "team_key": settings.team_key,
             "agent": settings.agent,
             "claude_code": {"path": claude and claude_code.tilde(claude), "signed_in": status.get("loggedIn") is True,
                             "email": status.get("email"), "org": status.get("orgName")},
-            "antigravity": {"path": agy_path and claude_code.tilde(agy_path), "installed": bool(agy_path),
-                            "ready": bool(agy_path)},
+            "antigravity": agy_future.result(),
             "claude_desktop": desktop.result(),
             "gh": {"needed": settings.dev_tools, "state": gh.result() if gh else None},
         }

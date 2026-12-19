@@ -387,8 +387,10 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
   const activeOpt = agent.options.find((o) => o.key === provider) ?? agent.options[0];
   const activeStatus = agentStatuses?.[provider];
 
+  const agentBusy = busy === "agent" || busy === "agent-model";
+
   const selectAgent = (opt: AgentOption) => {
-    if (opt.key === provider || busy === "agent") return;
+    if (opt.key === provider || agentBusy) return;
     let ok = false;
     void save("agent", ctx, async () => {
       const saved = await api.setAgent({ provider: opt.key });
@@ -414,13 +416,13 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
         role: "radio",
         "aria-checked": String(active),
         tabIndex: opt === activeOpt ? 0 : -1,
-        disabled: busy === "agent",
+        disabled: agentBusy,
         "data-focus": `agent-${opt.key}`,
         onclick: () => selectAgent(opt),
         onkeydown: (e: KeyboardEvent) => {
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
           e.preventDefault();
-          if (busy === "agent" || !agent.options.length) return;
+          if (agentBusy || !agent.options.length) return;
           const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
           const nextOpt = agent.options[(idx + delta + agent.options.length) % agent.options.length];
           const nextBtn = (e.currentTarget as HTMLElement).closest(".set-agents")

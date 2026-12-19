@@ -853,6 +853,9 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         note_ctx = note.gather(settings, db) if not only and note.note_due(db) else None
         # The first sweep from 3 PM (the 4 PM one) also writes the wrap-up (see wrapup.py).
         wrap_ctx = wrapup.gather(settings, db) if not only and wrapup.wrapup_due(db) else None
+        if missing and not settings.enabled_sources() and not (plan_ctx or note_ctx or wrap_ctx):
+            db.finish_run(run_id, "error", error="; ".join(missing.values())[:500])
+            return db.get_run(run_id, with_sources=True) or {}
         agenda_from_this_run = read_calendar and bool(settings.calendar_tools)
         replied_since = (datetime.now(timezone.utc) - timedelta(days=REPLIED_WATCH_DAYS)).replace(microsecond=0)
         replied = db.replied_threads(replied_since.isoformat(),
@@ -952,7 +955,10 @@ def run_plan(settings: Settings) -> dict:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to plan from.")
             return db.get_run(run_id) or {}
         from . import agents
-        out = agents.invoke_sweep(settings, run_id, build_plan_prompt(settings, user, ctx), log_path, f"plan {run_id}")
+        out = agents.invoke_sweep(
+            settings, run_id, build_plan_prompt(settings, user, ctx), log_path, f"plan {run_id}",
+            include_source_mcps=False,
+        )
         saved = (db.get_meta("plans", {}) or {}).get(ctx["today"].isoformat(), {}).get("run_id") == run_id
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:
@@ -982,7 +988,10 @@ def run_note(settings: Settings) -> dict:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to write the note from.")
             return db.get_run(run_id) or {}
         from . import agents
-        out = agents.invoke_sweep(settings, run_id, build_note_prompt(settings, user, ctx), log_path, f"note {run_id}")
+        out = agents.invoke_sweep(
+            settings, run_id, build_note_prompt(settings, user, ctx), log_path, f"note {run_id}",
+            include_source_mcps=False,
+        )
         saved = (db.get_meta("notes", {}) or {}).get(ctx["today"].isoformat(), {}).get("run_id") == run_id
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:
@@ -1010,7 +1019,10 @@ def run_wrapup(settings: Settings) -> dict:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to wrap up.")
             return db.get_run(run_id) or {}
         from . import agents
-        out = agents.invoke_sweep(settings, run_id, build_wrapup_prompt(settings, user, ctx), log_path, f"wrap-up {run_id}")
+        out = agents.invoke_sweep(
+            settings, run_id, build_wrapup_prompt(settings, user, ctx), log_path, f"wrap-up {run_id}",
+            include_source_mcps=False,
+        )
         saved = (db.get_meta("wrapups", {}) or {}).get(ctx["today"].isoformat(), {}).get("run_id") == run_id
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:

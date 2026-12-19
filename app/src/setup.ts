@@ -109,13 +109,13 @@ function steps(): Step[] {
     },
     {
       id: "agent", name: "Sweep agent", short: "Sweep agent", need: true,
-      mark: provider === "antigravity" ? (agy?.ready ? "ok" : "todo")
+      mark: provider === "antigravity" ? (agy?.ready ? "ok" : agy?.installed ? "fix" : "todo")
         : !cc.path ? "todo" : cc.signed_in ? "ok" : "fix",
       why: provider === "antigravity"
         ? "The sweep, the morning plan and capture run in Antigravity (agy)."
         : "The sweep, the morning plan and capture run in Claude Code, signed in with your Claude account.",
       status: provider === "antigravity"
-        ? (agy?.ready ? "Ready." : "Antigravity (agy) not found on this Mac.")
+        ? (agy?.ready ? "Ready." : agy?.installed ? (agy.detail || "Installed, but not signed in.") : "Antigravity (agy) not found on this Mac.")
         : !cc.path ? "Not found on this Mac."
         : cc.signed_in ? `Signed in as ${cc.email ?? "your Claude account"}${cc.org ? ` (${cc.org})` : ""}.`
         : "Installed, but not signed in.",
@@ -212,6 +212,11 @@ function agentBody(): (Node | string)[] {
   if (provider === "antigravity") {
     const agy = s.antigravity;
     if (agy?.ready) return [toggle, h("div", { class: "su-hint" }, agy.path ?? "")];
+    if (agy?.installed) return [
+      toggle,
+      h("div", { class: "su-field" }, again),
+      h("div", { class: "su-hint" }, "In Terminal, run `agy login` to sign in, then click Check again."),
+    ];
     return [
       toggle,
       h("div", { class: "su-field" }, again),

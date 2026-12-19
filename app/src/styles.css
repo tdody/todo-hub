@@ -1914,7 +1914,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
   display: flex; flex-direction: column; gap: 5px; align-items: stretch;
   transition: border-color .12s, background-color .12s, box-shadow .12s;
 }
-.set-agent:hover:not(:disabled) { filter: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 3%, var(--surface)); }
+.set-agent:not(.on):hover:not(:disabled) { filter: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 3%, var(--surface)); }
 .set-agent.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
 .set-agent.missing:not(.on) { background: var(--surface-2); }
 .set-agent.missing:not(.on) .set-agent-id { color: var(--muted); }

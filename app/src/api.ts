@@ -320,7 +320,7 @@ export interface SetupState {
   claude_desktop: boolean;
   gh: { needed: boolean; state: "ok" | "signed_out" | "missing" | null };   // null when Dev tools are off
   agent?: AgentProvider;
-  antigravity?: { path: string | null; installed: boolean; ready: boolean };
+  antigravity?: { path: string | null; installed: boolean; ready: boolean; detail?: string };
 }
 
 /** The setup shows in place of the app: no working Linear key, or no team. Linear being down is not a reason. */
