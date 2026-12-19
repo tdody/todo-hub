@@ -42,7 +42,9 @@ export function link(text: string, url: string | null, cls = "link"): HTMLElemen
   return h("a", { class: cls, href: url, onclick: (e: Event) => { e.preventDefault(); void openUrl(url); } }, text);
 }
 
-/** A simple dialog over the page. Esc or the backdrop closes it, and the focus goes back to where it was. */
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** A simple dialog over the page. Esc or the backdrop closes it, Tab stays inside it, and the focus goes back to where it was. */
 export function modal(title: string, body: Node, actions: Node[] = [], cls = ""): () => void {
   const opener = document.activeElement as HTMLElement | null;     // the focus goes back there when it closes
   const openerKey = opener?.dataset.focus;                         // finds its copy after a re-render
@@ -53,20 +55,31 @@ export function modal(title: string, body: Node, actions: Node[] = [], cls = "")
       : openerKey ? document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(openerKey)}"]`) : null;
     back?.focus();
   };
-  // Esc closes only the top dialog (a log opened from the sweep history closes alone).
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && [...document.querySelectorAll(".overlay")].at(-1) === overlay) close();
-  };
-  const overlay = h("div", { class: "overlay", onclick: (e: Event) => { if (e.target === overlay) close(); } },
-    h("div", { class: `dialog ${cls}`.trim(), role: "dialog", "aria-modal": "true", "aria-label": title },
-      h("div", { class: "dialog-head" }, h("h3", {}, title),
-        h("button", { class: "icon", "aria-label": "Close", onclick: close }, "×")),
-      body,
-      actions.length ? h("div", { class: "dialog-actions" }, ...actions) : "",
-    ),
+  const dialog = h("div", { class: `dialog ${cls}`.trim(), role: "dialog", "aria-modal": "true", "aria-label": title, tabIndex: -1 },
+    h("div", { class: "dialog-head" }, h("h3", {}, title),
+      h("button", { type: "button", class: "icon", "aria-label": "Close", onclick: close }, "×")),
+    body,
+    actions.length ? h("div", { class: "dialog-actions" }, ...actions) : "",
   );
+  // Esc closes only the top dialog; Tab wraps within the top dialog.
+  const onKey = (e: KeyboardEvent) => {
+    if ([...document.querySelectorAll(".overlay")].at(-1) !== overlay) return;
+    if (e.key === "Escape") { close(); return; }
+    if (e.key !== "Tab") return;
+    const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    if (!items.length) { e.preventDefault(); dialog.focus(); return; }
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+      e.preventDefault(); first.focus();
+    }
+  };
+  const overlay = h("div", { class: "overlay", onclick: (e: Event) => { if (e.target === overlay) close(); } }, dialog);
   document.addEventListener("keydown", onKey);
   document.body.append(overlay);
+  const firstInBody = body instanceof Element ? body.querySelector<HTMLElement>(FOCUSABLE) : null;
+  (firstInBody ?? dialog.querySelector<HTMLElement>(".dialog-actions button") ?? dialog).focus({ preventScroll: true });
   return close;
 }
 
@@ -82,13 +95,28 @@ export function pageHead(title: string, opts: { sub?: string; tabs?: PageTab[]; 
     h("h1", {}, title), opts.sub ? h("span", { class: "page-sub" }, opts.sub) : "",
     !opts.tabs && opts.right ? h("span", { class: "page-right" }, opts.right) : "");
   if (!opts.tabs) return h("div", { class: "page-head" }, titleLine);
+  const tabs = opts.tabs;
+  const tablist = h("div", {
+    class: "page-tabs", role: "tablist", "aria-label": opts.label ?? `${title} view`,
+    onkeydown: (e: KeyboardEvent) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || tabs.length < 2) return;
+      const cur = tabs.findIndex((t) => t.on);
+      const next = e.key === "Home" ? 0
+        : e.key === "End" ? tabs.length - 1
+        : ((cur < 0 ? 0 : cur) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+      if (next === cur) return;
+      e.preventDefault();
+      e.stopPropagation();
+      tabs[next].select();
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-focus="page-tab-${CSS.escape(tabs[next].id)}"]`)?.focus());
+    },
+  },
+    ...tabs.map((t) => h("button", {
+      type: "button", role: "tab", class: t.on ? "on" : "", "aria-selected": String(t.on), onclick: t.select, "data-focus": `page-tab-${t.id}`,
+      id: t.controls && `tab-${t.id}`, "aria-controls": t.controls, tabindex: t.on ? "0" : "-1",
+    }, t.label, t.count !== undefined && h("span", { class: "count" }, String(t.count)))));
   return h("div", { class: "page-head" }, titleLine,
-    h("div", { class: "page-tabline" },
-      h("div", { class: "page-tabs", role: "tablist", "aria-label": opts.label ?? `${title} view` },
-        ...opts.tabs.map((t) => h("button", {
-          role: "tab", class: t.on ? "on" : "", "aria-selected": String(t.on), onclick: t.select, "data-focus": `page-tab-${t.id}`,
-          id: t.controls && `tab-${t.id}`, "aria-controls": t.controls, tabindex: t.controls && (t.on ? "0" : "-1"),
-        }, t.label, t.count !== undefined && h("span", { class: "count" }, String(t.count))))),
+    h("div", { class: "page-tabline" }, tablist,
       opts.right ? h("span", { class: "page-right" }, opts.right) : ""));
 }
 

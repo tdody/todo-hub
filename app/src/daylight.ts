@@ -30,7 +30,7 @@ const PALETTE: Record<Phase, Palette> = {
   afternoon: { bg: "#f7f2ea", surface: "#fffcf7", "surface-2": "#f1e9dc", border: "#e6dccb", ink: "#262019",
                muted: "#73675a", accent: "#7b4a2a", "accent-ink": "#ffffff", "warn-bg": "#f6e6d3" },
   dusk: { bg: "#efebf5", surface: "#fbf9fd", "surface-2": "#e7e1f0", border: "#ddd5ea", ink: "#231e38",
-          muted: "#6b6688", accent: "#5b4596", "accent-ink": "#ffffff", "warn-bg": "#fbe7cf" },
+          muted: "#5f5a7a", accent: "#5b4596", "accent-ink": "#ffffff", "warn-bg": "#fbe7cf" },
   night: { bg: "#16152a", surface: "#201e38", "surface-2": "#2a2746", border: "#39355a", ink: "#e9e6f5",
            muted: "#a29dc0", accent: "#b9a7f0", "accent-ink": "#16152a", "warn-bg": "#3a2f17" },
 };

@@ -6,11 +6,16 @@ import type { Groups } from "./picker-filter";
 /** A pinned row that does something instead of picking a value ("New project…"). */
 export type PickAction = { label: string; run: (typed: string, pick: (v: string) => void) => void };
 
-let ids = 0, closeOpen: (() => void) | null = null;
+let ids = 0, closeOpen: (() => void) | null = null, openFace: HTMLElement | null = null;
 const LIST_MAX = 264;          // px: about nine rows and two group heads
 
 /** Closes the open menu: a page change takes its face away. */
 export function closePicker() { closeOpen?.(); }
+
+/** Closes the open menu if a same-tab re-render detached its face from the document. */
+export function closeDisconnectedPicker() {
+  if (openFace && !openFace.isConnected) closeOpen?.();
+}
 
 /** The menu lives in the body, so a scrolling pane cannot cut it off. The face shows a pick at once,
  *  while the save is still on its way. */
@@ -71,6 +76,7 @@ export function picker(o: {
     leads = digitLeads(groups, o.text);
     document.body.append(menu);
     closeOpen = closeThis;
+    openFace = face;
     face.closest("label")?.addEventListener("mousedown", hold);
     face.setAttribute("aria-expanded", "true");
     fill();
@@ -179,7 +185,7 @@ export function picker(o: {
     if (!menu) return;
     menu.remove();
     menu = null;
-    if (closeOpen === closeThis) closeOpen = null;       // another picker's menu may be open already
+    if (closeOpen === closeThis) { closeOpen = null; openFace = null; }       // another picker's menu may be open already
     rows = [];
     face.closest("label")?.removeEventListener("mousedown", hold);
     removeEventListener("scroll", onScroll, true);
