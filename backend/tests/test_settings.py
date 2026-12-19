@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from todohub import claude_code, config, cursor, schedule, sweep
+from todohub import agents, claude_code, config, cursor, schedule, sweep
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
@@ -442,3 +442,96 @@ def test_agent_overrides_preserve_each_agents_model(tmp_home):
     assert s.agy_model == "gemini-4-neon-medium"
     assert s.active_model == "sonnet"
     assert s.prompt_agents == {"slack": "antigravity"}
+
+
+def test_settings_api_agent_switch_and_status(monkeypatch):
+    status_calls = []
+
+    def fake_statuses(settings):
+        status_calls.append(settings.agent)
+        return {
+            "claude": {"installed": True, "ready": True, "path": "~/.local/bin/claude", "detail": "Signed in"},
+            "antigravity": {"installed": True, "ready": True, "path": "/opt/bin/agy", "detail": "Ready · /opt/bin/agy"},
+        }
+
+    monkeypatch.setattr(agents, "check_all_statuses", fake_statuses)
+    client, settings, _ = client_for()
+
+    # GET /api/settings does NOT invoke agents.check_all_statuses
+    body = client.get("/api/settings").json()
+    assert status_calls == []
+    assert body["agent"]["provider"] == "claude"
+    assert body["agent"]["short_name"] == "Claude"
+    assert body["agent"]["models"] == {"claude": "sonnet", "antigravity": "gemini-4-neon-medium"}
+    assert [o["key"] for o in body["agent"]["options"]] == ["claude", "antigravity"]
+
+    # GET /api/settings/agent/status caches for 60s and ?recheck=true bypasses cache
+    r1 = client.get("/api/settings/agent/status")
+    assert r1.status_code == 200 and "statuses" in r1.json()
+    assert len(status_calls) == 1
+    r2 = client.get("/api/settings/agent/status")
+    assert r2.status_code == 200 and len(status_calls) == 1
+    r3 = client.get("/api/settings/agent/status", params={"recheck": "true"})
+    assert r3.status_code == 200 and len(status_calls) == 2
+
+    # PUT /api/settings/agent switches provider, persists model, updates via/meta, invalidates status cache
+    r = client.put("/api/settings/agent", json={"provider": "antigravity", "model": "gemini-4-neon-high"})
+    assert r.status_code == 200, r.text
+    switched = r.json()
+    assert switched["agent"]["provider"] == "antigravity"
+    assert switched["agent"]["short_name"] == "Antigravity"
+    assert switched["agent"]["models"] == {"claude": "sonnet", "antigravity": "gemini-4-neon-high"}
+    gmail_src = next(s for s in switched["sources"] if s["key"] == "gmail")
+    assert gmail_src["via"] == "Gmail · Antigravity plugin (readonly)"
+    assert client.get("/api/meta").json()["agent_short_name"] == "Antigravity"
+    client.get("/api/settings/agent/status")
+    assert len(status_calls) == 3
+
+    # Switching back preserves antigravity's model
+    r = client.put("/api/settings/agent", json={"provider": "claude"})
+    assert r.status_code == 200
+    assert r.json()["agent"]["provider"] == "claude"
+    assert r.json()["agent"]["models"]["antigravity"] == "gemini-4-neon-high"
+
+    # Sending model without provider updates the currently active provider's model (claude)
+    r = client.put("/api/settings/agent", json={"model": "opus"})
+    assert r.status_code == 200
+    assert r.json()["agent"]["models"] == {"claude": "opus", "antigravity": "gemini-4-neon-high"}
+    assert settings.model == "opus"
+
+    # Validation
+    assert client.put("/api/settings/agent", json={"provider": "openai"}).status_code == 400
+    assert client.put("/api/settings/agent", json={"model": ""}).status_code == 400
+    assert client.put("/api/settings/agent", json={"model": "   "}).status_code == 400
+    assert client.put("/api/settings/agent", json={"model": "x" * 101}).status_code == 400
+    assert client.put("/api/settings/agent", json={"model": "--evil"}).status_code == 400
+    assert client.put("/api/settings/agent", json={"model": "bad model"}).status_code == 400
+
+    # Custom source prompt records prompt_agents and shows saved_for_agent across agent switches
+    r = client.put("/api/settings/source-prompts/gmail", json={"prompt": "### Gmail\nCustom claude prompt."})
+    assert r.status_code == 200
+    assert settings.prompt_agents == {"gmail": "claude"}
+    gmail_prompt = next(s for s in r.json()["sources"] if s["key"] == "gmail")["prompt"]
+    assert gmail_prompt["saved_for_agent"] == "claude"
+
+    r = client.put("/api/settings/agent", json={"provider": "antigravity"})
+    assert r.status_code == 200
+    gmail_prompt = next(s for s in r.json()["sources"] if s["key"] == "gmail")["prompt"]
+    assert gmail_prompt["saved_for_agent"] == "claude"
+    assert gmail_prompt["default_changed"] is False
+
+    r = client.put("/api/settings/source-prompts/gmail", json={"prompt": ""})
+    assert r.status_code == 200
+    gmail_prompt = next(s for s in r.json()["sources"] if s["key"] == "gmail")["prompt"]
+    assert gmail_prompt["saved_for_agent"] is None
+    assert settings.prompt_agents == {}
+
+    gmail_prompt = next(s for s in client.get("/api/settings").json()["sources"] if s["key"] == "gmail")["prompt"]
+    assert gmail_prompt["default"] == sweep.AGY_SOURCE_PROMPTS["gmail"]
+    assert gmail_prompt["text"] == sweep.AGY_SOURCE_PROMPTS["gmail"]
+
+    r = client.put("/api/settings/source-prompts/gmail", json={"prompt": sweep.AGY_SOURCE_PROMPTS["gmail"]})
+    assert r.status_code == 200
+    gmail_prompt = next(s for s in r.json()["sources"] if s["key"] == "gmail")["prompt"]
+    assert gmail_prompt["custom"] is False
+    assert gmail_prompt["saved_for_agent"] is None
