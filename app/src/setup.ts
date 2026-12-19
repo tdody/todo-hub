@@ -1,11 +1,11 @@
 // The first-run setup (layout A): the steps in a rail, one step in the pane. It shows when needsSetup (api.ts) says so;
-// Open TodoHub waits for the Linear key, your team and Claude Code. Nothing here sends a message.
+// Open TodoHub waits for the Linear key, your team and a sweep agent. Nothing here sends a message.
 import { api, ApiError } from "./api";
 import type { AppSettings, SetupState, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
 import { hourLabel } from "./settings";
 
-type StepId = "key" | "team" | "claude" | "desktop" | "gh" | "schedule";
+type StepId = "key" | "team" | "agent" | "desktop" | "gh" | "schedule";
 type Mark = "ok" | "todo" | "off" | "later" | "fix" | "bad";
 interface Step {
   id: StepId;
@@ -33,6 +33,7 @@ let error = "";           // the last action's error, shown in the step
 let keyDraft = "";        // the key as typed: a redraw keeps it
 let changingKey = false;
 let focusHead = false;    // the next render puts the focus on the step's heading
+let focusTarget: string | null = null;
 
 /** Draw the setup in ``into``. */
 export async function showSetup(into: HTMLElement, state: SetupState): Promise<void> {
@@ -54,7 +55,7 @@ function message(e: unknown): string {
   return e instanceof ApiError ? e.message : String(e);
 }
 
-async function act(key: string, call: () => Promise<void>) {
+async function act(key: string, call: () => Promise<void>, focusSelector?: string) {
   if (busy) return;
   busy = key;
   error = "";
@@ -65,7 +66,8 @@ async function act(key: string, call: () => Promise<void>) {
     error = message(e);
   } finally {
     busy = "";
-    focusHead = true;
+    if (focusSelector) focusTarget = focusSelector;
+    else focusHead = true;
     render();
   }
 }
@@ -83,6 +85,8 @@ function steps(): Step[] {
   const linearOk = s.linear.state === "ok";
   const team = teams.find((t) => t.key === s.team_key);
   const cc = s.claude_code;
+  const provider = settings.agent.provider;
+  const agy = s.antigravity;
   const list: Step[] = [
     {
       id: "key", name: "Linear API key", short: "Linear key", need: true,
@@ -104,13 +108,18 @@ function steps(): Step[] {
       body: teamBody,
     },
     {
-      id: "claude", name: "Claude Code", short: "Claude Code", need: true,
-      mark: !cc.path ? "todo" : cc.signed_in ? "ok" : "fix",
-      why: "The sweep, the morning plan and capture run in Claude Code, signed in with your Claude account.",
-      status: !cc.path ? "Not found on this Mac."
+      id: "agent", name: "Sweep agent", short: "Sweep agent", need: true,
+      mark: provider === "antigravity" ? (agy?.ready ? "ok" : agy?.installed ? "fix" : "todo")
+        : !cc.path ? "todo" : cc.signed_in ? "ok" : "fix",
+      why: provider === "antigravity"
+        ? "The sweep, the morning plan and capture run in Antigravity (agy)."
+        : "The sweep, the morning plan and capture run in Claude Code, signed in with your Claude account.",
+      status: provider === "antigravity"
+        ? (agy?.ready ? "Ready." : agy?.installed ? (agy.detail || "Installed, but not signed in.") : "Antigravity (agy) not found on this Mac.")
+        : !cc.path ? "Not found on this Mac."
         : cc.signed_in ? `Signed in as ${cc.email ?? "your Claude account"}${cc.org ? ` (${cc.org})` : ""}.`
         : "Installed, but not signed in.",
-      body: claudeBody,
+      body: agentBody,
     },
     {
       id: "desktop", name: "Claude Desktop", short: "Claude Desktop", need: false, mark: s.claude_desktop ? "ok" : "later",
@@ -184,19 +193,55 @@ function teamBody(): (Node | string)[] {
   ...teams.map((t) => h("option", { value: t.key, selected: t.key === s.team_key }, `${t.name} (${t.key})`))))];
 }
 
-function claudeBody(): (Node | string)[] {
-  const cc = s.claude_code;
-  if (cc.path && cc.signed_in) return [h("div", { class: "su-hint" }, cc.path)];
-  const again = h("button", { type: "button", class: "link-btn", disabled: busy === "check",
+function agentBody(): (Node | string)[] {
+  const provider = settings.agent.provider;
+  const toggle = h("div", { class: "su-field", role: "group", "aria-label": "Sweep agent" },
+    ...([["claude", "Claude Code"], ["antigravity", "Antigravity"]] as const).map(([key, label]) => h("button", {
+      type: "button",
+      class: `ghost small-btn su-agent-btn${provider === key ? " on" : ""}`,
+      "aria-pressed": String(provider === key),
+      "data-focus": `su-agent-${key}`,
+      disabled: !!busy,
+      onclick: () => {
+        if (provider === key) return;
+        void act("agent", async () => { settings = await api.setAgent({ provider: key }); s = await api.setup(); }, `[data-focus="su-agent-${key}"]`);
+      },
+    }, label)));
+  const again = h("button", { type: "button", class: "link-btn", disabled: !!busy,
     onclick: () => void act("check", reload) }, busy === "check" ? "Checking…" : "Check again");
+  if (provider === "antigravity") {
+    const agy = s.antigravity;
+    if (agy?.ready) return [toggle, h("div", { class: "su-hint" }, agy.path ?? "")];
+    if (agy?.installed) return [
+      toggle,
+      h("div", { class: "su-field" },
+        h("button", { type: "button", class: "ghost small-btn", disabled: !!busy,
+          onclick: () => void act("login", async () => { await api.agyLogin(); }) }, "Sign in…"),
+        again),
+      h("div", { class: "su-hint" },
+        "Sign in opens Terminal with ", h("code", {}, "agy login"), ". Sign in with your Google account, close Terminal, then click Check again."),
+    ];
+    return [
+      toggle,
+      h("div", { class: "su-field" }, again),
+      h("div", { class: "su-hint" },
+        "Install the Antigravity CLI (", h("code", {}, "agy"), ") and sign in, then click Check again. Or set ",
+        h("code", {}, "agy_path"), " in ", h("code", {}, "config.toml"), "."),
+    ];
+  }
+  const cc = s.claude_code;
+  if (cc.path && cc.signed_in) return [toggle, h("div", { class: "su-hint" }, cc.path)];
   if (!cc.path) return [
+    toggle,
     h("div", { class: "su-field" }, link("How to install Claude Code ↗", CLAUDE_CODE_URL, "su-link"), again),
     h("div", { class: "su-hint" }, "Install it and sign in, then click Check again."),
     h("div", { class: "su-hint" },
-      "Installed with nvm or another version manager? Set claude_path in config.toml to the full path that `which claude` prints in Terminal."),
+      "Installed with nvm or another version manager? Set ", h("code", {}, "claude_path"), " in ",
+      h("code", {}, "config.toml"), " to the full path that ", h("code", {}, "which claude"), " prints in Terminal."),
   ];
   return [
-    h("div", { class: "su-field" }, h("button", { type: "button", class: "ghost small-btn", disabled: busy === "login",
+    toggle,
+    h("div", { class: "su-field" }, h("button", { type: "button", class: "ghost small-btn", disabled: !!busy,
       onclick: () => void act("login", async () => { await api.claudeLogin(); }) }, "Sign in…"), again),
     h("div", { class: "su-hint" },
       "Sign in opens Terminal with Claude Code's sign-in. Sign in with your work account, close Terminal, then click Check again."),
@@ -252,7 +297,7 @@ function render() {
   ] : [
     h("h2", { tabindex: -1 }, ready ? "TodoHub is ready" : "Not ready yet"),
     h("p", { class: "su-why" }, ready ? "You can change your team and the schedule later in Settings."
-      : "Finish the needed steps first: the Linear key, your team and Claude Code."),
+      : "Finish the needed steps first: the Linear key, your team and a sweep agent."),
     h("div", { class: "su-list" }, ...list.map((y) => h("div", { class: "su-row" }, icon(y.mark), h("b", {}, y.name), h("span", {}, y.status)))),
     h("div", { class: "su-nav" },
       h("span", { class: "su-count" }, `${needed.filter((y) => y.mark === "ok").length} of ${needed.length} needed steps done`),
@@ -262,7 +307,10 @@ function render() {
     h("div", { class: "su-top" }, h("img", { src: "logo.svg", alt: "" }),
       h("div", {}, h("h1", {}, "Set up TodoHub"), h("p", {}, "About 5 minutes. TodoHub only reads your sources: it never sends a message."))),
     h("div", { class: "su-wiz" }, rail, h("section", { class: "su-pane", "aria-label": x?.name ?? "Ready" }, ...pane))));
-  const focus = root.querySelector<HTMLElement>("[data-autofocus]") ?? (focusHead ? root.querySelector<HTMLElement>(".su-pane h2") : null);
+  const focus = (focusTarget ? root.querySelector<HTMLElement>(focusTarget) : null)
+    ?? root.querySelector<HTMLElement>("[data-autofocus]")
+    ?? (focusHead ? root.querySelector<HTMLElement>(".su-pane h2") : null);
   focusHead = false;
+  focusTarget = null;
   focus?.focus();
 }

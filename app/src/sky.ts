@@ -217,7 +217,8 @@ export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars
   let items = constellations(named, W, H, ex), milky = !!items;
   if (!items && !squeeze) return false;
   if (!items) {
-    const top = Math.max(0, Math.min(ex[3] + 8, H - 110));
+    const top = Math.max(0, ex[3] + 8);
+    if (H - top < 64) return false;
     items = row(named, loose, W, top, H - top);
   }
 

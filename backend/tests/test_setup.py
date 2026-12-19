@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from keyring.errors import KeyringLocked, PasswordSetError
 
-from todohub import api, claude_code
+from todohub import agents, api, claude_code
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
@@ -33,8 +33,9 @@ def keychain_denied():
 
 @pytest.fixture(autouse=True)
 def no_claude_or_gh(monkeypatch):
-    """Claude Code and gh are not on the test Mac, unless a test says so."""
+    """Claude Code, Antigravity and gh are not on the test Mac, unless a test says so."""
     monkeypatch.setattr(claude_code, "find_claude", lambda settings: None)
+    monkeypatch.setattr(agents, "find_agy", lambda settings: None)
     monkeypatch.setattr(api, "gh_state", lambda settings: "missing")
 
 
@@ -83,6 +84,28 @@ def test_setup_checks_gh_only_with_dev_tools(tmp_home):
     assert client().get("/api/setup").json()["gh"] == {"needed": True, "state": "missing"}
     (tmp_home / "config.toml").write_text("[app]\ndev_tools = false\n")
     assert client().get("/api/setup").json()["gh"] == {"needed": False, "state": None}
+
+
+def test_setup_state_reports_antigravity(monkeypatch):
+    c = client()
+    data = c.get("/api/setup").json()
+    assert data["agent"] == "claude"
+    assert data["antigravity"]["installed"] is False
+    assert data["antigravity"]["ready"] is False
+    assert data["antigravity"]["path"] is None
+
+    monkeypatch.setattr(agents, "find_agy", lambda settings: str(Path.home() / ".local/bin/agy"))
+    monkeypatch.setattr(agents, "probe_agy_models", lambda settings, timeout=8: (False, agents.FALLBACK_AGY_MODELS, "Signed out · run agy login"))
+    data = c.get("/api/setup").json()
+    assert data["antigravity"] == {
+        "path": "~/.local/bin/agy", "installed": True, "ready": False, "detail": "Signed out · run agy login",
+    }
+
+    monkeypatch.setattr(agents, "probe_agy_models", lambda settings, timeout=8: (True, agents.FALLBACK_AGY_MODELS, ""))
+    data = c.get("/api/setup").json()
+    assert data["antigravity"]["path"] == "~/.local/bin/agy"
+    assert data["antigravity"]["installed"] is True
+    assert data["antigravity"]["ready"] is True
 
 
 def test_a_good_key_is_saved_and_never_sent_back(keychain):
@@ -147,6 +170,13 @@ def test_claude_login_opens_terminal_with_the_sign_in(monkeypatch):
     monkeypatch.setattr(claude_code, "open_script", lambda path: opened.append(path.read_text()))
     assert client().post("/api/setup/claude-login").json() == {"ok": True}
     assert opened and opened[0].endswith("exec claude auth login\n")
+
+
+def test_agy_login_opens_terminal_with_the_sign_in(monkeypatch):
+    opened = []
+    monkeypatch.setattr(claude_code, "open_script", lambda path: opened.append(path.read_text()))
+    assert client().post("/api/setup/agy-login").json() == {"ok": True}
+    assert opened and opened[0].endswith("exec agy login\n")
 
 
 def test_claude_login_failure_is_shown(monkeypatch):

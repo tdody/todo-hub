@@ -12,7 +12,7 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from todohub import stats, sweep, tools
+from todohub import agents, stats, sweep, tools
 from todohub.api import create_app
 from todohub.config import DEFAULT_HUBSPOT_TOOLS, load_settings
 from todohub.db import CARD_LIMIT_DETAIL, DB
@@ -988,3 +988,83 @@ def test_weekly_cap_in_settings_counts_this_weeks_runs_and_stops_run_now():
 
     assert client.put("/api/settings/weekly-cap", json={"weekly_cap": None}).json()["cost"]["paused"] is None
     assert client.post("/api/sweep").status_code == 202
+
+
+def test_antigravity_prompts_use_cli_plugins_and_skip_hubspot_when_unavailable(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    monkeypatch.setattr(agents, "configured_agy_mcp_servers", lambda cfg_dir=None: {})
+    since = datetime(2026, 11, 4, 15, 0, tzinfo=timezone.utc)
+
+    gmail_prompt = sweep.source_prompt(s, ADA, "gmail", since)["text"]
+    assert "gmail readonly" in gmail_prompt
+    assert "search_threads" not in gmail_prompt
+
+    cal_prompt = sweep.source_prompt(s, ADA, "calendar", since)["text"]
+    assert "gcalendar readonly events" in cal_prompt
+
+    assert "search_crm_objects" not in sweep.client_rule(s)
+
+    prompt = sweep.build_prompt(s.without("hubspot"), ADA, since, ["Globex"], [], [])
+    assert 'gmail readonly read "in:sent" --max 5' in prompt
+    assert "search_threads" not in prompt
+    assert "search_crm_objects" not in prompt
+
+    capture = sweep.build_capture_prompt(s, ADA, "https://mail.google.com/mail/u/0/#inbox/abc", ["Globex"], [])
+    assert "gmail readonly" in capture
+    assert "search_crm_objects" not in capture
+
+    assert "gcalendar readonly events" in sweep.agenda_step(ADA, since.date(), s)
+
+
+def test_run_sweep_dispatches_to_antigravity(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    s.slack_tools = []
+    s.grain_tools = []
+    s.hubspot_tools = []
+    s.linear_mentions = False
+    s.github_reviews = False
+
+    seen = {}
+    monkeypatch.setattr(agents, "skip_missing_sources", lambda settings, db, run_id, cfg_dir=None: (settings, {}))
+    monkeypatch.setattr(sweep, "refresh_linear_context", lambda settings, db: [])
+    monkeypatch.setattr(sweep, "recheck_pending", lambda settings, db, open_issues: 0)
+
+    def fake_invoke(settings, run_id, prompt, log_path, header):
+        seen["agent"] = settings.agent
+        seen["prompt"] = prompt
+        return {"status": "ok", "cost": None, "turns": 2, "error": None, "result": {"result": "ok"}, "connector_failure": None}
+
+    monkeypatch.setattr(agents, "invoke_sweep", fake_invoke)
+    run = sweep.run_sweep(s, trigger="manual")
+    assert run["status"] == "ok"
+    assert seen["agent"] == "antigravity"
+    assert "gmail readonly" in seen["prompt"]
+
+
+def test_run_sweep_skips_llm_when_all_sources_missing(tmp_home, monkeypatch):
+    s = load_settings()
+    s.agent = "antigravity"
+    s.gmail_tools = []
+    s.calendar_tools = []
+    s.linear_mentions = False
+    s.github_reviews = False
+
+    def fake_skip(settings, db, run_id, cfg_dir=None):
+        missing = {"slack": "No Slack MCP server", "grain": "No Grain MCP server", "hubspot": "No HubSpot MCP server"}
+        for k, v in missing.items():
+            db.report_source_status(run_id, k, False, v, None)
+        return settings.without(*missing), missing
+
+    monkeypatch.setattr(agents, "skip_missing_sources", fake_skip)
+    monkeypatch.setattr(sweep, "refresh_linear_context", lambda settings, db: [])
+    monkeypatch.setattr(sweep, "recheck_pending", lambda settings, db, open_issues: 0)
+    monkeypatch.setattr(sweep.plan, "plan_due", lambda db: False)
+    monkeypatch.setattr(sweep.note, "note_due", lambda db: False)
+    monkeypatch.setattr(sweep.wrapup, "wrapup_due", lambda db: False)
+    monkeypatch.setattr(agents, "invoke_sweep", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("LLM must not run")))
+
+    run = sweep.run_sweep(s, trigger="manual")
+    assert run["status"] == "error"
+    assert "No Slack MCP server" in (run["error"] or "")

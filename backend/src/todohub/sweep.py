@@ -222,6 +222,40 @@ SOURCE_PROMPTS = {
         "Then call `report_source_status` for \"calendar\"."
     ),
 }
+AGY_SOURCE_PROMPTS = {
+    "gmail": (
+        "### Gmail: emails since {since}\n"
+        "Read Gmail with the `gmail` CLI (`gmail readonly search`, `gmail readonly read` without `--json`, "
+        "`gmail readonly get <id>`, and `gmail readonly get-thread <id>`). "
+        "Read the emails in {first_name}'s inbox that a person wrote to {first_name}, plus {first_name}'s sent emails (to catch "
+        "commitments). Skip newsletters, marketing, receipts and automated notifications, with one "
+        "exception: Google Docs, Sheets and Slides emails saying someone **assigned you an action item** or "
+        "**mentioned you in a comment** are tasks. For those, take the title from the comment, use the "
+        "comment's docs.google.com link from the email as the source_url, and add the document to `links`. "
+        "Use the Gmail message id as the source_id."
+    ),
+    "calendar": (
+        "### Google Calendar: meeting prep for {prep_day}\n"
+        "List the events on {first_name}'s primary calendar on {prep_date} ({time_zone}) with "
+        "`gcalendar readonly events --date {prep_date} --max 50 --json`. "
+        "For each one with attendees outside {first_name}'s own email domain (a client or partner call), "
+        "propose a prep task: "
+        '`signal` "meeting_prep", `source` "calendar", the event id as `source_id`, its htmlLink as '
+        '`source_url`, title "Prep for the <client> call <weekday> <time>", `due_date` the meeting date, '
+        "`client_label` only when the company is a customer (see \"Filling the fields\"), "
+        "and `steps`: one \"Check <identifier>: <title>\" for "
+        "each of {first_name}'s open issues with that client label (from the list below, up to 8), plus \"Review notes "
+        'from the last <client> call" if Grain has one. Link the agenda or deck if the event has one. '
+        "Skip internal meetings, declined events, and all-day events.\n"
+        "Also list today's events ({today}) with "
+        "`gcalendar readonly events --date {today} --max 50 --json` and call `report_agenda` once with every timed "
+        "event that {first_name} hasn't declined (start and end as HH:MM, title, htmlLink, and whether people "
+        "outside {first_name}'s domain attend), for the morning brief. "
+        "Call `report_agenda` a second time with day {prep_date} and every timed event that {first_name} hasn't "
+        "declined that day (internal ones too), for the evening wrap-up. "
+        "Then call `report_source_status` for \"calendar\"."
+    ),
+}
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
@@ -257,13 +291,20 @@ PREP_OFF = ("Meeting prep is off in Settings: propose no prep tasks. Still call 
             "`report_source_status`.")
 
 
+def default_source_prompt(settings: Settings, source: str) -> str:
+    """The built-in prompt for ``source`` for the active agent."""
+    if settings.agent == "antigravity" and source in AGY_SOURCE_PROMPTS:
+        return AGY_SOURCE_PROMPTS[source]
+    return SOURCE_PROMPTS[source]
+
+
 def source_prompt(settings: Settings, user: User, source: str, since: datetime, mentions: str | None = None) -> dict:
     """What the sweep sends for ``source``: its prompt (yours, else the default), the values of its placeholders, and
     ``after``, which no prompt can leave out: the data that TodoHub read for it (the Linear mentions), or that meeting
     prep is off."""
     after = ((mentions or "(no new mentions)") if source == "linear"
              else PREP_OFF if source == "calendar" and not settings.meeting_prep else "")
-    return {"text": settings.source_prompts.get(source, SOURCE_PROMPTS[source]),
+    return {"text": settings.source_prompts.get(source, default_source_prompt(settings, source)),
             "values": prompt_values(user, source, since), "after": after}
 
 
@@ -364,7 +405,11 @@ def calendar_due(db: DB, now: datetime | None = None) -> bool:
 
 def client_rule(settings: Settings) -> str:
     """How a sweep or a capture names a customer that has no client label: from HubSpot when it can read it."""
-    if settings.hubspot_tools:
+    can_read_hubspot = bool(settings.hubspot_tools)
+    if can_read_hubspot and settings.agent == "antigravity":
+        from . import agents
+        can_read_hubspot = agents.is_agy_mcp_source_ready("hubspot", settings)
+    if can_read_hubspot:
         return ("If the task is for a customer that has no name in this list, look the company up in HubSpot "
                 "(`search_crm_objects`, objectType `COMPANY`, the company name as the query, properties `name` and "
                 "`lifecyclestage`) and give its `name`, but only when its `lifecyclestage` is `customer`. "
@@ -463,6 +508,13 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         feedback=feedback_section(decisions),
         watched=watched_section(watched, settings.enabled_sources()),
         replied=replied_section(replied),
+        sent_email_examples=(
+            'Before the first email reply, find the 5 latest sent emails with '
+            '`gmail readonly read "in:sent" --max 5` (without `--json`).'
+            if settings.agent == "antigravity"
+            else "Before the first email reply, find the 5 latest sent emails with `search_threads` (`in:sent`, any date) "
+                 "and open each with `get_message`."
+        ),
     )
 
 
@@ -777,7 +829,8 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
             scopes[str(run_id)] = only
         db.set_meta("run_scopes", scopes)
 
-        settings, missing = connectors.skip_missing(settings, db, run_id)
+        from . import agents
+        settings, missing = agents.skip_missing_sources(settings, db, run_id)
         if only in missing:                 # a Check now with nothing left to read
             db.finish_run(run_id, "error", error=missing[only])
             return db.get_run(run_id, with_sources=True) or {}
@@ -800,6 +853,9 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         note_ctx = note.gather(settings, db) if not only and note.note_due(db) else None
         # The first sweep from 3 PM (the 4 PM one) also writes the wrap-up (see wrapup.py).
         wrap_ctx = wrapup.gather(settings, db) if not only and wrapup.wrapup_due(db) else None
+        if missing and not settings.enabled_sources() and not (plan_ctx or note_ctx or wrap_ctx):
+            db.finish_run(run_id, "error", error="; ".join(missing.values())[:500])
+            return db.get_run(run_id, with_sources=True) or {}
         agenda_from_this_run = read_calendar and bool(settings.calendar_tools)
         replied_since = (datetime.now(timezone.utc) - timedelta(days=REPLIED_WATCH_DAYS)).replace(microsecond=0)
         replied = db.replied_threads(replied_since.isoformat(),
@@ -813,7 +869,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
                               plan_section=plan.section(plan_ctx, user.first_name, agenda_from_this_run) if plan_ctx else None,
                               wrapup_section=wrapup.section(wrap_ctx, user.first_name) if wrap_ctx else None,
                               note_section=note.section(note_ctx, user.first_name, agenda_from_this_run) if note_ctx else None)
-        out = _invoke_claude(settings, run_id, prompt, log_path, f"sweep {run_id}, since {since.isoformat()}")
+        out = agents.invoke_sweep(settings, run_id, prompt, log_path, f"sweep {run_id}, since {since.isoformat()}")
 
         statuses = {s["source"]: s for s in db.get_run(run_id, with_sources=True)["sources"]}
         hit_card_limit = db.has_hit_card_limit(run_id)
@@ -866,10 +922,14 @@ def recheck_pending(settings: Settings, db: DB, open_issues: list[dict]) -> int:
     return handled.recheck(db, open_issues, closed)
 
 
-def agenda_step(user: User, today: date) -> str:
+def agenda_step(user: User, today: date, settings: Settings | None = None) -> str:
     """For a plan or note run without today's calendar saved: read it first."""
+    cmd_hint = (
+        f" using `gcalendar readonly events --date {today.isoformat()} --max 50 --json`"
+        if settings and settings.agent == "antigravity" else ""
+    )
     return ("## First: today's calendar\n"
-            f"List the events on {user.first_name}'s primary calendar today ({today.isoformat()}, {stats.local_tz().key}) and call "
+            f"List the events on {user.first_name}'s primary calendar today ({today.isoformat()}, {stats.local_tz().key}){cmd_hint} and call "
             f"`report_agenda` once with every timed event that {user.first_name} hasn't declined (start and end as "
             f"HH:MM, title, htmlLink, and whether people outside {user.first_name}'s domain attend).")
 
@@ -878,7 +938,7 @@ def build_plan_prompt(settings: Settings, user: User, ctx: dict) -> str:
     template = Template(resources.files("todohub").joinpath("plan_prompt.md").read_text())
     needs_agenda = ctx["agenda"] is None and bool(settings.calendar_tools)
     return template.substitute(**user.template_vars(), now_local=_fmt(datetime.now(timezone.utc)),
-                               agenda_step=agenda_step(user, ctx["today"]) if needs_agenda else "",
+                               agenda_step=agenda_step(user, ctx["today"], settings) if needs_agenda else "",
                                plan_section=plan.section(ctx, user.first_name, agenda_from_this_run=needs_agenda))
 
 
@@ -894,11 +954,15 @@ def run_plan(settings: Settings) -> dict:
         if ctx is None:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to plan from.")
             return db.get_run(run_id) or {}
-        out = _invoke_claude(settings, run_id, build_plan_prompt(settings, user, ctx), log_path, f"plan {run_id}")
+        from . import agents
+        out = agents.invoke_sweep(
+            settings, run_id, build_plan_prompt(settings, user, ctx), log_path, f"plan {run_id}",
+            include_source_mcps=False,
+        )
         saved = (db.get_meta("plans", {}) or {}).get(ctx["today"].isoformat(), {}).get("run_id") == run_id
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:
-            status, error = "error", "Claude finished without saving a plan. See the log for why."
+            status, error = "error", f"{settings.agent_short_name} finished without saving a plan. See the log for why."
         db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
         return db.get_run(run_id) or {}
 
@@ -907,7 +971,7 @@ def build_note_prompt(settings: Settings, user: User, ctx: dict) -> str:
     template = Template(resources.files("todohub").joinpath("note_prompt.md").read_text())
     needs_agenda = ctx["agenda_left"] is None and bool(settings.calendar_tools)
     return template.substitute(**user.template_vars(), now_local=_fmt(datetime.now(timezone.utc)),
-                               agenda_step=agenda_step(user, ctx["today"]) if needs_agenda else "",
+                               agenda_step=agenda_step(user, ctx["today"], settings) if needs_agenda else "",
                                note_section=note.section(ctx, user.first_name, agenda_from_this_run=needs_agenda))
 
 
@@ -923,11 +987,15 @@ def run_note(settings: Settings) -> dict:
         if ctx is None:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to write the note from.")
             return db.get_run(run_id) or {}
-        out = _invoke_claude(settings, run_id, build_note_prompt(settings, user, ctx), log_path, f"note {run_id}")
+        from . import agents
+        out = agents.invoke_sweep(
+            settings, run_id, build_note_prompt(settings, user, ctx), log_path, f"note {run_id}",
+            include_source_mcps=False,
+        )
         saved = (db.get_meta("notes", {}) or {}).get(ctx["today"].isoformat(), {}).get("run_id") == run_id
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:
-            status, error = "error", "Claude finished without saving a note. See the log for why."
+            status, error = "error", f"{settings.agent_short_name} finished without saving a note. See the log for why."
         db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
         return db.get_run(run_id) or {}
 
@@ -950,11 +1018,15 @@ def run_wrapup(settings: Settings) -> dict:
         if ctx is None:
             db.finish_run(run_id, "error", error="Couldn't read Linear, so there's nothing to wrap up.")
             return db.get_run(run_id) or {}
-        out = _invoke_claude(settings, run_id, build_wrapup_prompt(settings, user, ctx), log_path, f"wrap-up {run_id}")
+        from . import agents
+        out = agents.invoke_sweep(
+            settings, run_id, build_wrapup_prompt(settings, user, ctx), log_path, f"wrap-up {run_id}",
+            include_source_mcps=False,
+        )
         saved = (db.get_meta("wrapups", {}) or {}).get(ctx["today"].isoformat(), {}).get("run_id") == run_id
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:
-            status, error = "error", "Claude finished without saving a wrap-up. See the log for why."
+            status, error = "error", f"{settings.agent_short_name} finished without saving a wrap-up. See the log for why."
         db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
         return db.get_run(run_id) or {}
 
@@ -968,6 +1040,11 @@ def build_capture_prompt(settings: Settings, user: User, text: str, client_label
         **user.template_vars(),
         now_local=_fmt(datetime.now(timezone.utc)),
         input=text.replace("`", "'"),          # keep the pasted text inside its fence
+        capture_read_hint=(
+            " (for Gmail, use `gmail readonly search`, `gmail readonly read`, "
+            "`gmail readonly get <id>`, or `gmail readonly get-thread <id>`)"
+            if settings.agent == "antigravity" else ""
+        ),
         client_labels=", ".join(client_labels) or "(no client labels loaded)",
         client_rule=client_rule(settings),
         projects=", ".join(projects or []) or "(no projects loaded)",
@@ -987,11 +1064,12 @@ def run_capture(settings: Settings, text: str) -> dict:
         user = run_user(settings, db)
         prompt = build_capture_prompt(settings, user, text, db.get_meta("client_labels", []), open_issues,
                                       db.get_meta("projects", []), db.get_meta("teams", []), db.get_meta("milestones", {}))
-        out = _invoke_claude(settings, run_id, prompt, log_path, f"capture {run_id}")
+        from . import agents
+        out = agents.invoke_sweep(settings, run_id, prompt, log_path, f"capture {run_id}")
         added = db.count_candidates_for_run(run_id)
         status, error = out["status"], out["error"]
         if status == "ok" and added == 0:
-            status, error = "error", "Claude didn't add a task from that link. See the log for why."
+            status, error = "error", f"{settings.agent_short_name} didn't add a task from that link. See the log for why."
         db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
         return db.get_run(run_id) or {}
 

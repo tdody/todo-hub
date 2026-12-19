@@ -29,12 +29,12 @@ from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field
 
-from . import calendar_block, digest, gmail_draft, handled
+from . import agents, calendar_block, digest, gmail_draft, handled
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
 from .categories import categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, SCHEDULE_DAYS, SCHEDULE_EVERY,
-                     SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, Settings, get_linear_key, load_settings,
+                     SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, Settings, get_linear_key, load_settings,
                      read_overrides, set_linear_key, source_state, write_overrides)
 from .db import DB
 from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams, client_labels_of, is_linear_upload,
@@ -44,14 +44,15 @@ from .selfcmd import self_command
 from .sources import SourceError, gh_state
 from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
-from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, next_working_day, rules_values, source_prompt, sweep_starts,
-                    team_rule_values, week_cost)
+from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, next_working_day, rules_values,
+                    source_prompt, sweep_starts, team_rule_values, week_cost)
 from .tools import ToolError
 from .wrapup import previous_working_day
 
 TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 META_TTL_SECONDS = 600
 PULLS_TTL_SECONDS = 300       # a read takes GitHub about 20 points and 5 to 8 seconds
+AGENT_STATUS_TTL_SECONDS = 60
 TODAY_MAX = 30                # issues on a day's Today list at most
 SOURCE_NAMES = {"slack": "Slack message", "gmail": "Email", "grain": "Grain meeting", "calendar": "Calendar event",
                 "hubspot": "HubSpot", "manual": "Link"}
@@ -112,6 +113,11 @@ class TodayIn(BaseModel):
 
 class SourceStateIn(BaseModel):
     state: Literal["on", "paused", "removed"]
+
+
+class AgentIn(BaseModel):
+    provider: str | None = None
+    model: str | None = None
 
 
 class ScheduleIn(BaseModel):
@@ -204,15 +210,15 @@ class PeriscopeResumeIn(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)   # from the options' session; periscope checks it is a UUID
 
 
-# The Settings page's sources, in the order it lists them: key, name, what it reads, how.
+# The Settings page's sources, in the order it lists them: key, name, what it reads.
 SOURCE_INFO = [
-    ("slack", "Slack", "Direct asks and mentions", "claude.ai connector"),
-    ("gmail", "Email", "Someone asking you for something", "Gmail · claude.ai connector"),
-    ("grain", "Grain", "Meeting action items", "claude.ai connector"),
-    ("calendar", "Calendar", "Meetings and free time", "Google Calendar · claude.ai connector"),
-    ("hubspot", "HubSpot", "Tickets and notes waiting on you", "claude.ai connector"),
-    ("linear", "Linear mentions", "Where someone @-mentions you", "Linear API"),
-    ("github", "GitHub reviews", "PRs waiting on your review", "gh command"),
+    ("slack", "Slack", "Direct asks and mentions"),
+    ("gmail", "Email", "Someone asking you for something"),
+    ("grain", "Grain", "Meeting action items"),
+    ("calendar", "Calendar", "Meetings and free time"),
+    ("hubspot", "HubSpot", "Tickets and notes waiting on you"),
+    ("linear", "Linear mentions", "Where someone @-mentions you"),
+    ("github", "GitHub reviews", "PRs waiting on your review"),
 ]
 
 
@@ -342,6 +348,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     cache: dict = {"meta": None, "at": 0.0, "teams": []}
     lock = threading.Lock()
+    overrides_lock = threading.Lock()
+    agent_status_cache: dict = {"statuses": None, "at": 0.0, "gen": 0}
+    agent_status_lock = threading.Lock()
     create_lock = threading.Lock()   # one check-and-create of a client label or project at a time
 
     def check_token(request: Request) -> None:
@@ -518,6 +527,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 {"value": 2, "name": "High"}, {"value": 3, "name": "Medium"}, {"value": 4, "name": "Low"},
             ],
             "sources": settings.enabled_sources(),
+            "agent_short_name": settings.agent_short_name,
             "todo_state": (todo_status(m.states) or {}).get("name"),
             "done_state": (done_status(m.states) or {}).get("name"),
             "periscope": settings.periscope_on,
@@ -544,10 +554,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def save_override(**sections) -> None:
         """Write these sections of settings.json in one write. A dict merges into a section that is a map of keys."""
+        with overrides_lock:
+            _save_override_unlocked(**sections)
+
+    def _save_override_unlocked(**sections) -> None:
         data = read_overrides()
         for section, value in sections.items():
             if (isinstance(value, dict) and isinstance(data.get(section), dict)
-                    and section in ("sources", "start", "source_prompts", "replaced_defaults", "linear", "sides")):
+                    and section in ("sources", "start", "source_prompts", "replaced_defaults", "linear", "sides",
+                                    "agent", "prompt_agents")):
                 data[section] = {**data[section], **value}
             else:
                 data[section] = value
@@ -575,14 +590,24 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             changed after you saved it; None for GitHub."""
             if k not in SOURCE_PROMPTS:
                 return None
-            default, custom = SOURCE_PROMPTS[k], k in settings.source_prompts
+            default, custom = default_source_prompt(settings, k), k in settings.source_prompts
+            saved_for = settings.prompt_agents.get(k) if custom else None
+            changed = default_changed(k, default, custom) and not (saved_for and saved_for != settings.agent)
             return source_prompt(settings, user, k, sinces.get(k, since), "(the new mentions, read when the sweep runs)") | {
-                "default": default, "custom": custom, "default_changed": default_changed(k, default, custom)}
+                "default": default, "custom": custom, "default_changed": changed,
+                "saved_for_agent": saved_for}
 
         return {
-            "sources": [{"key": k, "name": name, "reads": reads, "via": via, "state": source_state(settings, k),
-                         "status": status.get(k), "prompt": prompt(k)} for k, name, reads, via in SOURCE_INFO
+            "sources": [{"key": k, "name": name, "reads": reads, "via": agents.source_via(settings.agent, k),
+                         "state": source_state(settings, k), "status": status.get(k), "prompt": prompt(k)}
+                        for k, name, reads in SOURCE_INFO
                         if k != "github" or settings.dev_tools],
+            "agent": {
+                "provider": settings.agent,
+                "short_name": settings.agent_short_name,
+                "models": {"claude": settings.model, "antigravity": settings.agy_model},
+                "options": agents.agent_options(settings),
+            },
             "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
                              "custom": bool(settings.every_source_rules), "default_changed": False},
             "team_rule": {"text": settings.team_rule or TEAM_RULE, "default": TEAM_RULE,
@@ -608,6 +633,51 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/settings", dependencies=auth)
     def get_settings() -> dict:
+        return settings_body()
+
+    @app.get("/api/settings/agent/status", dependencies=auth)
+    def get_agent_status(recheck: bool = False) -> dict:
+        with agent_status_lock:
+            if (not recheck and agent_status_cache["statuses"] is not None
+                    and time.time() - agent_status_cache["at"] <= AGENT_STATUS_TTL_SECONDS):
+                return {"statuses": agent_status_cache["statuses"]}
+            gen = agent_status_cache["gen"]
+        statuses = agents.check_all_statuses(settings)
+        with agent_status_lock:
+            if agent_status_cache["gen"] == gen:
+                agent_status_cache["statuses"] = statuses
+                agent_status_cache["at"] = time.time()
+        return {"statuses": statuses}
+
+    @app.put("/api/settings/agent", dependencies=auth)
+    def set_agent(body: AgentIn) -> dict:
+        if body.provider is not None and body.provider not in VALID_AGENTS:
+            raise HTTPException(400, f"Unknown agent {body.provider!r}")
+        model: str | None = None
+        if body.model is not None:
+            model = body.model.strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}", model):
+                raise HTTPException(400, "Invalid model name.")
+        changed = False
+        with overrides_lock:
+            provider = body.provider if body.provider is not None else settings.agent
+            agent_patch: dict = {}
+            if body.provider is not None:
+                agent_patch["provider"] = provider
+            if model is not None:
+                existing_agent = read_overrides().get("agent")
+                existing_models = (existing_agent.get("models")
+                                   if isinstance(existing_agent, dict) and isinstance(existing_agent.get("models"), dict)
+                                   else {})
+                agent_patch["models"] = {**existing_models, provider: model}
+            if agent_patch:
+                _save_override_unlocked(agent=agent_patch)
+                changed = True
+        if changed:
+            with agent_status_lock:
+                agent_status_cache["statuses"] = None
+                agent_status_cache["at"] = 0.0
+                agent_status_cache["gen"] += 1
         return settings_body()
 
     @app.put("/api/settings/sources/{key}", dependencies=auth)
@@ -692,8 +762,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             claude = claude_code.find_claude(settings)
             return claude, claude_code.auth_status(settings) if claude else {}
 
-        with ThreadPoolExecutor(3) as pool:
+        def agy_check() -> dict:
+            st = agents.check_antigravity_status(settings)
+            return {"path": st["path"], "installed": st["installed"], "ready": st["ready"], "detail": st["detail"]}
+
+        with ThreadPoolExecutor(4) as pool:
             claude_future = pool.submit(claude_check)
+            agy_future = pool.submit(agy_check)
             desktop = pool.submit(claude_desktop.is_installed)
             gh = pool.submit(gh_state, settings) if settings.dev_tools else None
             try:
@@ -713,8 +788,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {
             "linear": linear,
             "team_key": settings.team_key,
+            "agent": settings.agent,
             "claude_code": {"path": claude and claude_code.tilde(claude), "signed_in": status.get("loggedIn") is True,
                             "email": status.get("email"), "org": status.get("orgName")},
+            "antigravity": agy_future.result(),
             "claude_desktop": desktop.result(),
             "gh": {"needed": settings.dev_tools, "state": gh.result() if gh else None},
         }
@@ -752,6 +829,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         claude = claude_code.find_claude(settings) or settings.claude_path
         script = claude_code.write_script(settings.home / "start", "claude-login", str(Path.home()),
                                           [claude, "auth", "login"])
+        claude_code.open_script(script)              # a StartError becomes a 502 with its text
+        return {"ok": True}
+
+    @app.post("/api/setup/agy-login", dependencies=auth)
+    def agy_login() -> dict:
+        """Open Terminal with Antigravity's sign-in. Settings and Setup read the result on Recheck / Check again."""
+        agy = agents.find_agy(settings) or agents._resolve_agy_path(settings)
+        script = claude_code.write_script(settings.home / "start", "agy-login", str(Path.home()),
+                                          [agy, "login"])
         claude_code.open_script(script)              # a StartError becomes a 502 with its text
         return {"ok": True}
 
@@ -796,8 +882,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         follows the default."""
         if key not in SOURCE_PROMPTS:
             raise HTTPException(404, f"{key} has no sweep prompt.")
-        custom = own_prompt(body.prompt, SOURCE_PROMPTS[key])
-        save_override(source_prompts={key: custom}, replaced_defaults={key: custom and SOURCE_PROMPTS[key]})
+        default = default_source_prompt(settings, key)
+        custom = own_prompt(body.prompt, default)
+        save_override(
+            source_prompts={key: custom},
+            replaced_defaults={key: custom and default},
+            prompt_agents={key: settings.agent if custom else ""},
+        )
         return settings_body()
 
     @app.put("/api/settings/every-source", dependencies=auth)
@@ -2071,7 +2162,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         clear_stale()
         run = db.latest_run("plan")
         if run and run["status"] == "running":
-            raise HTTPException(409, "Claude is already planning")
+            raise HTTPException(409, f"{settings.agent_short_name} is already planning")
         launch(["--plan"])
         return {"started": True}
 
@@ -2081,7 +2172,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         clear_stale()
         run = db.latest_run("note")
         if run and run["status"] == "running":
-            raise HTTPException(409, "Claude is already writing a note")
+            raise HTTPException(409, f"{settings.agent_short_name} is already writing a note")
         launch(["--note"])
         return {"started": True}
 
@@ -2091,7 +2182,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         clear_stale()
         run = db.latest_run("wrapup")
         if run and run["status"] == "running":
-            raise HTTPException(409, "Claude is already wrapping up")
+            raise HTTPException(409, f"{settings.agent_short_name} is already wrapping up")
         launch(["--wrapup"])
         return {"started": True}
 

@@ -10,10 +10,13 @@ from __future__ import annotations
 import re
 
 from .config import Settings
-from .sweep import ClaudeCodeError, one_off_command, run_claude_code
 
-MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$")
 GMAIL_URL_RE = re.compile(r"https://mail\.google\.com/[^\s\"'<>]+")
+DRAFT_ID_RE = re.compile(
+    r"\b(?:draft[ _-]?id\s*[:=]\s*(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,64}|r-?\d{6,64})\b",
+    re.IGNORECASE,
+)
 MAX_BODY = 4000
 
 
@@ -38,6 +41,16 @@ def draft_prompt(message_id: str, body: str) -> str:
     )
 
 
+def agy_draft_prompt(message_id: str) -> str:
+    return (
+        "Create exactly one Gmail draft that replies to one message, then stop.\n"
+        f"Run only: gmail mutate create-draft --message {message_id} --body-file ./draft-body.txt\n"
+        "Do not read `./draft-body.txt` or fetch the original message, never add --to, --cc, --bcc, --all, "
+        "or --file, never send anything, and never alter `./draft-body.txt`.\n"
+        "Reply with only the draft's Gmail URL or draft ID."
+    )
+
+
 def save_reply_draft(settings: Settings, message_id: str, body: str) -> str:
     """Create the draft and return its Gmail link."""
     if not MESSAGE_ID_RE.match(message_id or ""):
@@ -47,19 +60,33 @@ def save_reply_draft(settings: Settings, message_id: str, body: str) -> str:
         raise DraftError("The reply is empty.")
     if len(text) > MAX_BODY:
         raise DraftError(f"The reply is over {MAX_BODY} characters.")
-    allowed = [settings.gmail_draft_tool.rsplit("__", 1)[0] + "__get_message", settings.gmail_draft_tool]
-    cmd = one_off_command(settings, draft_prompt(message_id, text), allowed, 4)
+    from . import agents
+
+    if settings.agent == "antigravity":
+        prompt = agy_draft_prompt(message_id)
+        kwargs: dict = {"files": {"draft-body.txt": text}}
+    else:
+        prompt = draft_prompt(message_id, text)
+        allowed = [settings.gmail_draft_tool.rsplit("__", 1)[0] + "__get_message", settings.gmail_draft_tool]
+        kwargs = {"claude_allowed": allowed, "claude_max_turns": 4}
     try:
-        result = run_claude_code(settings, cmd, 180, "draft")
-    except ClaudeCodeError as exc:
+        result = agents.run_one_off(settings, "draft", prompt, 180, "draft", **kwargs)
+    except agents.AgentError as exc:
         raise DraftError(str(exc)) from None
     if result.get("permission_denials"):
         names = sorted({d.get("tool_name", "?") for d in result["permission_denials"]})
         raise DraftError("Gmail tool was denied: " + ", ".join(names) + ". Check gmail_draft_tool in config.toml.")
-    # create_draft always returns the draft's link, so no link means no draft was made.
-    found = GMAIL_URL_RE.search(str(result.get("result", "")))
-    if not found:
-        said = " ".join(str(result.get("result", "")).split())[:200]
-        raise DraftError(f"Gmail didn't confirm a draft{': ' + said if said else ''}. Check that the Gmail connector "
-                         "is signed in to claude.ai.")
-    return found.group(0)
+    raw_result = str(result.get("result", ""))
+    found = GMAIL_URL_RE.search(raw_result)
+    if found:
+        return found.group(0)
+    if settings.agent == "antigravity" and DRAFT_ID_RE.search(raw_result):
+        return f"https://mail.google.com/mail/u/{settings.gmail_account or '0'}/#drafts"
+    # create_draft always returns the draft's link, so no link (or draft ID for Antigravity) means no draft was made.
+    said = " ".join(raw_result.split())[:200]
+    hint = (
+        "Check that Antigravity's gmail plugin is installed and signed in."
+        if settings.agent == "antigravity"
+        else "Check that the Gmail connector is signed in to claude.ai."
+    )
+    raise DraftError(f"Gmail didn't confirm a draft{': ' + said if said else ''}. {hint}")

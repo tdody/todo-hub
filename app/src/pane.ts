@@ -194,13 +194,22 @@ export function titleField(i: Issue, tag: "h2" | "h3"): HTMLElement {
   const key = `${i.id}:title`;
   const draft = paneDrafts.get(key);
   if (draft === undefined) {
-    return h(tag, { class: "pane-title", "data-pane": "title", title: "Rename (e)", onclick: (e: Event) => {
-      if ((e as MouseEvent).detail > 0 && window.getSelection()?.toString()) return;
-      openEdit(key, i.title);
-    } }, i.title);
+    return h(tag, {
+      class: "pane-title", "data-pane": "title", "data-focus": `pane-title-${i.id}`,
+      tabIndex: 0, role: "button", title: "Click or press e to rename",
+      onclick: (e: Event) => {
+        if ((e as MouseEvent).detail > 0 && window.getSelection()?.toString()) return;
+        openEdit(key, i.title);
+      },
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEdit(key, i.title); }
+      },
+    }, i.title);
   }
+  const saving = ctx.state.busy.has(key);
   const box = h("textarea", {
-    class: "pane-title-input", value: draft, rows: 1, maxLength: 200, readOnly: ctx.state.busy.has(key), "aria-label": "Title",
+    class: "pane-title-input", value: draft, rows: 1, maxLength: 200, readOnly: saving,
+    "aria-label": "Title", "aria-busy": saving ? "true" : null,
     "data-edit": key, "data-pane": "title",
     oninput: (e: Event) => {
       const el = e.target as HTMLTextAreaElement;
@@ -214,7 +223,8 @@ export function titleField(i: Issue, tag: "h2" | "h3"): HTMLElement {
     onblur: (e: Event) => { if (isLeaving(e)) void saveTitle(i, tag, e.target as HTMLTextAreaElement); },
   }) as HTMLTextAreaElement;
   requestAnimationFrame(() => fitHeight(box));
-  return h(tag, { class: "pane-title editing" }, box);
+  return h(tag, { class: "pane-title editing" }, box,
+    h("span", { class: "muted small", style: "display:block;font-weight:400;margin-top:4px" }, saving ? "Saving…" : "Enter saves · Esc cancels"));
 }
 
 async function saveTitle(i: Issue, tag: "h2" | "h3", input: HTMLTextAreaElement) {
@@ -230,6 +240,8 @@ async function saveTitle(i: Issue, tag: "h2" | "h3", input: HTMLTextAreaElement)
   // pointer would swallow the click that moved the focus.
   ctx.state.busy.add(key);
   input.readOnly = true;
+  input.setAttribute("aria-busy", "true");
+  if (input.nextElementSibling) input.nextElementSibling.textContent = "Saving…";
   const saved = await ctx.editIssue(i, { title }, false);
   ctx.state.busy.delete(key);
   if (saved) paneDrafts.delete(key);          // a failed save keeps the box open with your text
@@ -349,7 +361,14 @@ function descriptionSection(i: IssuePreview): HTMLElement {
     openEdit(key, i.description);
   };
   return h("section", {}, head, i.description.trim()
-    ? h("div", { class: "tl-desc md editable", "data-pane": "description", title: "Edit (⇧E)", onclick: open }, ...md)
+    ? h("div", {
+        class: "tl-desc md editable", "data-pane": "description", "data-focus": `pane-desc-${i.id}`,
+        tabIndex: 0, role: "button", "aria-label": "Edit description", title: "Click or press ⇧E to edit",
+        onclick: open,
+        onkeydown: (e: KeyboardEvent) => {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openEdit(key, i.description); }
+        },
+      }, ...md)
     : h("button", { class: "add-text", "data-pane": "description", onclick: open }, "Add a description"));
 }
 

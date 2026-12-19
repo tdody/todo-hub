@@ -24,6 +24,9 @@ from pathlib import Path
 KEYRING_SERVICE = "todohub"
 KEYRING_LINEAR = "linear-api-key"
 
+VALID_AGENTS = ("claude", "antigravity")
+DEFAULT_AGY_MODEL = "gemini-4-neon-medium"
+
 # Read-only tools the sweep may call. Anything not listed here is unavailable to the
 # headless run, so a message that says "reply to this" cannot make it send anything.
 DEFAULT_SLACK_TOOLS = [
@@ -83,8 +86,11 @@ missions_initiative = "Q4 Missions"   # the initiative your missions live in (we
 # "data quality" = "analysis"
 
 [sweep]
+agent = "claude"           # "claude" (Claude Code) or "antigravity" (Antigravity CLI)
 claude_path = "claude"     # full path if launchd can't find it, e.g. "/Users/you/.local/bin/claude"
 model = "sonnet"
+agy_path = "agy"           # full path if launchd can't find it, e.g. "/Users/you/.local/bin/agy"
+agy_model = "gemini-4-neon-medium"
 max_turns = 60
 timeout_minutes = 20
 first_run_lookback_hours = 72
@@ -166,8 +172,15 @@ class Settings:
     default_priority: int = 4
     missions_initiative: str = "Q4 Missions"
     label_types: dict[str, str] = field(default_factory=dict)
+    agent: str = "claude"
     claude_path: str = "claude"
     model: str = "sonnet"
+    agy_path: str = "agy"
+    agy_model: str = DEFAULT_AGY_MODEL
+    agy_mcp_servers: dict[str, str] = field(default_factory=dict)
+    agy_slack_tools: list[str] = field(default_factory=list)
+    agy_grain_tools: list[str] = field(default_factory=list)
+    agy_hubspot_tools: list[str] = field(default_factory=list)
     max_turns: int = 60
     timeout_minutes: int = 20
     first_run_lookback_hours: int = 72
@@ -204,6 +217,7 @@ class Settings:
     repos: list[str] = field(default_factory=list)     # Start in Claude Code's repos: absolute top folders
     source_prompts: dict[str, str] = field(default_factory=dict)   # Settings → Sources: a source's own prompt
     replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each prompt replaced, at its save
+    prompt_agents: dict[str, str] = field(default_factory=dict)    # Settings → Sources: agent that authored a prompt
     every_source_rules: str = ""   # Settings → Sources → Every source: read after the prompts of all sources
     team_rule: str = ""            # Settings → Linear → Team rule: when a card goes to another team; "" = the default
     # Settings page: each source's state ("on", "paused", "removed"); a source not listed follows
@@ -263,6 +277,14 @@ class Settings:
         return replace(self, **{SOURCE_FIELDS[s][0]: [] for s in sources})
 
     @property
+    def active_model(self) -> str:
+        return self.agy_model if self.agent == "antigravity" else self.model
+
+    @property
+    def agent_short_name(self) -> str:
+        return "Antigravity" if self.agent == "antigravity" else "Claude"
+
+    @property
     def periscope_on(self) -> bool:
         return bool(self.periscope_url) and self.dev_tools
 
@@ -319,8 +341,30 @@ def load_settings() -> Settings:
     s.default_priority = int(linear.get("default_priority", s.default_priority))
     s.missions_initiative = str(linear.get("missions_initiative", s.missions_initiative))
     s.label_types = {k.lower(): v for k, v in linear.get("label_types", {}).items()}
+    agent = sweep.get("agent")
+    if isinstance(agent, str) and agent.strip() in VALID_AGENTS:
+        s.agent = agent.strip()
     s.claude_path = sweep.get("claude_path", s.claude_path)
     s.model = sweep.get("model", s.model)
+    agy_path = sweep.get("agy_path")
+    if isinstance(agy_path, str) and agy_path.strip():
+        s.agy_path = agy_path.strip()
+    agy_model = sweep.get("agy_model")
+    if isinstance(agy_model, str) and agy_model.strip():
+        s.agy_model = agy_model.strip()
+    else:
+        s.agy_model = DEFAULT_AGY_MODEL
+    raw_mcp_servers = sweep.get("agy_mcp_servers")
+    if isinstance(raw_mcp_servers, dict):
+        s.agy_mcp_servers = {
+            k.strip().lower(): v.strip()
+            for k, v in raw_mcp_servers.items()
+            if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+        }
+    for key in ("agy_slack_tools", "agy_grain_tools", "agy_hubspot_tools"):
+        raw_tools = sweep.get(key)
+        if isinstance(raw_tools, list):
+            setattr(s, key, [t.strip() for t in raw_tools if isinstance(t, str) and t.strip()])
     s.max_turns = int(sweep.get("max_turns", s.max_turns))
     s.timeout_minutes = int(sweep.get("timeout_minutes", s.timeout_minutes))
     s.first_run_lookback_hours = int(sweep.get("first_run_lookback_hours", s.first_run_lookback_hours))
@@ -450,6 +494,26 @@ def apply_overrides(s: Settings, data: dict) -> None:
         prompts = data.get(section)
         if isinstance(prompts, dict):    # "" is a prompt reset to the default
             setattr(s, section, {k: v for k, v in prompts.items() if isinstance(v, str) and v.strip()})
+    agent = data.get("agent")
+    if isinstance(agent, dict):
+        provider = agent.get("provider")
+        if isinstance(provider, str) and provider in VALID_AGENTS:
+            s.agent = provider
+        models = agent.get("models")
+        if isinstance(models, dict):
+            claude_model = models.get("claude")
+            if isinstance(claude_model, str) and claude_model.strip():
+                s.model = claude_model.strip()
+            agy_model = models.get("antigravity")
+            if isinstance(agy_model, str) and agy_model.strip():
+                s.agy_model = agy_model.strip()
+    prompt_agents = data.get("prompt_agents")
+    if isinstance(prompt_agents, dict):
+        s.prompt_agents = {
+            k: v
+            for k, v in prompt_agents.items()
+            if isinstance(k, str) and k and isinstance(v, str) and v in VALID_AGENTS
+        }
     sides = data.get("sides")
     if isinstance(sides, dict):          # Settings → You → Your work
         for key in ("client_side", "dev_tools"):

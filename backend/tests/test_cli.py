@@ -94,6 +94,27 @@ def test_check_warns_about_each_status_setting_linear_lacks(tmp_home, monkeypatc
     ]
 
 
+def test_check_uses_antigravity_when_selected(tmp_home, monkeypatch, capsys):
+    from conftest import FakeLinear
+    from todohub import agents, claude_code
+
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    (tmp_home / "config.toml").write_text('[app]\ndev_tools = false\n[sweep]\nagent = "antigravity"\n')
+    monkeypatch.setattr(cli, "Linear", lambda key: FakeLinear())
+    monkeypatch.setattr(claude_code, "find_claude", lambda settings: None)
+    monkeypatch.setattr(agents, "find_agy", lambda settings: "/opt/bin/agy")
+
+    assert cli.cmd_check(None) == 0
+    out = capsys.readouterr().out
+    assert "Antigravity: /opt/bin/agy" in out
+    assert "Claude Code" not in out
+
+    monkeypatch.setattr(agents, "find_agy", lambda settings: None)
+    assert cli.cmd_check(None) == 1
+    out = capsys.readouterr().out
+    assert "Antigravity: not found as" in out
+
+
 def _set_key(tmp_home, monkeypatch, team_key, fake):
     tmp_home.mkdir(parents=True, exist_ok=True)
     (tmp_home / "config.toml").write_text(f'[linear]\nteam_key = "{team_key}"\n')

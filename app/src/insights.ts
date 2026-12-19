@@ -132,7 +132,7 @@ function approvalTable(a: ApprovalStats): Node {
   const sources = Object.keys(a.weeks.at(-1)?.sources ?? {}).filter((s) => s !== "all");
   if (!sources.length) return h("p", { class: "muted small" }, "No decisions yet.");
   const recent = a.weeks.slice(-4);
-  return h("table", { class: "stats" },
+  return h("div", { class: "tbl-wrap" }, h("table", { class: "stats" },
     h("thead", {}, h("tr", {}, h("th", {}, "Source"), ...recent.map((w) => h("th", {}, weekLabel(w.week))))),
     h("tbody", {}, ...[...sources, "all"].map((s) =>
       h("tr", { class: s === "all" ? "total" : "" }, h("td", {}, SOURCES[s] ?? s), ...recent.map((w) => {
@@ -140,7 +140,7 @@ function approvalTable(a: ApprovalStats): Node {
         return h("td", { title: c ? `${c.approved} kept, ${c.dropped} dropped` : "" },
           pct(c?.rate), c && c.approved + c.dropped ? h("span", { class: "muted small" }, ` (${c.approved + c.dropped})`) : "");
       })))),
-  );
+  ));
 }
 
 function reasonBars(a: ApprovalStats): Node {
@@ -167,7 +167,7 @@ async function showLog(run: Run) {
 
 function runsTable(runs: Run[]): Node {
   if (!runs.length) return h("p", { class: "muted small" }, "No runs yet.");
-  return h("table", { class: "stats runs" },
+  return h("div", { class: "tbl-wrap" }, h("table", { class: "stats runs" },
     h("thead", {}, h("tr", {}, ...["When", "Kind", "Status", "Added", "Cost", "Turns", "Note", ""].map((t) => h("th", {}, t)))),
     h("tbody", {}, ...runs.map((r) => {
       const failed = (r.sources ?? []).filter((s) => !s.ok).map((s) => SOURCES[s.source] ?? s.source);
@@ -177,13 +177,14 @@ function runsTable(runs: Run[]): Node {
         h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? "Run now"),
         h("td", { class: `run-${r.status}` }, r.status === "ok" ? "OK" : r.status === "running" ? "Running" : "Failed"),
         h("td", { class: "num" }, String(r.added ?? 0)),
-        h("td", { class: "num" }, r.cost_usd != null ? `$${r.cost_usd.toFixed(2)}` : "–"),
+        h("td", { class: "num", title: r.cost_usd == null && r.status === "ok" ? "No USD cost reported (e.g. Antigravity)" : "" },
+          r.cost_usd != null ? `$${r.cost_usd.toFixed(2)}` : "–"),
         h("td", { class: "num" }, r.num_turns != null ? String(r.num_turns) : "–"),
         h("td", { class: "note", title: note }, note),
-        h("td", {}, h("button", { class: "ghost small-btn", onclick: () => void showLog(r) }, "Log")),
+        h("td", {}, h("button", { type: "button", class: "ghost small-btn", onclick: () => void showLog(r) }, "Log")),
       );
     })),
-  );
+  ));
 }
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
@@ -339,7 +340,13 @@ function overview(rerender: () => void): HTMLElement {
     void load(rerender);
   }
   if (!cache.balance || !cache.approval || !cache.runs) {
-    return h("div", { class: "empty" }, h("p", { class: "muted" }, cache.error ?? "Loading…"));
+    if (cache.error) {
+      return h("div", { class: "banner error", role: "alert" },
+        `Couldn't load insights: ${cache.error} `,
+        h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+          onclick: () => { cache = { ...cache, at: 0, error: undefined }; void load(rerender); rerender(); } }, "Try again"));
+    }
+    return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading…"));
   }
   const b = cache.balance;
   const thisWeek = b.weeks.at(-1)!;
@@ -369,8 +376,8 @@ function overview(rerender: () => void): HTMLElement {
       tile("Cost this week", w ? `$${w.week_usd.toFixed(2)}` : "–",
         !w ? "" : w.weekly_cap ? `of your $${w.weekly_cap} weekly cap${w.paused ? ": sweeps paused" : ""}` : "No weekly cap",
         "What every TodoHub run cost since Monday: sweeps, captures, plans, notes, wrap-ups, Gmail drafts, Block time and "
-          + "session names. Claude Code's figure, at list price. Set a weekly cap in Settings → Schedule. Click for the sweep history.",
-        () => void showSweepHistory(), w?.paused ? "warn" : ""),
+          + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). Set a weekly cap in Settings → Schedule. Click for the sweep history.",
+        () => void showSweepHistory(), w?.paused ? "warn" : "", "History ↗"),
     ),
     currentSides().client_side ? h("section", { class: "panel", id: "panel-balance" },
       h("h2", {}, "Client vs internal"),
@@ -404,12 +411,15 @@ function overview(rerender: () => void): HTMLElement {
 }
 
 /** A stat tile; clicking it scrolls to the panel with the detail. The tooltip says how it's counted. */
-function tile(label: string, value: string | Node, sub: string, definition: string, target: string | (() => void), tone = ""): HTMLElement {
+function tile(label: string, value: string | Node, sub: string, definition: string, target: string | (() => void), tone = "", actionHint = ""): HTMLElement {
+  const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   return h("button", {
-    class: `tile ${tone}`, title: definition,
+    type: "button", class: `tile ${tone}`, title: definition,
+    "aria-haspopup": typeof target === "function" ? "dialog" : null,
     onclick: typeof target === "function" ? target
-      : () => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-  }, h("span", { class: "tile-label" }, label), h("b", { class: "tile-value" }, value),
+      : () => document.getElementById(target)?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }),
+  }, h("span", { class: "tile-label" }, h("span", {}, label), actionHint ? h("span", { class: "tile-act" }, actionHint) : ""),
+    h("b", { class: "tile-value" }, value),
     sub ? h("span", { class: "tile-sub" }, sub) : "");
 }
 

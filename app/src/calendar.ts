@@ -39,7 +39,7 @@ const st = {
   month: loadPref(VIEW) === "month",
   side: "all" as Side,
   start: null as string | null,          // Month: the Monday the grid starts on; null is the first week
-  pop: null as { kind: "issue" | "day"; key: string } | null,   // Month: the open popover
+  pop: null as { kind: "issue" | "day"; key: string; fromDay?: string } | null,   // Month: the open popover
   lit: new Set<string>(),                // moved issues, outlined until you point at them
   jump: null as string | null,           // List: the group to scroll to after the render
   reveal: false,                         // a new view: bring the moved and the selected issue into view
@@ -268,18 +268,25 @@ function strip(): HTMLElement {
   const all = shown();
   const today = localToday(), end = lastDay();
   const late = all.filter(isLate), later = all.filter((i) => due(i) > end);
-  const edge = (key: "late" | "later", items: Issue[]) => h("button", {
-    class: `cal-cell ${key}`, disabled: !items.length, onclick: () => jumpTo(key),
-    title: `${key === "late" ? "Late" : `After ${short(end)}`}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`,
-  }, h("span", { class: "cal-d" }, h("b", {}, key === "late" ? "Late" : "Later")), h("span", { class: "cal-n" }, items.length ? String(items.length) : ""), dots(items));
+  const edge = (key: "late" | "later", items: Issue[]) => {
+    const label = `${key === "late" ? "Late" : `After ${short(end)}`}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`;
+    return h("button", {
+      type: "button", class: `cal-cell ${key}`, disabled: !items.length, onclick: () => jumpTo(key),
+      title: label, "aria-label": label,
+    }, h("span", { class: "cal-d" }, h("b", {}, key === "late" ? "Late" : "Later")), h("span", { class: "cal-n" }, items.length ? String(items.length) : ""), dots(items));
+  };
   const cells: Node[] = [edge("late", late)];
   let week = "";
   for (const d of workdays()) {
     const items = all.filter((i) => due(i) === d);
     if (monday(d) !== week) { cells.push(h("span", { class: "cal-week", "aria-hidden": "true" })); week = monday(d); }
+    const label = `${full(d)}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`;
     cells.push(h("button", {
-      class: `cal-cell${d === today ? " today" : ""}${d < today ? " past" : ""}`, "data-day": d, onclick: () => jumpTo(d),
-      title: `${full(d)}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`,
+      type: "button", class: `cal-cell${d === today ? " today" : ""}${d < today ? " past" : ""}`, "data-day": d,
+      "aria-label": label, "aria-current": d === today ? "date" : null,
+      title: items.length ? label : `${label}. Drag an issue here to move it.`,
+      style: items.length ? undefined : "cursor:default",
+      onclick: () => { if (items.length) jumpTo(d); },
     }, h("span", { class: "cal-d" }, h("span", { class: "cal-wd" }, wd(d).slice(0, 1)), h("span", { class: "cal-dn" }, String(parse(d).getDate()))),
       h("span", { class: "cal-n" }, items.length ? String(items.length) : ""), dots(items)));
   }
@@ -327,7 +334,8 @@ function listView(): HTMLElement {
     h("div", { class: "cal-key muted small" },
       currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw" }), "Client") : "",
       currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw dev" }), "Internal") : "",
-      h("span", {}, "Red when late"), h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved")),
+      h("span", {}, "Red when late"), h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved"),
+      h("span", {}, "Drag rows onto a day above or press ", h("kbd", {}, "["), " ", h("kbd", {}, "]"))),
     h("div", { class: "tl-grid ll-grid cal-cols" },
       h("div", { class: "tl-list ll-list cal-scroll", role: "listbox", "aria-label": "Issues by due day", "data-keep": "list" },
         ...(gs.length ? gs.map(group) : [h("p", { class: "muted" }, "No issues match the filter.")])),
@@ -338,27 +346,29 @@ function listView(): HTMLElement {
 function chip(i: Issue): HTMLElement {
   return h("div", {
     class: `cm-chip${i.priority === 1 || i.priority === 2 ? ` prio-${i.priority}` : ""}${i.id === ctx.selected() ? " sel" : ""}${st.lit.has(i.id) ? " cal-lit" : ""}`,
-    tabindex: "0", "data-id": i.id, title: `${i.identifier} ${i.title} · ${i.client ?? i.project ?? "No project"}`,
+    role: "button", tabindex: "0", "data-id": i.id, "data-focus": `cal-item-${i.id}`,
+    title: `${i.identifier} ${i.title} · ${i.client ?? i.project ?? "No project"}`,
     onclick: () => openIssue(i.id),
   }, taskAvatar(i.client, i.category, "sm"), h("span", { class: "cm-t" }, i.title));
 }
 
 /** A late issue in the tray, or an issue in a day's popover: avatar, title, then when and whose. */
-function shortRow(i: Issue): HTMLElement {
+function shortRow(i: Issue, fromDay?: string): HTMLElement {
   const when = isLate(i) ? h("span", { class: "late" }, short(due(i))) : short(due(i));
   return h("div", {
     class: `cm-li${i.priority === 1 || i.priority === 2 ? ` prio-${i.priority}` : ""}${i.id === ctx.selected() ? " sel" : ""}${st.lit.has(i.id) ? " cal-lit" : ""}`,
-    tabindex: "0", "data-id": i.id, onclick: () => openIssue(i.id),
+    role: "button", tabindex: "0", "data-id": i.id, "data-focus": `cal-item-${i.id}`,
+    onclick: () => openIssue(i.id, fromDay),
   }, taskAvatar(i.client, i.category, "sm"),
     h("span", { class: "cm-lb" }, h("span", { class: "cm-lt" }, i.title),
       h("span", { class: "tl-meta" }, when, ` · ${i.identifier}`, i.client ?? i.project ? ` · ${i.client ?? i.project}` : "",
         ...(ctx.slip(i) ? [" · ", ctx.slip(i)] : []))));
 }
 
-function openIssue(id: string) {
+function openIssue(id: string, fromDay?: string) {
   notice(id);
   ctx.select(id);
-  st.pop = { kind: "issue", key: id };
+  st.pop = { kind: "issue", key: id, fromDay };
   ctx.render();
 }
 
@@ -366,11 +376,23 @@ function cell(d: string): HTMLElement {
   const today = localToday();
   const items = onDay(d);
   if (isWeekend(d)) {
-    return h("div", { class: "cm-cell wk", "data-day": d, "aria-label": `${full(d)}: ${items.length} due` },
-      items.length ? h("span", { class: "cm-wkn", title: `${full(d)}: ${items.length} due` }, String(items.length)) : "");
+    const openDay = () => { if (!items.length) return; st.pop = { kind: "day", key: d }; ctx.render(); };
+    return h("div", {
+      class: `cm-cell wk${items.length ? " clickable" : ""}`, role: "gridcell", "data-day": d,
+      "aria-label": `${full(d)}: ${items.length} due`,
+      onclick: items.length ? (e: MouseEvent) => { if (!(e.target as Element).closest("button")) openDay(); } : undefined,
+    },
+      items.length ? h("button", {
+        type: "button", class: "cm-wkn-btn", "data-focus": `cal-wk-${d}`,
+        title: `${full(d)}: ${items.length} due — click to open`, "aria-label": `Open ${full(d)} (${items.length} due)`,
+        onclick: openDay,
+      }, String(items.length)) : "");
   }
   const num = parse(d).getDate() === 1 ? short(d) : String(parse(d).getDate());
-  return h("div", { class: `cm-cell${d < today ? " past" : ""}${d === today ? " today" : ""}`, "data-day": d, "aria-label": `${full(d)}: ${items.length} due` },
+  return h("div", {
+    class: `cm-cell${d < today ? " past" : ""}${d === today ? " today" : ""}`, role: "gridcell",
+    "data-day": d, "aria-label": `${full(d)}: ${items.length} due`, "aria-current": d === today ? "date" : null,
+  },
     h("div", { class: "cm-date" }, h("span", { class: `cm-num${d === today ? " today" : ""}` }, num),
       d === today ? h("span", { class: "cm-today" }, "Today") : "",
       items.length > 2 ? h("span", { class: "cm-load" }, String(items.length)) : ""),
@@ -379,30 +401,34 @@ function cell(d: string): HTMLElement {
 
 function monthView(): HTMLElement {
   const days = gridDays();
-  const first = gridStart() === firstMonday();
+  const minStart = addDays(firstMonday(), -14);
+  const atStart = gridStart() <= minStart;
+  const isThisWeek = gridStart() === firstMonday();
   const end = addDays(gridStart(), WEEKS * 7 - 3);           // the last Friday
   const after = shown().filter((i) => due(i) > addDays(end, 2));
   const late = tray();
   const shift = (weeks: number) => { st.start = weeks ? addDays(gridStart(), 7 * weeks) : null; st.pop = null; ctx.render(); };
   const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((n, k) => h("span", { class: k > 4 ? "wk" : "" }, k > 4 ? n.slice(0, 1) : n));
+  const weekRows = Array.from({ length: WEEKS }, (_, w) =>
+    h("div", { role: "row", style: "display:contents" }, ...days.slice(w * 7, (w + 1) * 7).map(cell)));
   return h("div", { class: "cal cm" },
     h("div", { class: "cm-wrap" },
       h("aside", { class: `cm-tray${late.length ? "" : " none"}`, "aria-label": "Late" },
         h("h2", { class: "cm-th" }, h("span", { class: late.length ? "late" : "" }, "Late"), h("span", { class: "cm-thn" }, String(late.length))),
         // Under the heading: the toasts sit over the bottom of the window.
         late.length ? h("p", { class: "cm-hint muted small" }, "Drag one onto a day, or select it and press ", h("kbd", {}, "]"), ".") : "",
-        late.length ? h("div", { class: "cm-tl cal-scroll", "data-keep": "tray" }, ...late.map(shortRow)) : h("p", { class: "muted small" }, "Nothing is late.")),
+        late.length ? h("div", { class: "cm-tl cal-scroll", "data-keep": "tray" }, ...late.map((i) => shortRow(i))) : h("p", { class: "muted small" }, "Nothing is late.")),
       h("div", { class: "cm-cal" },
         h("div", { class: "cm-nav" },
-          h("button", { class: "ghost small-btn cm-arrow", "aria-label": "Earlier week", disabled: first, onclick: () => shift(-1) }, chevron(-1)),
+          h("button", { type: "button", class: "ghost small-btn cm-arrow", "aria-label": "Earlier week", disabled: atStart, onclick: () => shift(-1) }, chevron(-1)),
           h("span", { class: "cm-range" }, `${short(gridStart())} – ${short(end)}`),
-          h("button", { class: "ghost small-btn cm-arrow", "aria-label": "Later week", onclick: () => shift(1) }, chevron(1)),
-          first ? "" : h("button", { class: "link-btn", onclick: () => shift(0) }, "This week"),
+          h("button", { type: "button", class: "ghost small-btn cm-arrow", "aria-label": "Later week", onclick: () => shift(1) }, chevron(1)),
+          isThisWeek ? "" : h("button", { type: "button", class: "link-btn", onclick: () => shift(0) }, "This week"),
           // At the top, not under the grid: the toasts at the bottom would cover it.
           after.length ? h("span", { class: "cm-after muted small" }, `${after.length} due after ${short(addDays(end, 2))} · `,
-            h("button", { class: "link-btn", onclick: () => shift(WEEKS) }, `Next ${WEEKS} weeks ›`)) : ""),
+            h("button", { type: "button", class: "link-btn", onclick: () => shift(WEEKS) }, `Next ${WEEKS} weeks ›`)) : ""),
         h("div", { class: "cm-names", "aria-hidden": "true" }, ...names),
-        h("div", { class: "cm-grid", role: "grid", "aria-label": `${short(gridStart())} – ${short(end)}` }, ...days.map(cell)))),
+        h("div", { class: "cm-grid", role: "grid", "aria-label": `${short(gridStart())} – ${short(end)}` }, ...weekRows))),
     popover());
 }
 
@@ -417,12 +443,22 @@ function popover(): HTMLElement | "" {
   if (!p) return "";
   if (p.kind === "issue") {
     const i = shown().find((x) => x.id === p.key);
-    return i ? h("div", { class: "cm-pop", role: "dialog", "aria-label": i.identifier }, paneFor(i)) : "";
+    if (!i) return "";
+    const pane = paneFor(i);
+    if (p.fromDay) {
+      const back = h("div", { class: "pane-back" },
+        h("button", { type: "button", class: "link-btn",
+          onclick: () => { st.pop = { kind: "day", key: p.fromDay! }; ctx.render(); } },
+          `← ${dayName(p.fromDay)}, ${short(p.fromDay)}`),
+        h("kbd", {}, "esc"));
+      pane.prepend(back);
+    }
+    return h("div", { class: "cm-pop", role: "dialog", "aria-label": i.identifier }, pane);
   }
   const items = onDay(p.key);
   return h("div", { class: "cm-pop day", role: "dialog", "aria-label": full(p.key) },
     h("section", { class: "tl-pane" }, h("h3", { class: "cm-ph" }, `${dayName(p.key)}, ${short(p.key)}`, h("span", { class: "muted" }, ` · ${items.length} due`)),
-      h("div", { class: "cm-day" }, ...items.map(shortRow))));
+      h("div", { class: "cm-day" }, ...items.map((i) => shortRow(i, p.key)))));
 }
 
 /** A day holds the chips that fit; the rest fold into "+N more", never the selected or a moved one. */
@@ -458,7 +494,7 @@ function place() {
 // A click outside the popover closes it, removed in place so the click still lands on its target.
 document.addEventListener("pointerdown", (e) => {
   const t = e.target as Element;
-  if (!st.pop || t.closest?.(".cm-pop, .cm-chip, .cm-li, .cm-more, .toasts, .overlay, .pick-menu")) return;
+  if (!st.pop || t.closest?.(".cm-pop, .cm-chip, .cm-li, .cm-more, .cm-wkn-btn, .cm-cell.wk.clickable, .toasts, .overlay, .pick-menu")) return;
   st.pop = null;
   document.querySelector(".cm-pop")?.remove();
 }, true);
@@ -550,15 +586,30 @@ export function calendarKey(e: KeyboardEvent): boolean {
       if (menu || !currentSides().client_side) return false;
       setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]);
       break;
-    case "Enter": {      // Month: the focused chip, else the selected one (Enter on another control is the control's own)
+    case "Enter":
+    case " ": {      // Month: the focused chip, else the selected one (Enter/Space on another control is the control's own)
       const at = e.target as Element;
-      const id = at.closest?.<HTMLElement>(".cm-chip, .cm-li")?.dataset.id
-        ?? (st.month && !at.closest?.("button, a, input, select, textarea") ? i?.id : undefined);
+      const chipEl = at.closest?.<HTMLElement>(".cm-chip, .cm-li");
+      const id = chipEl?.dataset.id
+        ?? (e.key === "Enter" && st.month && !at.closest?.("button, a, input, select, textarea") ? i?.id : undefined);
       if (!id) return false;
       openIssue(id);
       break;
     }
-    case "Escape": if (!st.pop || document.querySelector("details[open]") || isSubOpen()) return false; st.pop = null; ctx.render(); break;
+    case "Escape": {
+      if (!st.pop || document.querySelector("details[open]") || isSubOpen()) return false;
+      const prev = st.pop;
+      st.pop = null;
+      ctx.render();
+      requestAnimationFrame(() => {
+        const back = prev.kind === "issue"
+          ? document.querySelector<HTMLElement>(`[data-focus="cal-item-${CSS.escape(prev.key)}"]`)
+          : document.querySelector<HTMLElement>(`[data-focus="cal-wk-${CSS.escape(prev.key)}"]`)
+            ?? document.querySelector<HTMLElement>(`.cm-cell[data-day="${CSS.escape(prev.key)}"] .cm-more`);
+        back?.focus({ preventScroll: true });
+      });
+      break;
+    }
     default: return false;
   }
   e.preventDefault();

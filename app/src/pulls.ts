@@ -214,12 +214,12 @@ const showsPeriscope = () => st.side === "mine" && !!ctx.meta()?.periscope;
 /** × (hide) shows in Mine and To review; Reviewed lists the ones you reviewed. */
 const showsHide = () => shownList() !== "reviewed";
 
-function stepCell(p: PullRequest): Node {
+function stepCell(p: PullRequest, selected = false): Node {
   if (st.side === "review") {
     const reviewed = shownList() === "reviewed", ms = since(reviewed ? p.reviewed_at : p.asked_at);
     return h("div", { class: "rv-line" },
       h("span", { class: ms >= 3 * DAY && !reviewed ? "step amb" : "mute" }, reviewed ? `${ago(ms)} ago` : long(ms)),
-      showsReview() && h("button", { type: "button", class: "rv-btn", "data-act": "review", tabindex: "-1",
+      showsReview() && h("button", { type: "button", class: "rv-btn", "data-act": "review", tabindex: selected ? "0" : "-1",
         "aria-haspopup": "dialog", "aria-label": `Review #${p.number}` }, "Review"));
   }
   const s = stepOf(p);
@@ -249,14 +249,17 @@ function metaLine(p: PullRequest, u: Unit): HTMLElement {
   const lin = linearOf(p);
   if (lin) rest.push(linearRef(lin.ident));
   if (showsPeriscope() && claudeOf(p)) {
-    rest.push(h("button", { class: "ref pcl", "data-act": "periscope", tabindex: "-1", title: "Open its Claude in periscope (p)" },
+    rest.push(h("button", { class: "ref pcl", "data-act": "periscope", tabindex: st.sel === keyOf(p) ? "0" : "-1",
+      title: "Open its Claude Code session in periscope (p)" },
       h("span", { class: "pcl-dot", "aria-hidden": "true" }), "Claude"));
   }
-  // a stack sits in its base's section, so a member in another client or project names it
+  // a stack sits in its base's section, so a member in another client or project names it;
+  // when Mine is ungrouped and the Client / project column folds at <=1120px, show the group inline.
   const own = groupOf(p);
+  const inlineGrp = st.side === "mine" && !isGrouped() && own ? h("span", { class: "b pr-grp-inline" }, groupName(own)) : "";
   if (isGrouped() && u.all.length > 1 && groupKey(own) !== groupKey(groupOf(u.all[0]))) rest.push(groupName(own));
   if (u.all.length > 1) rest.push(`${u.all.indexOf(p) + 1} of ${u.all.length}`);
-  return h("span", { class: "m" }, keep, ...rest.map((b) => h("span", { class: "b" }, b)));
+  return h("span", { class: "m" }, keep, inlineGrp, ...rest.map((b) => h("span", { class: "b" }, b)));
 }
 
 /** A stack's rail. A click on it folds the stack; the summary row's button does it from the keyboard. */
@@ -312,12 +315,12 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
         "aria-controls": open ? `${domId(key)}-d` : undefined }, p.title),
       metaLine(p, u)),
     grp,
-    h("td", { class: st.side === "review" ? "st rv" : "st" }, stepCell(p)),
+    h("td", { class: st.side === "review" ? "st rv" : "st" }, stepCell(p, st.sel === key)),
     h("td", { class: "ci" }, ciCell(p)),
     h("td", { class: "cm" }, commentsCell(p.comments, p.open_threads)),
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
     h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at)),
-      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: "-1", "aria-keyshortcuts": "x",
+      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: st.sel === key ? "0" : "-1", "aria-keyshortcuts": "x",
         "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (x). Nothing changes on GitHub.` },
         icon("no"))));
   return open ? [row, detailRow(p, u)] : [row];
@@ -458,7 +461,9 @@ function banner(): Node | string {
   if (!err) return "";
   const when = !st.unreachable && d?.error_at ? ` at ${clock(d.error_at)}` : "";
   return h("div", { class: "banner error pr-banner", role: "alert" }, icon("alert"),
-    h("span", {}, `Could not read GitHub${when}: ${err}`, d?.read_at ? ` This page shows what was read at ${clock(d.read_at)}.` : ""));
+    h("span", {}, `Could not read GitHub${when}: ${err}`, d?.read_at ? ` This page shows what was read at ${clock(d.read_at)}.` : ""),
+    h("button", { type: "button", class: "ghost small-btn", disabled: st.loading,
+      onclick: () => void loadPulls(true) }, st.loading ? "Retrying…" : "Try again"));
 }
 
 function strip(baseOf: (v: View) => PullRequest[], have: boolean): HTMLElement {
@@ -573,7 +578,9 @@ function panel(): HTMLElement {
 
   const reviewing = popoverPull();
   const rows = us.length > 0 || folded.length > 0;
-  const empty = !d ? (st.loading ? [h("span", { class: "spinner" }), "Reading your pull requests from GitHub…"] : [])
+  const empty = !d ? (st.loading ? [h("span", { class: "spinner" }), "Reading your pull requests from GitHub…"]
+      : ["Couldn't load pull requests from GitHub.", h("br"), h("button", { type: "button", class: "secondary",
+          onclick: () => void loadPulls(true) }, "Try again")])
     : q ? [`No pull request matches “${st.filter.trim()}”.`, h("br"), h("button", { class: "secondary", "data-clear": "" }, "Clear the filter")]
     : side === "mine" && !d.mine.length ? ["No open pull requests."]
     : [v.none()];
