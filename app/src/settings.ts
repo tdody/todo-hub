@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
+import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -82,6 +82,7 @@ function loadAgentStatus(ctx: SettingsCtx, recheck = false) {
     .then((res) => {
       if (seq !== agentStatusSeq) return;
       agentStatuses = res.statuses;
+      if (recheck) ctx.toast("Agent status updated");
     })
     .catch((e) => {
       if (seq !== agentStatusSeq) return;
@@ -151,6 +152,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
   const toc = h("nav", { class: "set-toc", "aria-label": "Settings sections" },
     ...sections.map(([id, label]) => h("button", {
       type: "button", class: section === id ? "on" : "", "data-section": id,
+      "aria-current": section === id ? "location" : null,
       onclick: () => scrollToSection(id),
     }, sectionIcon(id), label)));
   return h("div", { class: "settings" }, head,
@@ -374,10 +376,70 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
 }
 
 // ---- sweep agent --------------------------------------------------------------------------------
-function scrollToSection(id: string) {
+function scrollToSection(id: string, focusHeading = false) {
   section = id;
-  document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  document.querySelectorAll<HTMLElement>(".set-toc button").forEach((b) => b.classList.toggle("on", b.dataset.section === id));
+  const el = document.getElementById(`set-${id}`);
+  el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.querySelectorAll<HTMLElement>(".set-toc button").forEach((b) => {
+    const on = b.dataset.section === id;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "location");
+    else b.removeAttribute("aria-current");
+  });
+  if (focusHeading) {
+    const heading = el?.querySelector<HTMLElement>("h2");
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }
+}
+
+const AGY_RECOMMENDED: [string, string][] = [
+  ["gemini-4-neon-medium", "Balanced"],
+  ["gemini-4-hydrogen-low", "Fast"],
+  ["gemini-4-neon-high", "Deep"],
+];
+
+/** Build `<option>` or `<optgroup>` children for the sweep model select. Long Antigravity model
+ *  lists are grouped so users can pick a recommended default without scanning 20+ rows. */
+function buildModelChoices(provider: AgentProvider, rawModels: AgentModelOption[], curModel: string): HTMLElement[] {
+  const models: AgentModelOption[] = curModel && !rawModels.some((m) => m.value === curModel)
+    ? [...rawModels, { value: curModel, label: `${curModel} · saved` }]
+    : rawModels;
+  const optEl = (m: AgentModelOption, suffix = "") =>
+    h("option", { value: m.value, selected: m.value === curModel }, suffix ? `${m.label} · ${suffix}` : m.label);
+
+  if (provider !== "antigravity" || models.length <= 4) {
+    return models.map((m) => optEl(m));
+  }
+
+  const byVal = new Map(models.map((m) => [m.value, m]));
+  const used = new Set<string>();
+  const recommended: HTMLElement[] = [];
+  for (const [slug, tag] of AGY_RECOMMENDED) {
+    const m = byVal.get(slug);
+    if (m) { used.add(slug); recommended.push(optEl(m, tag)); }
+  }
+  const gemini: HTMLElement[] = [];
+  const orchestrator: HTMLElement[] = [];
+  const claude: HTMLElement[] = [];
+  const other: HTMLElement[] = [];
+  for (const m of models) {
+    if (used.has(m.value)) continue;
+    const v = m.value.toLowerCase();
+    if (v.includes("orchestrator")) orchestrator.push(optEl(m));
+    else if (v.startsWith("gemini")) gemini.push(optEl(m));
+    else if (v.startsWith("claude")) claude.push(optEl(m));
+    else other.push(optEl(m));
+  }
+  const groups: [string, HTMLElement[]][] = [
+    ["Recommended", recommended],
+    ["Gemini 4", gemini],
+    ["Orchestrator", orchestrator],
+    ["Claude via Antigravity", claude],
+    ["Other", other],
+  ].filter(([, items]) => items.length > 0) as [string, HTMLElement[]][];
+
+  if (groups.length <= 1) return groups.flatMap(([, items]) => items);
+  return groups.map(([label, items]) => h("optgroup", { label }, ...items));
 }
 
 function agentSection(ctx: SettingsCtx): HTMLElement {
@@ -401,22 +463,37 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
     });
   };
 
+  const enabledSources = data!.sources.filter((s) => s.state === "on");
+
   const cards = h("div", { class: "set-agents", role: "radiogroup", "aria-label": "Sweep agent" },
     ...agent.options.map((opt, idx) => {
       const active = opt.key === provider;
       const st = agentStatuses?.[opt.key];
-      const dotCls = st ? (st.ready ? "good" : st.installed ? "warn" : "bad") : "";
-      const statusText = st ? st.detail
-        : agentStatusLoading ? "Checking…"
+      const dotCls = agentStatusLoading ? "" : st ? (st.ready ? "good" : st.installed ? "warn" : "bad") : "";
+      const statusText = agentStatusLoading ? "Checking…"
+        : st ? st.detail
         : agentStatusError ? "Couldn't check status"
         : "Not checked yet";
+      const optSources = st?.sources ? enabledSources.filter((s) => Object.hasOwn(st.sources, s.key)) : [];
+      const optReady = optSources.filter((s) => st!.sources[s.key]?.ready === true).length;
+      const srcChip = optSources.length
+        ? h("span", {
+            class: `set-agent-chip${optReady === optSources.length ? " ok" : " warn"}`,
+          }, `${optReady}/${optSources.length} ${optSources.length === 1 ? "source" : "sources"} ready`)
+        : "";
+      const billChip = h("span", { class: "set-agent-chip" }, opt.key === "claude" ? "Tracks USD" : "No USD cap");
+      const nameId = `agent-name-${opt.key}`;
+      const descId = `agent-desc-${opt.key}`;
+      const statusId = `agent-status-${opt.key}`;
       return h("button", {
         type: "button",
         class: `set-agent${active ? " on" : ""}${st && !st.installed ? " missing" : ""}`,
         role: "radio",
         "aria-checked": String(active),
+        "aria-labelledby": nameId,
+        "aria-describedby": `${descId} ${statusId}`,
+        "aria-busy": agentBusy ? "true" : null,
         tabIndex: opt === activeOpt ? 0 : -1,
-        disabled: agentBusy,
         "data-focus": `agent-${opt.key}`,
         onclick: () => selectAgent(opt),
         onkeydown: (e: KeyboardEvent) => {
@@ -431,30 +508,38 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
           selectAgent(nextOpt);
         },
       },
-      h("div", { class: "set-agent-top" },
-        h("span", { class: "set-agent-id" },
-          h("span", { class: `set-agent-mark am-${opt.key}`, "aria-hidden": "true" }, opt.key === "claude" ? "C" : "A"),
+      h("span", { class: "set-agent-top" },
+        h("span", { class: "set-agent-id", id: nameId },
+          h("span", { class: "set-agent-mark", "aria-hidden": "true" }, opt.key === "claude" ? "C" : "A"),
           opt.name),
         h("span", { class: "set-radio", "aria-hidden": "true" })),
-      h("div", { class: "set-sub" }, opt.summary),
-      h("div", { class: "set-agent-status" },
+      h("span", { class: "set-sub set-agent-desc", id: descId }, opt.summary),
+      h("span", { class: "set-agent-chips" }, srcChip, billChip),
+      h("span", { class: "set-agent-status", id: statusId },
         h("span", { class: `set-dot${dotCls ? ` ${dotCls}` : ""}`, "aria-hidden": "true" }),
-        statusText));
+        h("span", { class: "set-agent-status-txt" }, statusText)));
     }));
 
-  const statusErrNote = !agentStatuses && agentStatusError
-    ? h("p", { class: "set-sub bad set-note" }, `Couldn't check agent status: ${agentStatusError}`)
+  const statusErrNote = agentStatusError
+    ? h("p", { class: "set-sub bad set-note", role: "alert" },
+        agentStatuses
+          ? `Showing last check · couldn't refresh agent status: ${agentStatusError}`
+          : `Couldn't check agent status: ${agentStatusError}`)
     : "";
 
   const curModel = agent.models[provider] ?? "";
   const rawModels = activeStatus?.models?.length ? activeStatus.models : activeOpt?.models ?? [];
-  const modelList = curModel && !rawModels.some((m) => m.value === curModel)
-    ? [...rawModels, { value: curModel, label: curModel }]
-    : rawModels;
-  const modelOptions: [string, string][] = modelList.map((m) => [m.value, m.label]);
+  const modelSelect = h("select", {
+    id: "set-agent-model",
+    class: "set-select",
+    disabled: agentBusy,
+    "data-focus": "select-agent-model",
+    onchange: (e: Event) =>
+      void save("agent-model", ctx, () => api.setAgent({ model: (e.target as HTMLSelectElement).value }), "Model saved."),
+  }, ...buildModelChoices(provider, rawModels, curModel));
 
   const checkedSources = activeStatus?.sources
-    ? data!.sources.filter((s) => s.state === "on" && Object.hasOwn(activeStatus.sources, s.key))
+    ? enabledSources.filter((s) => Object.hasOwn(activeStatus.sources, s.key))
     : [];
   let summary = "";
   if (checkedSources.length) {
@@ -466,28 +551,49 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
   }
 
   const bar = h("div", { class: "set-agent-bar" },
-    h("span", { class: "set-sub set-agent-bar-label" }, "Model"),
-    setSelect("agent-model", "Model", curModel, modelOptions,
-      (v) => void save("agent-model", ctx, () => api.setAgent({ model: v }), "Model saved."),
-      busy === "agent"),
+    h("div", { class: "set-agent-bar-left" },
+      h("label", { for: "set-agent-model", class: "set-sub set-agent-bar-label" }, "Model"),
+      modelSelect),
     summary ? h("span", { class: "set-sub set-agent-summary" }, summary) : "");
+
+  const capNote = provider === "antigravity" && data!.cost.weekly_cap != null
+    ? h("p", { class: "set-sub set-note" },
+        `Your $${data!.cost.weekly_cap}/week Claude cap doesn't apply to Antigravity (it doesn't report USD spend).`)
+    : "";
 
   let banner: HTMLElement | "" = "";
   if (activeStatus && !activeStatus.ready) {
     const detail = activeStatus.detail.replace(/\.+$/, "");
-    banner = h("div", { class: "banner warn set-agent-banner" },
-      h("span", {}, `${activeOpt?.name ?? activeAgentName()} isn't ready: ${detail}.`));
+    const otherOpt = agent.options.find((o) => o.key !== provider);
+    const otherReady = otherOpt ? agentStatuses?.[otherOpt.key]?.ready === true : false;
+    const signInBtn = activeStatus.installed ? h("button", {
+      type: "button", class: "link-btn",
+      onclick: () => {
+        const call = provider === "antigravity" ? api.agyLogin : api.claudeLogin;
+        void call()
+          .then(() => ctx.toast("Sign in in the Terminal window, then click Recheck."))
+          .catch((e) => ctx.fail(e));
+      },
+    }, "Sign in…") : "";
+    const switchBtn = otherOpt && otherReady ? h("button", {
+      type: "button", class: "link-btn",
+      onclick: () => selectAgent(otherOpt),
+    }, `Switch back to ${otherOpt.short_name}`) : "";
+    const acts = signInBtn || switchBtn ? h("span", { class: "set-agent-banner-acts" }, signInBtn, switchBtn) : "";
+    banner = h("div", { class: "banner error set-agent-banner", role: "alert" },
+      h("span", {}, `${activeOpt?.name ?? activeAgentName()} isn't ready: ${detail}.`),
+      acts);
   } else if (activeStatus && activeStatus.ready) {
     const unready = checkedSources.filter((s) => activeStatus.sources[s.key]?.ready === false);
     if (unready.length) {
       const singular = unready.length === 1;
-      banner = h("div", { class: "banner warn set-agent-banner" },
+      banner = h("div", { class: "banner warn set-agent-banner", role: "status" },
         h("span", {},
           `${listWords(unready.map((s) => s.name))} ${singular ? "isn't" : "aren't"} set up in ${activeOpt?.short_name ?? activeAgentName()} yet. `
           + `Sweeps will skip ${singular ? "it" : "them"} until configured, or pause ${singular ? "it" : "them"} below.`),
         h("button", {
           type: "button", class: "link-btn",
-          onclick: () => scrollToSection("sources"),
+          onclick: () => scrollToSection("sources", true),
         }, "Jump to Sources ↓"));
     }
   }
@@ -499,7 +605,7 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
 
   return card("agent", "Sweep agent",
     "Runs sweeps, daily plans, midday notes, wrap-ups, capture, Block time and Gmail drafts. Sweeps are always read-only.",
-    recheckBtn, cards, statusErrNote, bar, banner);
+    recheckBtn, cards, statusErrNote, bar, capNote, banner);
 }
 
 // ---- sources ------------------------------------------------------------------------------------
@@ -571,6 +677,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
       h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status, unreadyNote, prep),
       h("span", { class: "set-src-acts" },
         h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === key,
+          "data-focus": `remove-${s.key}`,
           onclick: () => setState(s, "removed", ctx) }, "Remove"),
         s.prompt ? h("button", { type: "button", class: "link-btn set-prompt-btn", "aria-haspopup": "dialog",
           "data-focus": `prompt-${s.key}`, onclick: () => openPrompt(s.key, s.name, s.prompt!, ctx) }, "Prompt") : "",
@@ -580,6 +687,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
           title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check ${s.name} now` : "Paused"),
           onclick: () => ctx.runNow(s.key) }, "Check now")),
       h("input", { type: "checkbox", class: "set-check", checked: on, disabled: busy === key,
+        "data-focus": `toggle-${s.key}`,
         "aria-label": `${on ? "Pause" : "Resume"} ${s.name}`, title: on ? "Untick to pause" : "Tick to resume",
         onchange: () => setState(s, on ? "paused" : "on", ctx) }));
   });
@@ -716,10 +824,17 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
     showDefault.textContent = newDefault.hidden ? "Show the new default" : "Hide the new default";
     showDefault.setAttribute("aria-expanded", String(!newDefault.hidden));
   } }, "Show the new default");
+  const savedForOther = Boolean(p.custom && p.saved_for_agent && p.saved_for_agent !== data!.agent.provider);
+  const savedForName = p.saved_for_agent === "antigravity" ? "Antigravity" : "Claude";
+  const staleMsg = savedForOther && p.default_changed
+    ? `This custom prompt was saved for ${savedForName}, and the default changed for ${agent}. A new save removes this note. `
+    : savedForOther
+      ? `This custom prompt was saved for ${savedForName}. ${agent} may use different tools — compare with the default before keeping it. `
+      : "The default changed after you saved this prompt. A new save removes this note. ";
   const edit = [
     h("p", { class: "set-sub" }, kind.intro),
-    p.default_changed ? h("div", { class: "set-stale-note" }, h("p", { class: "set-sub set-warn" },
-      "The default changed after you saved this prompt. A new save removes this note. ", showDefault), newDefault) : "",
+    p.default_changed || savedForOther ? h("div", { class: "set-stale-note" }, h("p", { class: "set-sub set-warn" },
+      staleMsg, showDefault), newDefault) : "",
     draft !== undefined && draft !== p.text ? h("p", { class: "set-sub" }, "These edits are not saved yet. Cancel drops them.") : "",
     box, tokens.length ? h("div", { class: "set-tokens" }, h("span", { class: "set-sub" }, "Placeholders"), ...tokens) : "", warnings,
   ];

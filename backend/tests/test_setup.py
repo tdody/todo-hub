@@ -172,6 +172,13 @@ def test_claude_login_opens_terminal_with_the_sign_in(monkeypatch):
     assert opened and opened[0].endswith("exec claude auth login\n")
 
 
+def test_agy_login_opens_terminal_with_the_sign_in(monkeypatch):
+    opened = []
+    monkeypatch.setattr(claude_code, "open_script", lambda path: opened.append(path.read_text()))
+    assert client().post("/api/setup/agy-login").json() == {"ok": True}
+    assert opened and opened[0].endswith("exec agy login\n")
+
+
 def test_claude_login_failure_is_shown(monkeypatch):
     def fail(path):
         raise StartError("Could not open the start script: no app for .command files")

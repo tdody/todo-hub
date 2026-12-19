@@ -214,13 +214,19 @@ function agentBody(): (Node | string)[] {
     if (agy?.ready) return [toggle, h("div", { class: "su-hint" }, agy.path ?? "")];
     if (agy?.installed) return [
       toggle,
-      h("div", { class: "su-field" }, again),
-      h("div", { class: "su-hint" }, "In Terminal, run `agy login` to sign in, then click Check again."),
+      h("div", { class: "su-field" },
+        h("button", { type: "button", class: "ghost small-btn", disabled: !!busy,
+          onclick: () => void act("login", async () => { await api.agyLogin(); }) }, "Sign in…"),
+        again),
+      h("div", { class: "su-hint" },
+        "Sign in opens Terminal with ", h("code", {}, "agy login"), ". Sign in with your Google account, close Terminal, then click Check again."),
     ];
     return [
       toggle,
       h("div", { class: "su-field" }, again),
-      h("div", { class: "su-hint" }, "Install the Antigravity CLI (agy) and sign in, then click Check again. Or set agy_path in config.toml."),
+      h("div", { class: "su-hint" },
+        "Install the Antigravity CLI (", h("code", {}, "agy"), ") and sign in, then click Check again. Or set ",
+        h("code", {}, "agy_path"), " in ", h("code", {}, "config.toml"), "."),
     ];
   }
   const cc = s.claude_code;
@@ -230,7 +236,8 @@ function agentBody(): (Node | string)[] {
     h("div", { class: "su-field" }, link("How to install Claude Code ↗", CLAUDE_CODE_URL, "su-link"), again),
     h("div", { class: "su-hint" }, "Install it and sign in, then click Check again."),
     h("div", { class: "su-hint" },
-      "Installed with nvm or another version manager? Set claude_path in config.toml to the full path that `which claude` prints in Terminal."),
+      "Installed with nvm or another version manager? Set ", h("code", {}, "claude_path"), " in ",
+      h("code", {}, "config.toml"), " to the full path that ", h("code", {}, "which claude"), " prints in Terminal."),
   ];
   return [
     toggle,

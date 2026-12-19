@@ -869,6 +869,7 @@ export const api = {
   setup: () => call<SetupState>("GET", "/api/setup"),
   saveLinearKey: (key: string) => call<SetupState>("PUT", "/api/setup/linear-key", { key }),
   claudeLogin: () => call<{ ok: boolean }>("POST", "/api/setup/claude-login"),
+  agyLogin: () => call<{ ok: boolean }>("POST", "/api/setup/agy-login"),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>
     call<AppSettings>("PUT", `/api/settings/prompts/${kind}`, { prompt }),
   setSourcePrompt: (key: string, prompt: string) =>

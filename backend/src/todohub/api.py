@@ -832,6 +832,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         claude_code.open_script(script)              # a StartError becomes a 502 with its text
         return {"ok": True}
 
+    @app.post("/api/setup/agy-login", dependencies=auth)
+    def agy_login() -> dict:
+        """Open Terminal with Antigravity's sign-in. Settings and Setup read the result on Recheck / Check again."""
+        agy = agents.find_agy(settings) or agents._resolve_agy_path(settings)
+        script = claude_code.write_script(settings.home / "start", "agy-login", str(Path.home()),
+                                          [agy, "login"])
+        claude_code.open_script(script)              # a StartError becomes a 502 with its text
+        return {"ok": True}
+
     @app.put("/api/settings/slack-groups", dependencies=auth)
     def set_slack_groups(body: SlackGroupsIn) -> dict:
         """The Slack user groups that include you ("@data-team, @analytics"): the sweep reads what is sent to them."""
