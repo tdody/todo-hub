@@ -3,9 +3,9 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
+import type { AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { h, link, modal, pageHead, svg } from "./dom";
+import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
@@ -68,10 +68,42 @@ function loadTeams(ctx: SettingsCtx) {
     .finally(() => { teamsLoading = false; ctx.rerender(); });
 }
 
-/** A Settings select that saves through ``key``: it is disabled while that save runs. */
+let agentStatuses: Record<AgentProvider, AgentStatus> | null = null;
+let agentStatusLoading = false;
+let agentStatusError = "";
+let agentStatusSeq = 0;
+
+function loadAgentStatus(ctx: SettingsCtx, recheck = false) {
+  const seq = ++agentStatusSeq;
+  agentStatusLoading = true;
+  agentStatusError = "";
+  if (recheck) ctx.rerender();
+  api.agentStatus(recheck)
+    .then((res) => {
+      if (seq !== agentStatusSeq) return;
+      agentStatuses = res.statuses;
+    })
+    .catch((e) => {
+      if (seq !== agentStatusSeq) return;
+      agentStatusError = e instanceof ApiError ? e.message : String(e);
+      if (recheck) ctx.fail(e);
+    })
+    .finally(() => {
+      if (seq !== agentStatusSeq) return;
+      agentStatusLoading = false;
+      ctx.rerender();
+    });
+}
+
+/** The active sweep agent's short display name ("Claude" or "Antigravity"). */
+export function activeAgentName(): string {
+  return data?.agent.short_name ?? "Claude";
+}
+
+/** A Settings select that saves through ``key``: it is disabled while that save runs (or when ``disabled`` is set). */
 function setSelect(key: string, label: string, value: string | number, options: [string | number, string][],
-                   onPick: (v: string) => void): HTMLElement {
-  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key, "data-focus": `select-${key}-${label}`,
+                   onPick: (v: string) => void, disabled = false): HTMLElement {
+  return h("select", { class: "set-select", "aria-label": label, disabled: busy === key || disabled, "data-focus": `select-${key}-${label}`,
     onchange: (e: Event) => onPick((e.target as HTMLSelectElement).value) },
     ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
 }
@@ -108,6 +140,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
   const sections: [string, string, () => HTMLElement][] = [
     ["you", "You", () => youSection(ctx)],
     ["appearance", "Appearance", () => appearance(ctx)],
+    ["agent", "Sweep agent", () => agentSection(ctx)],
     ["sources", "Sources", () => sources(data!, ctx)],
     ["linear", "Linear", () => linearSection(ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
@@ -117,12 +150,8 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
   ];
   const toc = h("nav", { class: "set-toc", "aria-label": "Settings sections" },
     ...sections.map(([id, label]) => h("button", {
-      type: "button", class: section === id ? "on" : "",
-      onclick: () => {
-        section = id;
-        document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-        document.querySelectorAll(".set-toc button").forEach((b) => b.classList.toggle("on", b.textContent?.endsWith(label) ?? false));
-      },
+      type: "button", class: section === id ? "on" : "", "data-section": id,
+      onclick: () => scrollToSection(id),
     }, sectionIcon(id), label)));
   return h("div", { class: "settings" }, head,
     h("div", { class: "set-wrap" }, toc,
@@ -132,7 +161,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "you" ? "☺" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
+    id === "you" ? "☺" : id === "agent" ? "✦" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -181,11 +210,11 @@ function youSection(ctx: SettingsCtx): HTMLElement {
       h("input", { type: "checkbox", class: "set-check", checked: sides[key], disabled: busy === "sides", "data-focus": `side-${key}`,
         onchange: () => setSides({ [key]: !sides[key] }, `${label} ${sides[key] ? "off" : "on"}.`) }),
       h("span", {}, h("b", {}, label), h("span", { class: "set-sub" }, ` · ${sub}`)));
-  return card("you", "You", "Whose tasks the sweep looks for. Each Claude run starts with your name, then what you do.", "",
+  return card("you", "You", `Whose tasks the sweep looks for. Each ${activeAgentName()} run starts with your name, then what you do.`, "",
     h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Name"),
       h("p", { class: "set-sub" }, name ? `${name}, from the Linear account of your key.`
-        : "Linear has not answered. Claude uses the name it read last, or \"the user\".")),
+        : `Linear has not answered. ${activeAgentName()} uses the name it read last, or "the user".`)),
     h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Your work"),
       h("p", { class: "set-sub" }, "Internal, the issues with no client label, is always on."),
@@ -344,6 +373,133 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
       sun ? `Sunrise ${fmt(sun.rise)} · sunset ${fmt(sun.set)} today.` : ""));
 }
 
+// ---- sweep agent --------------------------------------------------------------------------------
+function scrollToSection(id: string) {
+  section = id;
+  document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.querySelectorAll<HTMLElement>(".set-toc button").forEach((b) => b.classList.toggle("on", b.dataset.section === id));
+}
+
+function agentSection(ctx: SettingsCtx): HTMLElement {
+  if (!agentStatuses && !agentStatusLoading && !agentStatusError) loadAgentStatus(ctx);
+  const agent = data!.agent;
+  const provider = agent.provider;
+  const activeOpt = agent.options.find((o) => o.key === provider) ?? agent.options[0];
+  const activeStatus = agentStatuses?.[provider];
+
+  const selectAgent = (opt: AgentOption) => {
+    if (opt.key === provider || busy === "agent") return;
+    let ok = false;
+    void save("agent", ctx, async () => {
+      const saved = await api.setAgent({ provider: opt.key });
+      ok = true;
+      return saved;
+    }, `${opt.name} selected for sweeps and background runs.`).then(() => {
+      if (ok) void ctx.metaChanged();
+    });
+  };
+
+  const cards = h("div", { class: "set-agents", role: "radiogroup", "aria-label": "Sweep agent" },
+    ...agent.options.map((opt, idx) => {
+      const active = opt.key === provider;
+      const st = agentStatuses?.[opt.key];
+      const dotCls = st ? (st.ready ? "good" : st.installed ? "warn" : "bad") : "";
+      const statusText = st ? st.detail
+        : agentStatusLoading ? "Checking…"
+        : agentStatusError ? "Couldn't check status"
+        : "Not checked yet";
+      return h("button", {
+        type: "button",
+        class: `set-agent${active ? " on" : ""}${st && !st.installed ? " missing" : ""}`,
+        role: "radio",
+        "aria-checked": String(active),
+        tabIndex: opt === activeOpt ? 0 : -1,
+        disabled: busy === "agent",
+        "data-focus": `agent-${opt.key}`,
+        onclick: () => selectAgent(opt),
+        onkeydown: (e: KeyboardEvent) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          if (busy === "agent" || !agent.options.length) return;
+          const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+          const nextOpt = agent.options[(idx + delta + agent.options.length) % agent.options.length];
+          const nextBtn = (e.currentTarget as HTMLElement).closest(".set-agents")
+            ?.querySelector<HTMLElement>(`[data-focus="agent-${nextOpt.key}"]`);
+          nextBtn?.focus();
+          selectAgent(nextOpt);
+        },
+      },
+      h("div", { class: "set-agent-top" },
+        h("span", { class: "set-agent-id" },
+          h("span", { class: `set-agent-mark am-${opt.key}`, "aria-hidden": "true" }, opt.key === "claude" ? "C" : "A"),
+          opt.name),
+        h("span", { class: "set-radio", "aria-hidden": "true" })),
+      h("div", { class: "set-sub" }, opt.summary),
+      h("div", { class: "set-agent-status" },
+        h("span", { class: `set-dot${dotCls ? ` ${dotCls}` : ""}`, "aria-hidden": "true" }),
+        statusText));
+    }));
+
+  const statusErrNote = !agentStatuses && agentStatusError
+    ? h("p", { class: "set-sub bad set-note" }, `Couldn't check agent status: ${agentStatusError}`)
+    : "";
+
+  const curModel = agent.models[provider] ?? "";
+  const rawModels = activeStatus?.models?.length ? activeStatus.models : activeOpt?.models ?? [];
+  const modelList = curModel && !rawModels.some((m) => m.value === curModel)
+    ? [...rawModels, { value: curModel, label: curModel }]
+    : rawModels;
+  const modelOptions: [string, string][] = modelList.map((m) => [m.value, m.label]);
+
+  const checkedSources = activeStatus?.sources
+    ? data!.sources.filter((s) => s.state === "on" && Object.hasOwn(activeStatus.sources, s.key))
+    : [];
+  let summary = "";
+  if (checkedSources.length) {
+    const readyCount = checkedSources.filter((s) => activeStatus!.sources[s.key]?.ready === true).length;
+    const noun = checkedSources.length === 1 ? "source" : "sources";
+    summary = readyCount === checkedSources.length
+      ? `All ${checkedSources.length} enabled ${noun} ready`
+      : `${readyCount} of ${checkedSources.length} enabled ${noun} ready`;
+  }
+
+  const bar = h("div", { class: "set-agent-bar" },
+    h("span", { class: "set-sub set-agent-bar-label" }, "Model"),
+    setSelect("agent-model", "Model", curModel, modelOptions,
+      (v) => void save("agent-model", ctx, () => api.setAgent({ model: v }), "Model saved."),
+      busy === "agent"),
+    summary ? h("span", { class: "set-sub set-agent-summary" }, summary) : "");
+
+  let banner: HTMLElement | "" = "";
+  if (activeStatus && !activeStatus.ready) {
+    const detail = activeStatus.detail.replace(/\.+$/, "");
+    banner = h("div", { class: "banner warn set-agent-banner" },
+      h("span", {}, `${activeOpt?.name ?? activeAgentName()} isn't ready: ${detail}.`));
+  } else if (activeStatus && activeStatus.ready) {
+    const unready = checkedSources.filter((s) => activeStatus.sources[s.key]?.ready === false);
+    if (unready.length) {
+      const singular = unready.length === 1;
+      banner = h("div", { class: "banner warn set-agent-banner" },
+        h("span", {},
+          `${listWords(unready.map((s) => s.name))} ${singular ? "isn't" : "aren't"} set up in ${activeOpt?.short_name ?? activeAgentName()} yet. `
+          + `Sweeps will skip ${singular ? "it" : "them"} until configured, or pause ${singular ? "it" : "them"} below.`),
+        h("button", {
+          type: "button", class: "link-btn",
+          onclick: () => scrollToSection("sources"),
+        }, "Jump to Sources ↓"));
+    }
+  }
+
+  const recheckBtn = h("button", {
+    type: "button", class: "link-btn", disabled: agentStatusLoading, "data-focus": "agent-recheck",
+    onclick: () => loadAgentStatus(ctx, true),
+  }, agentStatusLoading ? "Checking…" : "Recheck");
+
+  return card("agent", "Sweep agent",
+    "Runs sweeps, daily plans, midday notes, wrap-ups, capture, Block time and Gmail drafts. Sweeps are always read-only.",
+    recheckBtn, cards, statusErrNote, bar, banner);
+}
+
 // ---- sources ------------------------------------------------------------------------------------
 function badge(s: SettingsSource): HTMLElement {
   return h("span", { class: `set-badge sb-${s.key}`, "aria-hidden": "true" }, s.name.slice(0, 1));
@@ -390,9 +546,16 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
   const rows = listed.map((s) => {
     const on = s.state === "on";
     const key = `src-${s.key}`;
+    const srcSt = agentStatuses?.[d.agent.provider]?.sources?.[s.key];
+    const unready = on && srcSt?.ready === false;
     const status = statusLine(s, ctx);
     if (s.prompt?.custom) status.append(h("span", { class: "set-custom" }, "custom prompt"));
+    if (s.prompt?.custom && s.prompt.saved_for_agent && s.prompt.saved_for_agent !== d.agent.provider) {
+      status.append(h("span", { class: "set-custom set-stale" },
+        `saved for ${s.prompt.saved_for_agent === "antigravity" ? "Antigravity" : "Claude"}`));
+    }
     if (s.prompt?.default_changed) status.append(h("span", { class: "set-custom set-stale" }, "default changed"));
+    const unreadyNote = unready && srcSt.detail ? h("div", { class: "set-sub set-warn" }, srcSt.detail) : "";
     // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
     const prep = s.key === "calendar" && on && d.sides.client_side ? h("label", { class: "set-sub set-prep",
       title: "A card to prepare each meeting with people from outside your company, the day before" },
@@ -403,7 +566,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
       "Meeting prep cards") : "";
     return h("div", { class: `set-src${on ? "" : " paused"}` },
       badge(s),
-      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status, prep),
+      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status, unreadyNote, prep),
       h("span", { class: "set-src-acts" },
         h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === key,
           onclick: () => setState(s, "removed", ctx) }, "Remove"),
@@ -411,8 +574,9 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
           "data-focus": `prompt-${s.key}`, onclick: () => openPrompt(s.key, s.name, s.prompt!, ctx) }, "Prompt") : "",
         s.status?.ok === false && s.via.includes("claude.ai")
           ? link("Open claude.ai ↗", CONNECTORS_URL, "link-btn") : "",
-        h("button", { type: "button", class: "link-btn", disabled: !on || running || !!d.cost.paused,
-          title: d.cost.paused ?? (on ? `Check ${s.name} now` : "Paused"), onclick: () => ctx.runNow(s.key) }, "Check now")),
+        h("button", { type: "button", class: "link-btn", disabled: !on || running || !!d.cost.paused || unready,
+          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check ${s.name} now` : "Paused"),
+          onclick: () => ctx.runNow(s.key) }, "Check now")),
       h("input", { type: "checkbox", class: "set-check", checked: on, disabled: busy === key,
         "aria-label": `${on ? "Pause" : "Resume"} ${s.name}`, title: on ? "Untick to pause" : "Tick to resume",
         onchange: () => setState(s, on ? "paused" : "on", ctx) }));
@@ -424,27 +588,31 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
       : h("p", { class: "set-sub" }, "No sources: the sweep has nothing to read. Use + Add a source."),
     listed.some((s) => s.prompt) ? h("div", { class: "set-every" },
       h("div", { class: "set-every-main" }, h("span", { class: "set-src-name" }, "Every source"),
-        h("span", { class: "set-sub set-every-text" }, d.every_source.text || "No rules. Claude reads rules here after the prompts of all sources.")),
+        h("span", { class: "set-sub set-every-text" },
+          d.every_source.text || `No rules. ${activeAgentName()} reads rules here after the prompts of all sources.`)),
       h("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", "data-focus": "prompt-every",
         onclick: () => openPrompt("every", "Every source", d.every_source, ctx) }, d.every_source.text ? "Edit rules" : "Add rules")) : "",
     h("div", { class: "set-btns" },
       h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "",
         disabled: running || !!d.cost.paused || !listed.some((s) => s.state === "on"),
         onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Check all now"),
-      link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "ghost-btn small-btn")));
+      d.agent.provider === "claude"
+        ? link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "ghost-btn small-btn")
+        : h("span", { class: "set-sub set-agy-hint" },
+            "Manage Antigravity MCP & plugins with ", h("code", {}, "agy"), " → ", h("code", {}, "/mcp"))));
 }
 
 // ---- sweep prompts ------------------------------------------------------------------------------
 const PLACEHOLDER = /\{(\w+)\}/g;
-// What Claude misses when a prompt drops a placeholder that its default has.
+// What the active agent misses when a prompt drops a placeholder that its default has.
 const NEEDS: Record<string, string> = {
-  since: "Claude does not know where to start reading",
-  since_utc: "Claude does not know where to start reading",
-  prep_day: "Claude does not know which day to prepare",
-  prep_date: "Claude does not know which day to prepare",
-  today: "Claude does not know today's date for the agenda",
-  time_zone: "Claude reads the calendar in the wrong time zone",
-  slack_groups: "Claude does not read what is sent to your Slack groups",
+  since: "does not know where to start reading",
+  since_utc: "does not know where to start reading",
+  prep_day: "does not know which day to prepare",
+  prep_date: "does not know which day to prepare",
+  today: "does not know today's date for the agenda",
+  time_zone: "reads the calendar in the wrong time zone",
+  slack_groups: "does not read what is sent to your Slack groups",
 };
 const NAMES = ["first_name", "team"];      // placeholders that only name someone: a prompt without them still works
 const sourcePromptDrafts: Record<string, string> = {};   // typed, not saved yet; kept when the dialog closes
@@ -456,13 +624,14 @@ function placeholders(text: string): string[] {
 /** Warnings for a prompt: placeholders of the default that it lacks, and braces that are not placeholders. */
 function promptWarnings(text: string, p: SourcePrompt): HTMLElement[] {
   if (!text.trim()) return [];
+  const agent = activeAgentName();
   const has = placeholders(text);
   const line = (...children: (string | Node)[]) => h("p", { class: "set-sub set-warn" }, ...children);
   return [
     ...placeholders(p.default).filter((n) => !NAMES.includes(n) && p.values[n] !== "" && !has.includes(n))
-      .map((n) => line("Without ", h("code", {}, `{${n}}`), `, ${NEEDS[n] ?? "Claude does not get its value"}.`)),
+      .map((n) => line("Without ", h("code", {}, `{${n}}`), `, ${agent} ${NEEDS[n] ?? "does not get its value"}.`)),
     ...has.filter((n) => !Object.hasOwn(p.values, n))
-      .map((n) => line(h("code", {}, `{${n}}`), " is not a placeholder. Claude gets it as typed.")),
+      .map((n) => line(h("code", {}, `{${n}}`), ` is not a placeholder. ${agent} gets it as typed.`)),
   ];
 }
 
@@ -488,16 +657,17 @@ function filledPrompt(text: string, values: Record<string, string>): Node[] {
 /** What the Prompt dialog says, and where it saves, for each kind of prompt: the rules for every source (``key``
  *  "every"), the team rule ("team"), or a source's part of the sweep prompt. */
 function promptKind(key: string, name: string, p: SourcePrompt) {
+  const agent = activeAgentName();
   if (key === "every") return {
     title: "Rules for every source", placeholder: "Anything about the board goes in the Exec project, whatever the source.",
-    intro: "Claude reads these rules after the prompts of all sources: for example, where a kind of task goes, or what never goes in an excerpt.",
+    intro: `${agent} reads these rules after the prompts of all sources: for example, where a kind of task goes, or what never goes in an excerpt.`,
     preview: "The rules as the next sweep sends them, under a heading, after the prompts of all sources. The marked parts are their values now.",
     put: api.setEverySourceRules, reset: "Clear the rules",
     saved: "Rules saved. The next sweep follows them for every source.", back: "No rules for every source.",
   };
   if (key === "team") return {
     title: "Team rule", placeholder: "",
-    intro: "When the sweep and the capture box recommend one of your other teams for a card. Before the rule, Claude "
+    intro: `When the sweep and the capture box recommend one of your other teams for a card. Before the rule, ${agent} `
       + "gets each team and who sees it, from Linear. Name a team as it is in Linear.",
     preview: "The rule as the next sweep sends it, after the list of your teams. The marked parts are its values now.",
     put: api.setTeamRule, reset: "Reset to default",
@@ -505,7 +675,7 @@ function promptKind(key: string, name: string, p: SourcePrompt) {
   };
   return {
     title: `${name} prompt`, placeholder: "",
-    intro: `What Claude is told when it reads ${name}. The rest of the sweep prompt stays the same.${!p.after ? ""
+    intro: `What ${agent} is told when it reads ${name}. The rest of the sweep prompt stays the same.${!p.after ? ""
       : key === "linear" ? " What TodoHub fetched comes after it, as data." : " What TodoHub adds comes after it."}`,
     preview: "The prompt as the next sweep sends it. The marked parts are its values now.",
     put: (text: string) => api.setSourcePrompt(key, text), reset: "Reset to default",
@@ -513,9 +683,10 @@ function promptKind(key: string, name: string, p: SourcePrompt) {
   };
 }
 
-/** The Prompt dialog: Edit a prompt (see promptKind), or see what Claude gets now. Saving an empty box, or the default's text, goes back to the default. Esc, × and the
+/** The Prompt dialog: Edit a prompt (see promptKind), or see what the active agent gets now. Saving an empty box, or the default's text, goes back to the default. Esc, × and the
  *  backdrop keep what you typed for the next open; Cancel drops it. */
 function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx) {
+  const agent = activeAgentName();
   const kind = promptKind(key, name, p);
   const draft = sourcePromptDrafts[key];
   const grow = () => { box.style.height = "auto"; box.style.height = `${Math.min(box.scrollHeight + 2, 440)}px`; };
@@ -555,7 +726,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
   const tabButton = (id: "edit" | "see", label: string) => h("button", {
     type: "button", role: "tab", id: `prompt-tab-${id}`, "aria-controls": "prompt-panel", onclick: () => { tab = id; show(); },
   }, label);
-  const tabs = [tabButton("edit", "Edit"), tabButton("see", "What Claude gets now")];
+  const tabs = [tabButton("edit", "Edit"), tabButton("see", `What ${agent} gets now`)];
   const show = () => {
     tabs.forEach((t, n) => {
       const on = (n === 0) === (tab === "edit");
@@ -563,7 +734,7 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
     });
     body.setAttribute("aria-labelledby", `prompt-tab-${tab}`);
     const text = box.value.trim() || p.default;
-    body.replaceChildren(...(tab === "edit" ? edit : !text ? [h("p", { class: "set-sub" }, "No rules: Claude gets nothing more.")] : [
+    body.replaceChildren(...(tab === "edit" ? edit : !text ? [h("p", { class: "set-sub" }, `No rules: ${agent} gets nothing more.`)] : [
       h("p", { class: "set-sub" }, kind.preview),
       h("pre", { class: "set-prompt-preview" }, ...filledPrompt(text, p.values),
         ...(p.after ? ["\n\n", h("mark", { class: "set-fill" }, p.after)] : [])),
@@ -639,7 +810,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
           .then(ctx.weeklyCapChanged))),
     h("div", { class: "set-sub" }, `${s.hours.length * (s.days === "weekdays" ? 5 : 7)} runs a week.`),
     h("div", { class: "set-sub", title: "Every TodoHub run since Monday: sweeps, captures, plans, notes, wrap-ups, "
-      + "Gmail drafts, Block time and session names. Claude Code's figure, at list price." },
+      + `Gmail drafts, Block time and session names. ${activeAgentName()}'s figure, at list price.` },
       `This week: $${cost.week_usd.toFixed(2)}${cost.weekly_cap ? ` of $${cost.weekly_cap}` : ""}.`));
 
   const cols = Array.from({ length: s.end - s.start + 1 }, (_, n) => s.start + n);
@@ -657,7 +828,10 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     }));
   const notes: string[] = [];
   if (s.plan_hour === null) notes.push("No sweep between 6am and 11am, so the morning plan won't come on its own: use ↻ Re-plan on Today.");
-  if (s.wrapup_hour === null) notes.push("No sweep at 3pm or later, so the wrap-up won't come on its own: use Ask Claude to wrap up on Today.");
+  if (s.wrapup_hour === null) notes.push(`No sweep at 3pm or later, so the wrap-up won't come on its own: use Ask ${activeAgentName()} to wrap up on Today.`);
+  if (data!.agent.provider === "antigravity") {
+    notes.push("Antigravity runs don't report USD cost; the weekly cap only counts runs with a reported cost.");
+  }
   const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run all.")
     : !s.installed ? h("div", { class: "banner warn set-install" },
         h("span", {}, "The schedule isn't set up on this Mac, so sweeps only run when you start one."),
