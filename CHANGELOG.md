@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.22.1
+
+- **Antigravity remote MCP servers work out of the box:** Slack, Grain, and HubSpot MCP servers configured in Antigravity (`agy mcp` / `~/.gemini/config/mcp_config.json`) no longer require listing tools in `config.toml`. TodoHub reads Antigravity's cached MCP tool schemas (`~/.gemini/antigravity-cli/mcp/`) to allow read-only tools and explicitly deny write tools, and falls back to its built-in read-only allowlists before the first run.
+- **Settings → Sources:** stopped repeating the same error message twice when a source's last sweep error matches its current setup notice.
+
 ## v0.22.0
 
 - **Pick your sweep agent (Claude Code or Antigravity):** **Settings → Sweep agent** lets you switch sweeps, daily plans, midday notes, wrap-ups, link capture, Block time, Gmail drafts and session naming between **Claude Code** and **Antigravity (`agy`)**.
