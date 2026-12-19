@@ -289,6 +289,7 @@ export interface Meta {
   claude_code: boolean;           // Settings lists a repo: Start in Claude Code is on
   claude_desktop: boolean;        // Claude Desktop is installed: Start in Claude Desktop is on
   cursor: boolean;                // Cursor is installed: Start in Cursor is on when Settings also lists a repo
+  agent_short_name?: string;
 }
 
 export interface Team {
@@ -318,6 +319,8 @@ export interface SetupState {
   claude_code: { path: string | null; signed_in: boolean; email: string | null; org: string | null };
   claude_desktop: boolean;
   gh: { needed: boolean; state: "ok" | "signed_out" | "missing" | null };   // null when Dev tools are off
+  agent?: AgentProvider;
+  antigravity?: { path: string | null; installed: boolean; ready: boolean };
 }
 
 /** The setup shows in place of the app: no working Linear key, or no team. Linear being down is not a reason. */
@@ -386,6 +389,51 @@ export interface SourcePrompt {
   after: string;             // what TodoHub adds after the prompt, which no prompt can leave out; "" for none
   custom: boolean;           // the text is yours, not the default
   default_changed: boolean;  // a release changed the default after this custom prompt was saved
+  saved_for_agent?: AgentProvider | null;
+}
+
+export type AgentProvider = "claude" | "antigravity";
+
+export interface AgentModelOption {
+  value: string;
+  label: string;
+}
+
+export interface AgentOption {
+  key: AgentProvider;
+  name: string;
+  short_name: string;
+  summary: string;
+  models: AgentModelOption[];
+}
+
+export interface AgentSourceStatus {
+  ready: boolean;
+  via: string;
+  detail: string | null;
+  server?: string | null;
+}
+
+export interface AgentStatus {
+  installed: boolean;
+  ready: boolean;
+  path?: string | null;
+  email?: string | null;
+  org?: string | null;
+  detail: string;
+  models?: AgentModelOption[];
+  sources: Record<string, AgentSourceStatus>;
+}
+
+export interface AgentSettings {
+  provider: AgentProvider;
+  short_name: string;
+  models: Record<AgentProvider, string>;
+  options: AgentOption[];
+}
+
+export interface AgentStatusResponse {
+  statuses: Record<AgentProvider, AgentStatus>;
 }
 
 export interface Schedule {
@@ -427,6 +475,7 @@ export interface AppSettings {
   sides: Sides;                   // Settings → You → Your work
   linear: LinearSettings;
   start: StartSettings;
+  agent: AgentSettings;
 }
 
 /** A review ticket's PR whose GitHub repo is the origin of a periscope repo. */
@@ -800,6 +849,10 @@ export const api = {
   muteSuggestion: (id: number) =>
     call<{ suggestion: (MuteKey & { drops: number }) | null }>("GET", `/api/candidates/${id}/mute-suggestion`),
   settings: () => call<AppSettings>("GET", "/api/settings"),
+  agentStatus: (recheck = false) =>
+    call<AgentStatusResponse>("GET", `/api/settings/agent/status${recheck ? "?recheck=true" : ""}`),
+  setAgent: (patch: { provider?: AgentProvider; model?: string }) =>
+    call<AppSettings>("PUT", "/api/settings/agent", patch),
   setSource: (key: string, state: SourceState) =>
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),
