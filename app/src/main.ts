@@ -10,7 +10,7 @@ import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTa
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
+import { activeAgentName, currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { lockIcon, membersText } from "./teams";
@@ -132,6 +132,8 @@ function layoutPref(key: string): "group" | "status" {
   const v = loadPref(key);
   return v === "status" || v === "board" ? "status" : "group";
 }
+
+const agentName = () => state.meta?.agent_short_name || activeAgentName();
 
 // ---- formatting -----------------------------------------------------------------------------
 function dueClass(due: string | null): string {
@@ -1580,9 +1582,9 @@ function linkBox(c: Candidate, busy: boolean): HTMLElement {
       ...PICKS.map((p) => h("button", {
         class: `seg${ch.pick === p.value ? " on" : ""}`, "aria-pressed": String(ch.pick === p.value), disabled: busy,
         onclick: () => { ch.pick = p.value; render(); },
-      }, p.label, p.value === advice ? h("span", { class: "rec-dot", title: "Claude's recommendation" }) : ""))),
+      }, p.label, p.value === advice ? h("span", { class: "rec-dot", title: `${agentName()}'s recommendation` }) : ""))),
     h("div", { class: "link-reason" },
-      h("strong", {}, `Claude recommends ${PICKS.find((p) => p.value === advice)!.label}`),
+      h("strong", {}, `${agentName()} recommends ${PICKS.find((p) => p.value === advice)!.label}`),
       c.duplicate_reason ? `: ${c.duplicate_reason}` : "."));
 }
 
@@ -1716,10 +1718,10 @@ function teamBox(c: Candidate, d: ApproveIn, teams: CardTeam[], busy: boolean): 
           ...teams.map((t) => h("button", {
             class: `seg${t.key === shown.key ? " on" : ""}`, "aria-pressed": String(t.key === shown.key), disabled: busy,
             "data-focus": `team-${c.id}-${t.key}`, title: t.name, onclick: () => pickTeam(c, d, t.key),
-          }, h("span", { class: "seg-name" }, t.name), t.key === recommended?.key ? h("span", { class: "rec-dot", title: "Claude's recommendation" }) : ""))),
-    recommended ? h("div", { class: "link-reason" }, h("strong", {}, `Claude recommends ${recommended.name}`), reason) : "",
+          }, h("span", { class: "seg-name" }, t.name), t.key === recommended?.key ? h("span", { class: "rec-dot", title: `${agentName()}'s recommendation` }) : ""))),
+    recommended ? h("div", { class: "link-reason" }, h("strong", {}, `${agentName()} recommends ${recommended.name}`), reason) : "",
     unlisted ? h("div", { class: "link-reason" }, h("span", { class: "chip warn" }, "Not listed"),
-      h("strong", {}, `Claude recommended ${unlisted}`), `, a team that Settings → Linear does not list${reason}`) : "");
+      h("strong", {}, `${agentName()} recommended ${unlisted}`), `, a team that Settings → Linear does not list${reason}`) : "");
 }
 
 /** The client label that approving this card creates first: the proposed one, unless the card picked
@@ -2358,10 +2360,10 @@ function daysBetween(a: string, b: string): number {
 }
 
 async function rewrap(btn?: HTMLButtonElement) {
-  if (btn) { btn.disabled = true; btn.textContent = "Asking Claude…"; }
+  if (btn) { btn.disabled = true; btn.textContent = `Asking ${agentName()}…`; }
   try {
     await api.rewrap();
-    toast("Claude is wrapping up your day. About a minute.");
+    toast(`${agentName()} is wrapping up your day. About a minute.`);
     if (state.brief) state.brief.wrapup_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
     pollPlan();
   } catch (e) {
@@ -2423,7 +2425,7 @@ function showCheckin(c: Checkin) {
   const through = weekday(c.through);
   const made = new Date(c.made_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
   const close = modal("Weekly check-in", h("div", { class: "checkin" },
-    h("p", { class: "muted small" }, `Your mission work, Monday to ${through}, drafted by Claude (${made}) from what you closed in Linear `
+    h("p", { class: "muted small" }, `Your mission work, Monday to ${through}, drafted by ${agentName()} (${made}) from what you closed in Linear `
       + "and what the sweeps read. Edit it, then Copy and paste it when /mission-checkin asks. The check-in posts your words as they are."),
     field("how", "How was your week?", "A sentence or two"),
     area,
@@ -2432,7 +2434,7 @@ function showCheckin(c: Checkin) {
     field("shoutouts", "Shoutouts", "Good collaborators this week"),
     missing),
     [h("button", { class: "link-btn", title: "Throw away your edits to the draft (your four answers stay)",
-        onclick: () => { draft.text = checkinText(c); area.value = draft.text; save(); } }, "Back to Claude's draft"),
+        onclick: () => { draft.text = checkinText(c); area.value = draft.text; save(); } }, `Back to ${agentName()}'s draft`),
      h("span", { class: "spacer" }),
      h("button", { class: "primary", onclick: async () => {
        if (await copyText(compose())) { toast("Check-in copied. Paste it into /mission-checkin."); close(); }
@@ -2494,10 +2496,10 @@ function pollPlan() {
 }
 
 async function replan(btn?: HTMLButtonElement) {
-  if (btn) { btn.disabled = true; btn.textContent = "Asking Claude…"; }
+  if (btn) { btn.disabled = true; btn.textContent = `Asking ${agentName()}…`; }
   try {
     await api.replan();
-    toast("Claude is planning your day. About a minute.");
+    toast(`${agentName()} is planning your day. About a minute.`);
     if (state.brief) state.brief.plan_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
     pollPlan();
   } catch (e) {
@@ -2744,20 +2746,20 @@ function claudeBy(madeAt: string | null, run: Brief["plan_run"], label: string, 
   const running = run?.status === "running";
   if (running) pollPlan();
   return h("div", { class: "td-by" },
-    madeAt ? h("span", { class: "who" }, "Claude") : "",
+    madeAt ? h("span", { class: "who" }, agentName()) : "",
     madeAt ? h("span", { class: "n" }, new Date(madeAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : "",
-    running ? h("span", { class: "td-running" }, h("span", { class: "spinner" }), " Claude is on it…")
-      : h("button", { class: "td-redo", title: "Claude reads your day again and writes this again (about a minute and a few cents)",
+    running ? h("span", { class: "td-running" }, h("span", { class: "spinner" }), ` ${agentName()} is on it…`)
+      : h("button", { class: "td-redo", title: `${agentName()} reads your day again and writes this again (about a minute and a few cents)`,
           onclick: (e: Event) => redo(e.currentTarget as HTMLButtonElement) }, redoIcon(), label),
     running ? "" : h("span", {}, "about 1 min"),
     run?.status === "error" && !running ? h("span", { class: "td-err" }, `The last run didn't finish: ${run.error ?? "see the sweep log"}`) : "");
 }
 
 async function renote(btn?: HTMLButtonElement) {
-  if (btn) { btn.disabled = true; btn.textContent = "Asking Claude…"; }
+  if (btn) { btn.disabled = true; btn.textContent = `Asking ${agentName()}…`; }
   try {
     await api.renote();
-    toast("Claude is writing a fresh note. About a minute.");
+    toast(`${agentName()} is writing a fresh note. About a minute.`);
     if (state.brief) state.brief.note_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
     pollPlan();
   } catch (e) {
@@ -2911,17 +2913,17 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
         plan.recap ? h("p", {}, h("b", {}, "Yesterday"), ...claudeText(plan.recap, focusRow)) : "",
         h("p", {}, h("b", {}, "Today"), ...claudeText(plan.summary || plan.headline, focusRow)))
     : h("div", { class: "cv-brief" }, h("p", {}, `${dayHeadline(b)} `,
-        b.plan_run?.status === "running" ? "Claude is planning your day…" : "Claude's plan comes in with the first sweep of the morning."));
+        b.plan_run?.status === "running" ? `${agentName()} is planning your day…` : `${agentName()}'s plan comes in with the first sweep of the morning.`));
   const group = (label: string, rows: Node[], extra: Node | "" = "") => rows.length
     ? h("div", { class: "pg" }, h("div", { class: "pl" }, h("span", { class: "n" }, `${label} · ${rows.length}`), extra), ...rows) : "";
-  const by = h("span", { class: "plby" }, claudeBy(plan?.made_at ?? null, b.plan_run, fromClaude ? "Re-plan" : "Ask Claude to plan", (btn) => void replan(btn)));
+  const by = h("span", { class: "plby" }, claudeBy(plan?.made_at ?? null, b.plan_run, fromClaude ? "Re-plan" : `Ask ${agentName()} to plan`, (btn) => void replan(btn)));
   const footer = h("div", { class: "cf" }, h("button", { class: "start", onclick: () => void startDay(b) }, ...coverFooter(b).label),
     h("span", { class: "tally n" }, ...coverFooter(b).tally));
   const cv = h("div", { class: "cv" },
     h("h2", {}, "Good morning."),
     brief,
     picks.length || approved.length || already.length ? h("div", { class: "pks", role: "group", "aria-label": "What you'll take on today" },
-      group(fromClaude ? "Claude suggests" : "Suggested from due dates", picks.map((p) => row(p.issue, p.why, p.minutes)), by),
+      group(fromClaude ? `${agentName()} suggests` : "Suggested from due dates", picks.map((p) => row(p.issue, p.why, p.minutes)), by),
       group("Approved this morning", approved.map((a) => row(a.issue, a.why, null))),
       group("Already on Today", already.map((i) => row(i, planAside(b, i)?.why ?? "", null)))) : "",
     footer);
@@ -3035,11 +3037,11 @@ function duskView(ctx: TodayCtx): HTMLElement {
                   : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
       ...(wrapped ? dayCounts(b, state.wrapStats) : b.error ? [linearErrorLine(b.error)] : []),
       w?.summary ? h("p", { class: "sum" }, ...claudeText(w.summary, go))
-        : h("p", { class: "sum" }, b.wrapup_run?.status === "running" ? "" : "Claude's wrap-up comes in with the 4 PM sweep."),
+        : h("p", { class: "sum" }, b.wrapup_run?.status === "running" ? "" : `${agentName()}'s wrap-up comes in with the 4 PM sweep.`),
       h("div", { class: "td-by-row" },
-        claudeBy(w?.made_at ?? null, b.wrapup_run, w ? "Redo" : "Ask Claude to wrap up", (btn) => void rewrap(btn)),
+        claudeBy(w?.made_at ?? null, b.wrapup_run, w ? "Redo" : `Ask ${agentName()} to wrap up`, (btn) => void rewrap(btn)),
         h("span", { class: "spacer" }),
-        b.checkin ? h("button", { class: "td-redo", title: "Your mission check-in for this week, drafted by Claude, to paste into /mission-checkin",
+        b.checkin ? h("button", { class: "td-redo", title: `Your mission check-in for this week, drafted by ${agentName()}, to paste into /mission-checkin`,
           onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
       h("div", { class: "tmr" }, h("b", {}, weekday(tomorrow)),
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
@@ -3216,7 +3218,7 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
   if (ctx.moment === "wrapup") bits.push(h("span", { class: "sg" }, stepLabel(i, b)));
   else if (ctx.off.includes(i)) {
     const a = planAside(b, i);
-    bits.push(a ? h("span", {}, "Claude: ", a.action === "move" ? `set due ${dueWord(b, a.move_to!)}` : a.action === "ask" ? "ask" : "clear the date")
+    bits.push(a ? h("span", {}, `${agentName()}: `, a.action === "move" ? `set due ${dueWord(b, a.move_to!)}` : a.action === "ask" ? "ask" : "clear the date")
       : h("span", { class: "sg" }, "Suggested"));
   }
   bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name));
@@ -3293,8 +3295,8 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
       ctx.off.length ? h("details", { class: "td-fold", open: state.todayOffOpen,
         ontoggle: (e: Event) => { const open = (e.currentTarget as HTMLDetailsElement).open; if (open !== state.todayOffOpen) { state.todayOffOpen = open; render(); } } },
         h("summary", {}, h("span", {}, ...offLabel)),
-        h("p", { class: "td-foldnote" }, lateN === ctx.off.length ? "Claude left these out of today's plan. Each has a next step."
-          : lateN ? "Suggestions you didn't take, and late issues Claude left out." : "Suggestions you didn't take."),
+        h("p", { class: "td-foldnote" }, lateN === ctx.off.length ? `${agentName()} left these out of today's plan. Each has a next step.`
+          : lateN ? `Suggestions you didn't take, and late issues ${agentName()} left out.` : "Suggestions you didn't take."),
         ...ctx.off.map((i) => todayRow(i, ctx))) : "",
       done.length ? h("details", { class: "td-fold done", open: state.todayDoneOpen,
         ontoggle: (e: Event) => { state.todayDoneOpen = (e.currentTarget as HTMLDetailsElement).open; } },
@@ -3398,7 +3400,7 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
   const block = t?.event_start && t.event_minutes ? blockControls(t)
     : actButton(`Block ${fmtMinutes(len)} at ${hm12(start)}`, "b", (btn) => void blockFirst(i, btn, len, start));
   return [
-    stageTop(i, pick ? "Claude's pick" : ""),
+    stageTop(i, pick ? `${agentName()}'s pick` : ""),
     titleField(i, "h2"),
     pick?.why ? h("p", { class: "td-why" }, pick.why) : "",
     waiting ? draftBox(nudgeText(i), "A nudge to send") : "",
@@ -3436,7 +3438,7 @@ function wrapStage(i: Issue, ctx: TodayCtx): Child[] {
     stageTop(i, ""),
     isOpen(i) ? titleField(i, "h2") : h("h2", {}, i.title),
     a?.why ? h("p", { class: "td-why" }, a.why) : "",
-    a?.action === "ask" && a.message && !decided ? draftBox(a.message, "Drafted by Claude") : "",
+    a?.action === "ask" && a.message && !decided ? draftBox(a.message, `Drafted by ${agentName()}`) : "",
     decided ? h("p", { class: "td-okline" }, checkIcon(), decided)
       : h("div", { class: "td-acts" }, ...[step, ...["carry", "close"].filter((x) => x !== step)].map((x, n) => buttons[x](n === 0))),
     ...(isOpen(i) ? stageBody(i, true) : []),
@@ -3456,10 +3458,10 @@ function offStage(i: Issue, ctx: TodayCtx): Child[] {
     : actButton("Copy message", "n", () => void copyDraft(i, a.message ?? "", true), true);
   const fit = pick?.minutes ? fitFor(pick.minutes, b.agenda) : null;
   return [
-    stageTop(i, a ? h("span", { class: "late" }, "not on Today") : "Claude's pick, not on Today"),
+    stageTop(i, a ? h("span", { class: "late" }, "not on Today") : `${agentName()}'s pick, not on Today`),
     titleField(i, "h2"),
     (a ?? pick)?.why ? h("p", { class: "td-why" }, (a ?? pick)!.why) : "",
-    a?.action === "ask" && a.message && !decided ? draftBox(a.message, "Drafted by Claude") : "",
+    a?.action === "ask" && a.message && !decided ? draftBox(a.message, `Drafted by ${agentName()}`) : "",
     fit ? h("div", { class: `td-fit n${fit.over ? " over" : ""}` }, fit.text) : "",
     decided ? h("p", { class: "td-okline" }, checkIcon(), decided) : "",
     h("div", { class: "td-acts" }, step, actButton("Add to Today", "a", () => void addToToday(i), !step)),
@@ -3651,10 +3653,10 @@ function todayView(): HTMLElement {
     if (ctx.list.includes(i) || ctx.off.includes(i)) selectToday(i.id); else void openUrl(i.url);
   };
   const note = b.note ?? (b.plan ? { made_at: b.plan.made_at, headline: b.plan.headline, summary: b.plan.summary } : null);
-  const noteBlock = ctx.moment === "wrapup" ? "" : h("section", { class: "td-note", "aria-label": "Claude's note" },
+  const noteBlock = ctx.moment === "wrapup" ? "" : h("section", { class: "td-note", "aria-label": `${agentName()}'s note` },
     h("p", {}, h("span", { class: "lead" }, ...claudeText(note?.headline || dayHeadline(b), go), " "), ...(note?.summary ? claudeText(note.summary, go) : [])),
     b.note ? claudeBy(b.note.made_at, b.note_run, "Redo", (btn) => void renote(btn))
-      : claudeBy(b.plan?.made_at ?? null, b.plan_run, b.plan ? "Re-plan" : "Ask Claude to plan", (btn) => void replan(btn)));
+      : claudeBy(b.plan?.made_at ?? null, b.plan_run, b.plan ? "Re-plan" : `Ask ${agentName()} to plan`, (btn) => void replan(btn)));
   const empty = !ctx.list.length && !ctx.off.length && !b.completed_today.length;
   return h("div", { class: "td" }, head, sky, noteBlock,
     empty
@@ -4160,7 +4162,7 @@ function sweepStatus(): HTMLElement {
       busy ? h("span", { class: "src-act" }, h("span", { class: "spinner" }))
         : h("button", {
             class: "src-act", disabled: running || !!paused, "aria-label": `Check ${name} now`, "data-focus": `source:${o.source}`,
-            title: paused ?? `Check ${name} now${o.last_ok_at && !off ? `: reads what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? " (no Claude run)" : ""}`,
+            title: paused ?? `Check ${name} now${o.last_ok_at && !off ? `: reads what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? ` (no ${agentName()} run)` : ""}`,
             onclick: () => void runNow(o.source),
           }, "↻"));
   };
@@ -4496,7 +4498,7 @@ async function submitCapture() {
       toast(r.status === "added" ? "Added to the Inbox" : "Already in the Inbox");
       return;
     }
-    setCapturing(true, "Reading the link with Claude…");
+    setCapturing(true, `Reading the link with ${agentName()}…`);
     const started = Date.now();
     await new Promise((r) => setTimeout(r, 1500));
     for (;;) {
@@ -4525,7 +4527,7 @@ async function submitCapture() {
 
 // ---- keyboard -----------------------------------------------------------------------------------
 // The third part says when the key is on; a key without one always is.
-const SHORTCUTS: [string, string, (() => boolean)?][] = [
+const SHORTCUTS: [string, string | (() => string), (() => boolean)?][] = [
   ["j / k", "Next / previous task or pull request"],
   ["a or ⌘↩", "Approve (or close / post / track); on a linked card, do its pick"],
   ["d, then 1–6", "Drop, with a reason (on a linked card: pick Drop)"],
@@ -4551,7 +4553,7 @@ const SHORTCUTS: [string, string, (() => boolean)?][] = [
   ["⌥⌘T", "Capture from anywhere (when TodoHub is running)"],
   ["⌘+ · ⌘− · ⌘0", "Zoom in · zoom out · back to 100%"],
   ["⌘↵ · m · b", "Today: mark done · move to tomorrow's list · block time"],
-  ["n · d · a · o", "Today: copy the nudge or message · Claude's due date · add to Today · open in Linear"],
+  ["n · d · a · o", () => `Today: copy the nudge or message · ${agentName()}'s due date · add to Today · open in Linear`],
   ["x · ↵", "Today, in the morning: check a suggestion · start the day"],
   ["w", "Today, in the evening: wrap my day (the open issues with no step go on the next working day's list)"],
   ["v", "Client / Internal: group by client or project ↔ by status; a project with milestones: by milestone ↔ by status. Today: by urgency → by status → by client or project. Calendar: List ↔ Month"],
@@ -4598,7 +4600,8 @@ const DOCS_URL = "https://github.com/tdody/todo-hub/blob/main/docs";
 
 function showShortcuts() {
   modal("Keyboard shortcuts", h("div", { class: "shortcuts" }, h("table", { class: "stats" },
-    h("tbody", {}, ...SHORTCUTS.filter(([, , isOn]) => !isOn || isOn()).map(([k, v]) => h("tr", {}, h("td", {}, h("kbd", {}, k)), h("td", {}, v)))))),
+    h("tbody", {}, ...SHORTCUTS.filter(([, , isOn]) => !isOn || isOn()).map(([k, v]) =>
+      h("tr", {}, h("td", {}, h("kbd", {}, k)), h("td", {}, typeof v === "function" ? v() : v)))))),
     [link("Guide ↗", `${DOCS_URL}/guide.md`, "ghost-btn small-btn"),
      link("Where your data goes ↗", `${DOCS_URL}/data-flow.md`, "ghost-btn small-btn")]);
 }

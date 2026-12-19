@@ -369,7 +369,7 @@ function overview(rerender: () => void): HTMLElement {
       tile("Cost this week", w ? `$${w.week_usd.toFixed(2)}` : "–",
         !w ? "" : w.weekly_cap ? `of your $${w.weekly_cap} weekly cap${w.paused ? ": sweeps paused" : ""}` : "No weekly cap",
         "What every TodoHub run cost since Monday: sweeps, captures, plans, notes, wrap-ups, Gmail drafts, Block time and "
-          + "session names. Claude Code's figure, at list price. Set a weekly cap in Settings → Schedule. Click for the sweep history.",
+          + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). Set a weekly cap in Settings → Schedule. Click for the sweep history.",
         () => void showSweepHistory(), w?.paused ? "warn" : ""),
     ),
     currentSides().client_side ? h("section", { class: "panel", id: "panel-balance" },
