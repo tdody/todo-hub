@@ -380,3 +380,65 @@ def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     assert body["meeting_prep"] is False and load_settings().meeting_prep is False
     body = client.put("/api/settings/sides", json={"client_side": True, "dev_tools": True}).json()
     assert body["meeting_prep"] is True and "github" in [x["key"] for x in body["sources"]]     # back as they were
+
+
+def test_agent_defaults_and_config_toml(tmp_home):
+    s = load_settings()
+    assert s.agent == "claude"
+    assert s.agy_path == "agy"
+    assert s.agy_model == "gemini-4-neon-medium"
+    assert s.active_model == "sonnet"
+    assert s.agent_short_name == "Claude"
+    assert s.agy_mcp_servers == {}
+    assert s.agy_slack_tools == []
+    assert s.agy_grain_tools == []
+    assert s.agy_hubspot_tools == []
+    assert s.prompt_agents == {}
+
+    (tmp_home / "config.toml").write_text(
+        '[sweep]\n'
+        'agent = "antigravity"\n'
+        'agy_path = "/opt/bin/agy"\n'
+        'agy_model = "gemini-4-carbon-high"\n'
+        'agy_mcp_servers = { slack = "work-slack" }\n'
+        'agy_slack_tools = ["search_messages"]\n'
+    )
+    s = load_settings()
+    assert s.agent == "antigravity"
+    assert s.agy_path == "/opt/bin/agy"
+    assert s.agy_model == "gemini-4-carbon-high"
+    assert s.agy_mcp_servers == {"slack": "work-slack"}
+    assert s.agy_slack_tools == ["search_messages"]
+    assert s.active_model == "gemini-4-carbon-high"
+    assert s.agent_short_name == "Antigravity"
+
+
+def test_agent_overrides_preserve_each_agents_model(tmp_home):
+    tmp_home.mkdir(parents=True, exist_ok=True)
+    config.write_overrides({
+        "agent": {
+            "provider": "antigravity",
+            "models": {"claude": "opus", "antigravity": "gemini-4-neon-high"},
+        },
+        "prompt_agents": {"gmail": "claude"},
+    })
+    s = load_settings()
+    assert s.agent == "antigravity"
+    assert s.model == "opus"
+    assert s.agy_model == "gemini-4-neon-high"
+    assert s.active_model == "gemini-4-neon-high"
+    assert s.prompt_agents == {"gmail": "claude"}
+
+    config.write_overrides({
+        "agent": {
+            "provider": "unknown-agent",
+            "models": {"claude": "", "antigravity": "   "},
+        },
+        "prompt_agents": {"gmail": "unknown-agent", "slack": "antigravity"},
+    })
+    s = load_settings()
+    assert s.agent == "claude"
+    assert s.model == "sonnet"
+    assert s.agy_model == "gemini-4-neon-medium"
+    assert s.active_model == "sonnet"
+    assert s.prompt_agents == {"slack": "antigravity"}
