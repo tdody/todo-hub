@@ -1,13 +1,13 @@
 # TodoHub
 
-One place for Thibault's to-dos. Claude Code reads Slack, Gmail, Grain, Google Calendar, HubSpot, Linear mentions and GitHub review requests on a schedule and puts candidate tasks in a review queue. You approve, edit, snooze or drop each one in a small Mac app. Approved tasks become Linear issues in your team. The same app shows your open Client and Internal issues, your pull requests, a Today plan, and Insights.
+One place for Thibault's to-dos. Your chosen sweep agent (**Claude Code** or **Antigravity**) reads Slack, Gmail, Grain, Google Calendar, HubSpot, Linear mentions and GitHub review requests on a schedule and puts candidate tasks in a review queue. You approve, edit, snooze or drop each one in a small Mac app. Approved tasks become Linear issues in your team. The same app shows your open Client and Internal issues, your pull requests, a Today plan, and Insights.
 
 ```
 launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item, ⌥⌘T capture
   or "Run now" / capture box                  Inbox · Today · Client · Internal · Pull requests · Insights
         │                                            │
         ▼                                            ▼
-  sweep ── claude -p (restricted, read-only) ──►  local API (127.0.0.1, token, Host check)
+  sweep ── claude -p / agy --print (read-only) ──►  local API (127.0.0.1, token, Host check)
      │        Slack · Gmail · Grain · Calendar · HubSpot │              │
      │        + todo-db MCP (writes the queue)           │              │
      ├── gh search prs (review requests)                 ▼              ▼
@@ -213,9 +213,9 @@ When Anthropic's connector service is down, the connector sources a sweep couldn
 
    Without it, macOS says that Apple "could not verify that TodoHub is free of malware", or that the app "is damaged". If you already saw that message, run the command, then open TodoHub again.
 
-4. Open TodoHub. The setup asks for your Linear API key and your team, and checks that Claude Code is installed and signed in. Claude Desktop, the GitHub CLI (`gh`) and the sweep schedule can wait: each has its own step.
+4. Open TodoHub. The setup asks for your Linear API key and your team, and lets you pick **Claude Code** or **Antigravity (`agy`)** as your sweep agent (checking install and sign-in, with a **Sign in…** button that opens Terminal). Claude Desktop, the GitHub CLI (`gh`) and the sweep schedule can wait: each has its own step.
 
-You also need Claude Code (`claude`), signed in, and `gh`, signed in, for GitHub reviews and the Pull requests tab.
+You also need Claude Code (`claude`) or Antigravity (`agy`), signed in, and `gh`, signed in, for GitHub reviews and the Pull requests tab. Switch agents or models any time in **Settings → Sweep agent**; Antigravity uses its native `gmail` and `gcalendar` plugins (read-only during sweeps) alongside read-only Antigravity MCP servers configured in `~/.gemini/config/mcp_config.json`.
 
 ### Updates
 
@@ -307,8 +307,12 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 | `linear.default_priority` | `4` (low) | When a candidate has none and you didn't pick one |
 | `linear.missions_initiative` | `Q4 Missions` | The Linear initiative your missions live in, by name or id; the weekly check-in groups your work by its projects |
 | `linear.label_types` | Bug, Feature, Improvement | Table of your team's labels → task type, e.g. `"Data quality" = "analysis"` |
+| `sweep.agent` | `claude` | Sweep and background agent: `claude` (Claude Code) or `antigravity` (`agy`). **Settings → Sweep agent** wins over it |
 | `sweep.claude_path` | `claude` | Full path if launchd can't find Claude Code |
-| `sweep.model` / `max_turns` / `timeout_minutes` | `sonnet` / `60` / `20` | Per sweep |
+| `sweep.agy_path` | `agy` | Full path if launchd can't find Antigravity CLI (`agy`) |
+| `sweep.model` / `max_turns` / `timeout_minutes` | `sonnet` / `60` / `20` | Claude Code model and per-sweep limits |
+| `sweep.agy_model` | `gemini-4-neon-medium` | Default Antigravity model (Settings → Sweep agent lists live models from `agy models`) |
+| `sweep.agy_mcp_servers` / `agy_mcp_tools` | `{}` | Optional mapping of TodoHub sources (`slack`, `grain`, `hubspot`) to Antigravity MCP server names and read-only tool allowlists |
 | `sweep.restricted` | `true` | Run Claude Code in restricted mode (see Safety) |
 | `sweep.about_me` | empty | What you do, in a few words. It follows your name in the prompts: "Ada Lovelace, a staff engineer (about half client work, half development)". Your name comes from your Linear account. **Settings → You → About you** replaces this value |
 | `sweep.slack_tools` / `gmail_tools` / `grain_tools` / `calendar_tools` / `hubspot_tools` | read-only lists | `[]` turns that source off |
@@ -337,7 +341,8 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 
 ```
 backend/src/todohub/
-  sweep.py            sweep and capture runs: window, prompt, claude -p, results
+  agents.py           agent registry, Antigravity (agy) headless runner, model discovery, and readiness checks
+  sweep.py            sweep and capture runs: window, prompt, agent dispatch, results
   sweep_prompt.md     sweep instructions (edit to tune what counts as a task)
   capture_prompt.md   instructions for a pasted link
   mcp_server.py       todo-db MCP server: is_seen, mark_seen, add_candidate, propose_close, propose_update, report_source_status

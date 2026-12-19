@@ -14,7 +14,9 @@ colors:
   warn-ink: "#7a4b00"
   good: "#2f7d57"
   bad: "#b3261e"
+  bad-solid: "#b3261e"
   bad-bg: "#fde8e7"
+  star: "#a87100"
   s-todo-bg: "#eef1f5"
   s-todo-ink: "#3d4756"
   s-prog-bg: "#e5edf8"
@@ -22,7 +24,7 @@ colors:
   s-pend-bg: "#efe9f7"
   s-pend-ink: "#5b3a8a"
   s-done-bg: "#e6f2ea"
-  s-done-ink: "#2b7451"
+  s-done-ink: "#246646"
   p-urgent-bg: "#d1462f"
   p-urgent-ink: "#ffffff"
   p-high-bg: "#fde6d8"
@@ -367,7 +369,7 @@ The frontmatter holds the Light values. Every token is a CSS custom property on 
 | `surface-2` | #f0f2f5 | #242b36 | #f5eddc | #f1e9dc | #e7e1f0 | #2a2746 |
 | `border` | #dfe3e8 | #323b48 | #ecdfc6 | #e6dccb | #ddd5ea | #39355a |
 | `ink` | #1b2330 | #e7ebf0 | #2a2418 | #262019 | #231e38 | #e9e6f5 |
-| `muted` | #5d6878 | #9aa5b4 | #7a6a52 | #73675a | #6b6688 | #a29dc0 |
+| `muted` | #5d6878 | #9aa5b4 | #7a6a52 | #73675a | #5f5a7a | #a29dc0 |
 | `accent` | #1f3a5f | #8fb3e3 | #a4551a | #7b4a2a | #5b4596 | #b9a7f0 |
 | `accent-ink` | #ffffff | #10161f | #ffffff | #ffffff | #ffffff | #16152a |
 | `warn-bg` | #fff4dc | #3a2f17 | #fff1d6 | #f6e6d3 | #fbe7cf | #3a2f17 |
@@ -608,7 +610,7 @@ Mine shows the client or project of each pull request: in a column when the grou
 - **Group starts:** sorted by Client / project, a darker line (Pencil 40% into Hairline) starts each group, and a name shows on a group's first row and where the row above is in another group.
 - **Group control:** a 12px Pencil "Group" label and the segmented control (None · Client or project), before Refresh all. Paper, a Hairline border, 7px corners, 12px Pencil text, as tall as Refresh all and the filter. The pressed one has the accent fill and 600 text.
 - **Section heading:** a row across the table. A chevron (down when open, right when folded), the 26px logo or initial, the name at 16px and 700, the 12px Pencil summary ("5 open · 2 need you · 1 CI failing", the CI part in Alarm Red), then a Hairline rule to the edge. 22px above it (10px for the first), 6px below it, a Hairline under it. A click folds the section to its heading.
-- **Narrow pages:** Client / project folds at a 1120px page and narrower, and Size at 920px, so the titles keep about 235px at the default 1120px window (an 840px page). Comments folds at 620px. At 720px the "Group" label hides, Refresh all shows only its icon, and the filter can shrink to 120px, so the header line fits on the narrowest page (about 530px).
+- **Narrow pages:** Client / project folds at a 1120px page and narrower (reappearing inline in the meta line when Mine is ungrouped), Size at 920px, and Comments at 780px, so titles keep ≥230px even on the narrowest `760px` window. At 720px the "Group" label hides, Refresh all shows only its icon, and the filter shrinks to 120px.
 
 ### Open in periscope (Pull requests)
 
@@ -649,7 +651,7 @@ One row that wraps (each at least 150px wide): an 11px uppercase label, a 24px t
 
 Each chart sits in a panel (Paper, Hairline border, 8px corners): a 14px heading, one sentence with the figures, the legend, the chart, and the definition in Pencil. The charts share one frame, so the weeks line up down the page.
 
-- **Two series a week** (Issues, Pull requests): two 22px bars with a 2px gap, together as wide as a Client vs dev bar, each with its number above it and no axis. The right bar is the work you finished (Closed, Merged), in the accent. The left bar is `--pale-fill`, the accent mixed 50% into Paper, so it follows every theme and Daylight phase.
+- **Two series a week** (Issues, Pull requests): two 22px bars with a 2px gap, together as wide as a Client vs dev bar, each with its number above it and no axis. The right bar is the work you finished (Closed, Merged), in the accent. The left bar is `--pale-fill` (66% accent mixed into Paper in Light, 62% in Dark, ≥3:1 contrast in all themes), so it follows every theme and Daylight phase.
 - **Toggle** (Issues): the segmented control of the Group control, at the right end of the heading's line. It redraws only its panel.
 
 ### The Today Sky (signature)
@@ -671,7 +673,15 @@ Under the band, Claude's note (a 15px 600 lead sentence, then 14px prose with is
 - **List:** Client's groups and rows straight on the desk, no panel, in two groups: Client and Dev. Each opens with Client's group heading (the name in bold, "N open · N late", a hairline rule) ending in "N% of done" with a 56px balance meter: an accent fill on Shaded Paper and a 2px Ink tick at the target. When a side is behind its target (50% by default), a "Behind the 50% target this week" line in Morning Amber sits under its heading and opens the balance popover. The list scrolls on its own, and rows fade out under its top and bottom edges instead of meeting a border.
 - **Rows:** Client's list items (see List items and the reading pane), with a small avatar and no star. A decided row goes Pencil and drops its priority edge.
 - **Folds:** under a hairline, "N not on Today" (Claude's picks and late issues left out) and "N done today", each a plain 13px Pencil summary with a chevron that turns when open.
-- **Pane:** Paper, 12px corners, 20px × 26px padding. The ID, client and why it's here in 12px Pencil, the title at 20px and 600, why now at 15px, then a Shaded Paper box with the nudge or message to send, then a fit line: 12px Pencil text and an 88px, 4px bar in accent, Morning Amber when it doesn't fit. Then the actions, Linear's fields under a hairline, and the description. "Up next" stays pinned to the pane's bottom edge on a hairline, with its j key.
+- **Pane:** Paper, 12px corners, 16px × 18px padding — unified across Today, Client, Internal, and Calendar. The ID, client/project, slips, and **Open in Linear** (`o`) sit on the top line; the title sits at 18px and 700 (click or `e` to edit inline); then the action bar (**Mark done** `⌘↵`, **Block time ▾** or **☆ Add to Today**, **⋯**), then Linear's fields under a hairline (with text-first `.qdate`), and the description, sub-issues, and comments. On Today, "Up next" stays pinned to the pane's bottom edge on a hairline with its `j` key.
+
+### Sweep agent picker (Settings)
+
+A dedicated **Sweep agent** card sits above **Sources** in Settings:
+
+- **Radio cards:** two equal columns (`8px` radius, neutral monochrome `C` / `A` marks, `1.5px solid var(--muted)` unchecked radio ring, `1px` accent ring when active, dashed surface when not installed), each showing a one-line summary, inline chips (`<ready>/<total> sources ready` and `Tracks USD` / `No USD cap`), and live status dot + detail.
+- **Model bar:** paired `<label>` + `<select>` below a hairline; long Antigravity model lists are grouped with `<optgroup>` (**Recommended** with `Balanced` / `Fast` / `Deep`, **Gemini 4**, **Orchestrator**, **Claude via Antigravity**, **Other**), with enabled-source readiness summary on the right.
+- **Recovery banners:** when the selected agent is not ready, an Alarm Red (`role="alert"`) banner offers 1-click **Sign in…** (opening Terminal with `agy login` or `claude auth login`) and **Switch back to `<other>`** when the other agent is ready. Unready sources show a Morning Amber banner with **Jump to Sources ↓**.
 - **Pane buttons:** Paper with a Hairline border, 6px corners, 6px × 12px, 14px, each with its key in a `kbd`. One is filled (Mark done): accent fill, accent-ink text at 600, 10% darker on hover, its `kbd` tinted from the accent.
 - **Empty:** when nothing is on Today, the pane holds a centered 20px heading, a line of Pencil text and buttons to open Client or Dev.
 
