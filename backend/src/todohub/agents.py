@@ -319,7 +319,7 @@ def check_antigravity_status(
                 "server": None,
                 "detail": f"No {label} MCP server in ~/.gemini/config/mcp_config.json",
             }
-        elif not _is_agy_mcp_server_ready(source, server_name, settings, servers):
+        elif not _is_agy_mcp_server_ready(source, server_name, settings, servers, cfg_dir):
             sources_status[source] = {
                 "ready": False,
                 "via": via,
@@ -458,14 +458,62 @@ def _is_stdio_mcp_server(server_cfg: dict) -> bool:
     return isinstance(server_cfg, dict) and isinstance(server_cfg.get("command"), str) and bool(server_cfg["command"])
 
 
+def agy_mcp_cache_dir(cfg_dir: Path | None = None) -> Path:
+    """Directory where Antigravity caches discovered MCP tool schemas (~/.gemini/antigravity-cli/mcp)."""
+    root = cfg_dir or gemini_config_dir()
+    return root.parent / "antigravity-cli" / "mcp"
+
+
+def cached_agy_mcp_tools(server_name: str, cfg_dir: Path | None = None) -> list[str]:
+    """Read discovered tool names from Antigravity's local MCP schema cache (no network or subprocess)."""
+    server_dir = agy_mcp_cache_dir(cfg_dir) / server_name
+    if not server_dir.is_dir():
+        return []
+    tools: list[str] = []
+    seen: set[str] = set()
+    for path in sorted(server_dir.glob("*.json")):
+        data = _read_json_dict(path)
+        name = data.get("name") if isinstance(data.get("name"), str) else path.stem
+        if _is_valid_agy_tool_name(name) and name not in seen:
+            seen.add(name)
+            tools.append(name)
+    return tools
+
+
+def _builtin_agy_read_tools(source: str, settings: Settings) -> list[str]:
+    """Built-in read-only bare tool names for TodoHub's known MCP sources (Slack, Grain, HubSpot)."""
+    entry = SOURCE_FIELDS.get(source)
+    if not entry or not isinstance(entry[1], list):
+        return []
+    raw = getattr(settings, entry[0], None) or entry[1]
+    tools: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        bare = item.split("__", 2)[-1] if item.startswith("mcp__") else item
+        if _is_valid_agy_tool_name(bare) and bare not in seen:
+            seen.add(bare)
+            tools.append(bare)
+    return tools
+
+
 def _is_agy_mcp_server_ready(
     source: str,
     server_name: str,
     settings: Settings,
     servers: dict[str, dict],
+    cfg_dir: Path | None = None,
 ) -> bool:
+    raw_explicit = getattr(settings, f"agy_{source}_tools", []) or []
+    if raw_explicit:
+        return bool(_agy_source_tools_setting(settings, source))
     server_cfg = servers.get(server_name) or {}
-    return _is_stdio_mcp_server(server_cfg) or bool(_agy_source_tools_setting(settings, source))
+    return (
+        _is_stdio_mcp_server(server_cfg)
+        or bool(cached_agy_mcp_tools(server_name, cfg_dir))
+        or bool(_builtin_agy_read_tools(source, settings))
+    )
 
 
 def is_agy_mcp_source_ready(
@@ -473,10 +521,11 @@ def is_agy_mcp_source_ready(
     settings: Settings,
     cfg_dir: Path | None = None,
 ) -> bool:
-    """Whether an Antigravity MCP source has a configured server and can expose tools (stdio or explicit allowlist)."""
-    servers = configured_agy_mcp_servers(cfg_dir)
+    """Whether an Antigravity MCP source has a configured server and read-only tools available."""
+    resolved_cfg_dir = cfg_dir or gemini_config_dir()
+    servers = configured_agy_mcp_servers(resolved_cfg_dir)
     server_name = match_agy_mcp_server(source, settings, servers)
-    return bool(server_name and _is_agy_mcp_server_ready(source, server_name, settings, servers))
+    return bool(server_name and _is_agy_mcp_server_ready(source, server_name, settings, servers, resolved_cfg_dir))
 
 
 def introspect_stdio_mcp_tools(server_cfg: dict, timeout: float = 8.0) -> list[str]:
@@ -564,28 +613,37 @@ def _classify_agy_mcp_tools(
     server_name: str,
     settings: Settings,
     servers: dict[str, dict],
+    cfg_dir: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     """Return ``(allowed_rules, denied_rules)`` for an Antigravity MCP source. Never grants blind ``mcp(server/*)``."""
     server_cfg = servers.get(server_name) or {}
-    explicit = _agy_source_tools_setting(settings, source)
-    if explicit:
+    discovered = cached_agy_mcp_tools(server_name, cfg_dir)
+    if not discovered and _is_stdio_mcp_server(server_cfg):
+        discovered = introspect_stdio_mcp_tools(server_cfg)
+
+    raw_explicit = getattr(settings, f"agy_{source}_tools", []) or []
+    if raw_explicit:
+        explicit = _agy_source_tools_setting(settings, source)
+        if not explicit:
+            return [], []
+        explicit_set = set(explicit)
         allowed = [f"mcp({server_name}/{t})" for t in explicit]
-        denied: list[str] = []
-        if _is_stdio_mcp_server(server_cfg):
-            explicit_set = set(explicit)
-            for tool in introspect_stdio_mcp_tools(server_cfg):
-                if tool not in explicit_set:
-                    denied.append(f"mcp({server_name}/{tool})")
+        denied = [f"mcp({server_name}/{t})" for t in discovered if t not in explicit_set]
         return allowed, denied
-    discovered = introspect_stdio_mcp_tools(server_cfg)
-    allowed, denied = [], []
-    for tool in discovered:
-        rule = f"mcp({server_name}/{tool})"
-        if connectors.classify(tool, server_name) == "read":
-            allowed.append(rule)
-        else:
-            denied.append(rule)
-    return allowed, denied
+
+    builtin = _builtin_agy_read_tools(source, settings)
+    if discovered:
+        builtin_set = set(builtin)
+        allowed, denied = [], []
+        for tool in discovered:
+            rule = f"mcp({server_name}/{tool})"
+            if tool in builtin_set or connectors.classify(tool, server_name) == "read":
+                allowed.append(rule)
+            else:
+                denied.append(rule)
+        return allowed, denied
+
+    return [f"mcp({server_name}/{t})" for t in builtin], []
 
 
 def antigravity_permissions(
@@ -632,7 +690,7 @@ def antigravity_permissions(
             server_name = match_agy_mcp_server(source, settings, servers)
             if not server_name:
                 continue
-            src_allow, src_deny = _classify_agy_mcp_tools(source, server_name, settings, servers)
+            src_allow, src_deny = _classify_agy_mcp_tools(source, server_name, settings, servers, resolved_cfg_dir)
             if src_allow:
                 enabled_servers.add(server_name)
             allow.extend(src_allow)

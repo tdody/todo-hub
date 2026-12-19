@@ -663,7 +663,8 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
         `saved for ${s.prompt.saved_for_agent === "antigravity" ? "Antigravity" : "Claude"}`));
     }
     if (s.prompt?.default_changed) status.append(h("span", { class: "set-custom set-stale" }, "default changed"));
-    const unreadyNote = unready && srcSt.detail ? h("div", { class: "set-sub set-warn" }, srcSt.detail) : "";
+    const sameDetail = s.status?.ok === false && s.status.detail === srcSt?.detail;
+    const unreadyNote = unready && srcSt.detail && !sameDetail ? h("div", { class: "set-sub set-warn" }, srcSt.detail) : "";
     // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
     const prep = s.key === "calendar" && on && d.sides.client_side ? h("label", { class: "set-sub set-prep",
       title: "A card to prepare each meeting with people from outside your company, the day before" },

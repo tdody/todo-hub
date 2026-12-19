@@ -577,12 +577,19 @@ def test_antigravity_permissions_empty_discovery_unknown_kind_and_flat_gcalendar
     s.extra_denied_servers = [" mcp__custom__tool/ ", "   ", "/"]
     monkeypatch.setattr(agents, "introspect_stdio_mcp_tools", lambda server_cfg, timeout=8.0: [])
 
+    # Remote Slack server with default settings gets built-in read-only tools, never blind wildcard.
     perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
-    assert "mcp(slack/*)" in perms["deny"]
+    assert "mcp(slack/slack_search_public_and_private)" in perms["allow"]
     assert "mcp(slack/*)" not in perms["allow"]
     assert "command(gcalendar create)" in perms["deny"]
     assert "command(gcalendar focus-time)" in perms["deny"]
     assert "mcp(custom/tool)" in perms["deny"]
+
+    # When Slack is turned off, the remote server is explicitly denied.
+    s.slack_tools = []
+    perms_off = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(slack/*)" in perms_off["deny"]
+    assert "mcp(slack/*)" not in perms_off["allow"]
 
     block = agents.antigravity_permissions(s, kind="block", cfg_dir=cfg_dir)
     assert "command(gcalendar create)" in block["deny"]
@@ -809,8 +816,9 @@ def test_check_antigravity_status_and_client_rule_remote_mcp(tmp_path, monkeypat
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "mcp_config.json").write_text(json.dumps({
         "mcpServers": {
-            "slack": {"url": "https://remote.slack.example/mcp"},
-            "hubspot": {"url": "https://remote.hubspot.example/mcp"},
+            "slack": {"url": "https://mcp.slack.com/mcp"},
+            "grain": {"url": "https://api.grain.com/_/mcp"},
+            "hubspot": {"url": "https://mcp.hubspot.com"},
         }
     }))
     monkeypatch.setattr(agents, "find_agy", lambda s: "/Users/test/.local/bin/agy")
@@ -818,37 +826,60 @@ def test_check_antigravity_status_and_client_rule_remote_mcp(tmp_path, monkeypat
     s = load_settings()
     s.agent = "antigravity"
     s.agy_slack_tools = []
+    s.agy_grain_tools = []
     s.agy_hubspot_tools = []
 
+    # Built-in read-only defaults work out-of-the-box for remote Slack, Grain, and HubSpot MCP servers
+    # with zero config.toml edits, and never emit blind mcp(server/*) allow rules.
     st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
-    assert st["sources"]["slack"]["ready"] is False
-    assert st["sources"]["slack"]["server"] == "slack"
-    assert "agy_slack_tools" in (st["sources"]["slack"]["detail"] or "")
-    assert agents.is_agy_mcp_source_ready("hubspot", s, cfg_dir=cfg_dir) is False
+    for src in ("slack", "grain", "hubspot"):
+        assert st["sources"][src]["ready"] is True
+        assert st["sources"][src]["server"] == src
+        assert st["sources"][src]["detail"] is None
+        assert agents.is_agy_mcp_source_ready(src, s, cfg_dir=cfg_dir) is True
 
-    # Wildcard-only list still does not make a remote server ready.
+    perms = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(slack/slack_search_public_and_private)" in perms["allow"]
+    assert "mcp(grain/list_attended_meetings)" in perms["allow"]
+    assert "mcp(grain/resolve_urls)" in perms["allow"]
+    assert "mcp(hubspot/search_crm_objects)" in perms["allow"]
+    assert "mcp(hubspot/discover_hubspot_schema)" in perms["allow"]
+    for src in ("slack", "grain", "hubspot"):
+        assert f"mcp({src}/*)" not in perms["allow"]
+        assert f"mcp({src}/*)" not in perms["deny"]
+
+    # When Antigravity's local MCP schema cache exists, TodoHub discovers every real tool on the server,
+    # allows read-only & built-in safe tools, and explicitly denies write tools.
+    cache_dir = tmp_path / ".gemini" / "antigravity-cli" / "mcp" / "grain"
+    cache_dir.mkdir(parents=True)
+    for tool_name in ("list_attended_meetings", "resolve_urls", "delete_meeting"):
+        (cache_dir / f"{tool_name}.json").write_text(json.dumps({"name": tool_name}))
+    perms_cached = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(grain/list_attended_meetings)" in perms_cached["allow"]
+    assert "mcp(grain/resolve_urls)" in perms_cached["allow"]
+    assert "mcp(grain/delete_meeting)" in perms_cached["deny"]
+
+    # Wildcard-only explicit override still fails closed (never allows blind wildcard).
     s.agy_slack_tools = ["*"]
     st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
     assert st["sources"]["slack"]["ready"] is False
     assert "agy_slack_tools" in (st["sources"]["slack"]["detail"] or "")
 
-    s.agy_slack_tools = ["slack_read_thread"]
-    s.agy_hubspot_tools = ["search_crm_objects"]
-    st = agents.check_antigravity_status(s, cfg_dir=cfg_dir, include_models=False)
-    assert st["sources"]["slack"]["ready"] is True
-    assert st["sources"]["slack"]["server"] == "slack"
-    assert st["sources"]["slack"]["detail"] is None
-    assert agents.is_agy_mcp_source_ready("hubspot", s, cfg_dir=cfg_dir) is True
+    # Explicit override narrows to that exact list and denies other cached tools.
+    s.agy_grain_tools = ["list_attended_meetings"]
+    perms_override = agents.antigravity_permissions(s, kind="sweep", cfg_dir=cfg_dir)
+    assert "mcp(grain/list_attended_meetings)" in perms_override["allow"]
+    assert "mcp(grain/resolve_urls)" in perms_override["deny"]
+    assert "mcp(grain/delete_meeting)" in perms_override["deny"]
 
     monkeypatch.setattr(
         agents,
         "configured_agy_mcp_servers",
-        lambda cfg_dir=None: {"hubspot": {"url": "https://remote.hubspot.example/mcp"}},
+        lambda cfg_dir=None: {"hubspot": {"url": "https://mcp.hubspot.com"}},
     )
-    s.agy_hubspot_tools = []
-    assert "search_crm_objects" not in sweep.client_rule(s)
-    s.agy_hubspot_tools = ["search_crm_objects"]
     assert "search_crm_objects" in sweep.client_rule(s)
+    s.agy_hubspot_tools = ["*"]
+    assert "search_crm_objects" not in sweep.client_rule(s)
 
 
 def test_check_antigravity_status_signed_out_marks_not_ready(tmp_path, monkeypatch):
