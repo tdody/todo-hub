@@ -257,9 +257,8 @@ export interface Slips {
 /** Per week, Monday to Sunday: your pull requests merged, and others' you reviewed. Lines added
  *  and removed by the ones merged this week and last week. */
 export interface PullWeeks {
-  weeks: { week: string; merged: number; reviewed: number }[];
-  lines: { additions: number; deletions: number } | null;
-  last_lines: { additions: number; deletions: number } | null;
+  /** ``lines``: added and deleted by the pull requests merged that week, for each repository. */
+  weeks: { week: string; merged: number; reviewed: number; lines: { repo: string; additions: number; deletions: number }[] }[];
   error: string | null;
 }
 

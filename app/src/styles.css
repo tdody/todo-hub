@@ -496,11 +496,23 @@ button.star:hover { background: var(--surface-2); }
 .key-pale { background: var(--pale-fill); }
 .key-target { height: 0; width: 14px; border-top: 2px dashed var(--warn-ink); border-radius: 0; }
 .key-sofar { background: transparent; border: 1px dashed var(--muted); box-sizing: border-box; }
+/* Lines by repository: five greens (added) and five reds (deleted); the repository with the most lines is the strongest. */
+.lines-0 { --keep: 62%; --toward: var(--ink); }
+.lines-1 { --keep: 100%; --toward: var(--surface); }
+.lines-2 { --keep: 70%; --toward: var(--surface); }
+.lines-3 { --keep: 48%; --toward: var(--surface); }
+.lines-4 { --keep: 30%; --toward: var(--surface); }
+.lines-added { --lines: color-mix(in oklab, var(--good) var(--keep), var(--toward)); }
+.lines-deleted { --lines: color-mix(in oklab, var(--bad-solid) var(--keep), var(--toward)); }
+.chart .bar-lines { fill: var(--lines); }
+.key:is(.lines-added, .lines-deleted) { background: var(--lines); }
+.key.lines-added { margin-right: -12px; }
+.chart .cut { fill: var(--surface); }
 /* A week opens its digest. The week that is not over is pale and dashed. */
 .chart .hit { fill: transparent; }
 .chart .drill { cursor: pointer; }
 .chart .drill:hover .hit { fill: color-mix(in srgb, var(--accent) 7%, transparent); }
-.chart .so-far :is(.bar-client, .bar-dev, .bar-main, .bar-pale) { opacity: .5; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .so-far :is(.bar-client, .bar-dev, .bar-main, .bar-pale, .bar-lines) { opacity: .5; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart .so-far .dot-pt { stroke-dasharray: 2 2; }
 /* Insights: the filter and the range sit on the tab line, and go under the tabs on a narrow page. */
 .insights-wrap .page-tabline { flex-wrap: wrap; row-gap: 6px; }

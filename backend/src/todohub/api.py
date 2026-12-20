@@ -1904,16 +1904,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/pulls/weekly", dependencies=dev_auth)
     def pull_weeks(refresh: bool = False, weeks: int = 8, end: date | None = None) -> dict:
-        """Pull requests merged (with their lines) and reviewed per week (see pulls.weekly), for Insights.
+        """Pull requests merged (with their lines in each repository) and reviewed per week (see pulls.weekly), for Insights.
         ``end``: a day in the last week; default, this week. Each range is cached for 15 minutes."""
-        weeks = max(2, min(weeks, 26))          # pulls.weekly reads the lines of the last two weeks
+        weeks = max(1, min(weeks, 26))
         key = (weeks, stats.week_starts(1, end)[0])
         cached = pull_week_cache.get(key)
         if refresh or not cached or time.time() - cached["at"] > 15 * 60:
             try:
                 weekly = pulls.weekly(settings, _env(), weeks, end)
             except SourceError as exc:
-                return {"weeks": [], "lines": None, "last_lines": None, "error": str(exc)}
+                return {"weeks": [], "error": str(exc)}
             cached = pull_week_cache[key] = {"at": time.time(), "data": {**weekly, "error": None}}
         return cached["data"]
 

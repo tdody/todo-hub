@@ -5,6 +5,7 @@ import { api, ApiError } from "./api";
 import type { ApprovalStats, ByList, Digest, Issue, IssueStats, IssueWeeks, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
 import { h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import { addDays, monday, weeksBetween, weeksOf } from "./insights-range";
+import { linesByRepo, scaleTop } from "./insights-lines";
 import type { Range, Weeks } from "./insights-range";
 import { localToday } from "./issues";
 import { currentSides } from "./settings";
@@ -290,24 +291,74 @@ function slipsPanel(s: Slips | null): Node | "" {
   );
 }
 
-const lines = (x: { additions: number; deletions: number }) => `+${x.additions.toLocaleString("en-US")} −${x.deletions.toLocaleString("en-US")}`;
+const total = (values: number[]) => sum(values, (n) => n);
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const repoName = (repo: string) => (repo === "Other" ? "Other repos" : repo.split("/")[1]);
+
+/** A bar a week: the lines added above the line in greens, the lines deleted below it in reds, a shade for each
+ *  repository. A bar past the scale is cut, with a gap near its end; its number is exact. */
+function linesChart(p: PullWeeks): Node {
+  const { repos, weeks } = linesByRepo(p.weeks);
+  const W = 860, H = 250, top = 22, bottom = 24, left = 38, right = 78;   // the other charts' sides: the weeks line up
+  const band = (W - left - right) / weeks.length, barW = 30, label = 16;
+  const up = scaleTop(weeks.map((w) => total(w.added))), down = scaleTop(weeks.map((w) => total(w.deleted)));
+  const unit = (H - top - bottom - label) / (up + down);
+  const zero = top + up * unit;
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Lines added and deleted by your merged pull requests, per week and repository" });
+  weeks.forEach((w, i) => {
+    const mid = left + band * (i + 0.5), x = mid - barW / 2;
+    /** ``dir``: -1 draws up from the line, 1 down. */
+    const stack = (values: number[], scale: number, dir: -1 | 1, cls: string, sign: string) => {
+      const all = total(values);
+      if (!all) return [];
+      const fit = unit * Math.min(1, scale / all);
+      let end = zero;
+      const bars = values.map((n, r) => {
+        const from = end;
+        end += dir * n * fit;
+        return n ? svg("rect", { x, y: Math.min(from, end), width: barW, height: Math.abs(end - from), class: `bar-lines ${cls} lines-${r}` }) : "";
+      });
+      return [...bars,
+        all > scale ? svg("rect", { x: x - 2, y: end - dir * 9 - 1.5, width: barW + 4, height: 3, class: "cut" }) : "",
+        svg("text", { x: mid, y: dir < 0 ? end - 7 : end + 14, class: "value", "text-anchor": "middle" }, sign + compact.format(all))];
+    };
+    const byRepo = repos.map((repo, r) => (w.added[r] || w.deleted[r] ? `\n${repoName(repo)}: ${lines(w.added[r], w.deleted[r])}` : "")).join("");
+    g.append(weekColumn(w.week, mid - band / 2, band, H, `${weekLabel(w.week)}: ${lines(total(w.added), total(w.deleted))}${byRepo}`,
+      ...stack(w.added, up, -1, "lines-added", "+"), ...stack(w.deleted, down, 1, "lines-deleted", "−"),
+      svg("text", { x: mid, y: H - bottom + 16, class: "axis", "text-anchor": "middle" }, weekLabel(w.week))));
+  });
+  g.append(svg("line", { x1: left, x2: W - right + 6, y1: zero, y2: zero, class: "grid" }));
+  return h("div", {},
+    h("div", { class: "legend" },
+      ...repos.flatMap((repo, r) => [h("span", { class: `key lines-added lines-${r}` }), h("span", { class: `key lines-deleted lines-${r}` }),
+        h("span", { title: repo === "Other" ? "The repositories with the fewest lines" : repo }, repoName(repo))]),
+      ...soFarKey(weeks)), g);
+}
+
+const lines = (added: number, deleted: number) => `+${added.toLocaleString("en-US")} −${deleted.toLocaleString("en-US")}`;
 
 function pullsPanel(p: PullWeeks | null, w: Weeks): Node | "" {
   if (!p) return "";
   const now = w.current ? p.weeks.at(-1) : undefined;
+  const added = (weeks: PullWeeks["weeks"]) => sum(weeks, (x) => sum(x.lines, (l) => l.additions));
+  const deleted = (weeks: PullWeeks["weeks"]) => sum(weeks, (x) => sum(x.lines, (l) => l.deletions));
   return h("section", { class: "panel", id: "panel-pulls" },
     panelHead("Pull requests", [shownSide() === "all" ? "" : tag("All work", "GitHub knows no client, so the filter does not apply here.")]),
-    p.error ? h("p", { class: "muted small" }, `Couldn't read pull requests from GitHub: ${p.error}`)
-      : h("p", { class: "lead" },
+    ...(p.error ? [h("p", { class: "muted small" }, `Couldn't read pull requests from GitHub: ${p.error}`)] : [
+      h("p", { class: "lead" },
         `You merged ${count(sum(p.weeks, (x) => x.merged), "pull request")} ${w.when} and reviewed ${sum(p.weeks, (x) => x.reviewed)} for others.`,
-        now ? ` This week so far: ${now.merged} merged, ${now.reviewed} reviewed.` : "",
-        now && p.lines ? ` Lines merged this week: ${lines(p.lines)}${p.last_lines ? `; last week: ${lines(p.last_lines)}` : ""}.` : ""),
-    p.error ? "" : pairChart("Pull requests reviewed for others and merged, per week", ["Reviewed", "Merged"],
-      p.weeks.map((x) => ({ week: x.week, pale: x.reviewed, main: x.merged }))),
+        now ? ` This week so far: ${now.merged} merged, ${now.reviewed} reviewed.` : ""),
+      pairChart("Pull requests reviewed for others and merged, per week", ["Reviewed", "Merged"],
+        p.weeks.map((x) => ({ week: x.week, pale: x.reviewed, main: x.merged }))),
+      h("p", { class: "lead" },
+        `Your merged pull requests added ${added(p.weeks).toLocaleString("en-US")} lines and deleted ${deleted(p.weeks).toLocaleString("en-US")} ${w.when}.`,
+        now ? ` This week so far: ${lines(added([now]), deleted([now]))}.` : ""),
+      linesChart(p)]),
     h("p", { class: "muted small" },
       "Merged = your pull requests that GitHub merged that week, Monday to Sunday, into any branch. "
       + "Reviewed = other people's pull requests you reviewed that week (approved, asked for changes or commented); each counts once a week. "
-      + "Lines = added and removed by the pull requests merged that week."),
+      + "Lines = added (green, above the line) and deleted (red, below it) by the pull requests merged that week. "
+      + "Each repository has its shade; the one with the most lines is the strongest. A bar with a gap is cut to fit; its number is exact."),
   );
 }
 

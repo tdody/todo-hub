@@ -59,7 +59,7 @@ Panels, in order:
 1. **Client vs internal.** Not filtered: it is the split.
 2. **By client** (new). A table: Client, Closed, Opened, Open now, Late now, Pushed 2+, and a total row. Closed and Opened count the range. The other three count the open issues now. Not filtered. Under Internal, one row for each project of the Internal issues, the busiest first, then No project; six show, and a link shows the rest. A click on a row opens that client in the Client tab, or that project; Internal opens the Internal tab. Hidden when the Client side is off.
 3. **Issues.** Filtered.
-4. **Pull requests.** Not filtered; a tag says "All work" when the filter is on. When the range ends in this week, the lead also gives the lines merged this week and last week. No comparison with the weeks before.
+4. **Pull requests.** Not filtered; a tag says "All work" when the filter is on. Under the bars, a second chart: a bar a week with the lines added (greens, up) and deleted (reds, down) by the merged pull requests, a shade for each repository, at most five (the smallest ones are Other repos). A week more than twice as tall as the others is cut. No comparison with the weeks before.
 5. **Slipped due dates.** Filtered. A tag says "Open issues now", because the range cannot change it. Its folded By client table goes.
 6. **Approval rate.** Filtered.
 
@@ -77,7 +77,7 @@ One light read of Linear gives every issue count on the page: the dates, status 
 - `Linear.my_issue_dates(since, before)` also reads the labels, and leaves out the issues created after the range. A range in the past then costs no more than a current one.
 - `GET /api/stats/approval` takes `end` and answers `{all, client, dev}`. The app asks twice, for the range and for the weeks before, because the drop reasons are a total.
 - `DB.decisions_since` also returns the card's client label. `stats.approval_rate` leaves out decisions after the last week.
-- `GET /api/pulls/weekly` takes `weeks` and `end`, and caches each range.
+- `GET /api/pulls/weekly` takes `weeks` and `end`, and caches each range. Each week has the lines added and deleted in each repository. `pulls.weekly` makes one query a week, at the same time: one query for the lines of 8 weeks passes GitHub's 10-second limit.
 - `GET /api/stats/cost` answers the cost of the range and the day of the first recorded run.
 - `GET /api/digest` takes `week` up to 26, and counts the week's runs from the database, not from the latest 200 runs.
 
