@@ -64,6 +64,11 @@ def _rate(approved: int, dropped: int) -> float | None:
     return round(approved / total, 3) if total else None
 
 
+def by_list(items: list[dict], count) -> dict:
+    """``count`` of all ``items``, and of the ones of each list ("client" | "dev")."""
+    return {"all": count(items), **{name: count([i for i in items if i["list"] == name]) for name in ("client", "dev")}}
+
+
 def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = None) -> dict:
     starts = week_starts(weeks, today)
     counts: dict = defaultdict(lambda: {"approved": 0, "dropped": 0})
@@ -71,7 +76,7 @@ def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = No
     sources: set[str] = set()
     for d in decisions:
         wk = week_start(local_date(d["decided_at"]))
-        if wk < starts[0]:
+        if not starts[0] <= wk <= starts[-1]:
             continue
         sources.add(d["source"])
         counts[(wk, d["source"])][d["status"]] += 1
@@ -168,6 +173,7 @@ def issue_counts(issues: list[dict], weeks: int = 8, today: date | None = None) 
         rows.append({
             "week": wk.isoformat(),
             "opened": opened(created, wk, end),
+            "closed": sum(bool(i["completedAt"]) and wk <= local_date(i["completedAt"]) < end for i in created),
             "still_open": sum(not (closed := i["completedAt"] or i["canceledAt"]) or local_date(closed) >= end for i in created),
         })
     return {"weeks": rows}

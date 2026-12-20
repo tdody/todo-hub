@@ -292,6 +292,17 @@ def test_daily_counts(settings, tmp_path):
     assert "updated:>=2026-11-12T00:00:00-05:00" in query and "viewer { login }" in query
 
 
+def test_weekly_endpoint_caches_each_range(settings, tmp_path):
+    calls = fake_gh(tmp_path, settings)
+    weekly_json(tmp_path, [[(1, 1)] * n for n in range(1, 5)])
+    client = TestClient(create_app(settings, DB(settings.db_path)))
+    body = client.get("/api/pulls/weekly?weeks=4&end=2026-11-12").json()
+    assert [w["week"] for w in body["weeks"]] == ["2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"]
+    client.get("/api/pulls/weekly?weeks=4&end=2026-11-14")       # the same week: from the cache
+    client.get("/api/pulls/weekly?weeks=4&end=2026-11-05")       # another range: read again
+    assert calls.read_text().split() == ["weekly", "weekly"]
+
+
 def test_weekly_endpoint_caches_and_reports_errors(settings, tmp_path):
     calls = fake_gh(tmp_path, settings)
     weekly_json(tmp_path, [[(1, 1)] * n for n in range(1, 9)])

@@ -50,10 +50,24 @@ def test_issue_counts():
         issue("2026-11-02T05:30:00Z", "backlog"),                                            # created on Monday
     ]
     assert stats.issue_counts(issues, weeks=3, today=date(2026, 11, 4)) == {"weeks": [
-        {"week": "2026-10-19", "opened": 0, "still_open": 1},
-        {"week": "2026-10-26", "opened": 2, "still_open": 4},
-        {"week": "2026-11-02", "opened": 1, "still_open": 2},
+        {"week": "2026-10-19", "opened": 0, "closed": 0, "still_open": 1},
+        {"week": "2026-10-26", "opened": 2, "closed": 1, "still_open": 4},
+        {"week": "2026-11-02", "opened": 1, "closed": 1, "still_open": 2},
     ]}
+
+
+def test_by_list_counts_all_and_each_list():
+    items = [{"list": "client"}, {"list": "dev"}, {"list": "dev"}]
+    assert stats.by_list(items, len) == {"all": 3, "client": 1, "dev": 2}
+
+
+def test_approval_rate_leaves_out_decisions_after_the_last_week():
+    decisions = [
+        {"source": "slack", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-27T15:00:00+00:00"},
+        {"source": "gmail", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-11-03T15:00:00+00:00"},
+    ]
+    out = stats.approval_rate(decisions, weeks=1, today=date(2026, 10, 28))
+    assert out["drop_reasons"] == {"noise": 1} and set(out["weeks"][0]["sources"]) == {"slack", "all"}
 
 
 def test_drop_reasons_feed_the_prompt():

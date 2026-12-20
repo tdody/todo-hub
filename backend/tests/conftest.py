@@ -162,8 +162,8 @@ class FakeLinear:
     def my_closed_issues(self, since_iso):
         return getattr(self, "closed", [])
 
-    def my_issue_dates(self, since_iso):
-        self.issue_dates_since = since_iso
+    def my_issue_dates(self, since_iso, before_iso):
+        self.issue_dates_since, self.issue_dates_before = since_iso, before_iso
         return getattr(self, "issue_dates", [])
 
     def touches(self, ids):
