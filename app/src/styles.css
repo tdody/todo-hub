@@ -529,10 +529,14 @@ table.stats td { padding: 5px 6px; border-bottom: 1px solid var(--border); font-
 table.stats tr.total td { font-weight: 600; }
 table.stats td.num { text-align: right; }
 table.stats td.late { color: var(--bad); font-weight: 600; }
-/* By client: a row opens that client; the rows of the list shown are tinted. */
+/* By client: a row opens that client or project; the rows of the list shown are tinted; Internal's projects sit under it. */
 table.by-client th.num { text-align: right; }
 table.by-client th:first-child { width: 34%; }
 table.by-client tbody tr:not(.total) { cursor: pointer; }
+table.by-client tr.sub td { color: var(--muted); }
+table.by-client tr.sub td:first-child { padding-left: 22px; }
+table.by-client tr.sub td.late { color: var(--bad); }
+table.by-client tr.sub .link-btn { color: var(--muted); }
 table.by-client tr.on td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 table.by-client tbody tr:not(.total):hover td { background: var(--surface-2); }
 table.by-client .link-btn { font-size: 13px; color: var(--ink); }

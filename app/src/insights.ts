@@ -2,7 +2,7 @@
 // slipped due dates, approval rate), for one list and a range of weeks. Weekly digest: one week written
 // out (backend digest.py).
 import { api, ApiError } from "./api";
-import type { ApprovalStats, ByList, Digest, Issue, IssueStats, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
+import type { ApprovalStats, ByList, Digest, Issue, IssueStats, IssueWeeks, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
 import { h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import { addDays, monday, weeksBetween, weeksOf } from "./insights-range";
 import type { Range, Weeks } from "./insights-range";
@@ -11,7 +11,7 @@ import { currentSides } from "./settings";
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
 /** How Insights redraws and opens the rest of the app, and your open issues. */
-export type InsightsCtx = { rerender: () => void; go: GoTab; pickClient: (name: string) => void; issues: Issue[] };
+export type InsightsCtx = { rerender: () => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[] };
 type Side = "all" | "client" | "dev";
 
 const SIDES: [Side, string][] = [["all", "All"], ["client", "Client"], ["dev", "Internal"]];
@@ -26,6 +26,7 @@ let issuesView: "opened" | "still_open" = loadPref("todohub.insightsIssues") ===
 let digestWeek = 0;                          // 0 = this week, 1 = last week, …
 const digests = new Map<number, { at: number; data?: Digest; error?: string }>();
 let showAllWins = false;
+let showAllProjects = false;                // By client: every project under Internal, not the first six
 
 const REASONS: Record<string, string> = {
   not_mine: "Not mine", already_done: "Already done", noise: "Not a task", duplicate: "Duplicate",
@@ -374,41 +375,62 @@ function balancePanel(s: IssueStats, w: Weeks): HTMLElement {
   );
 }
 
-/** One row for each client, and Internal: what you closed and opened in the range, and your open issues now. A row opens that client. */
+/** One row for each client, then Internal and its projects: what you closed and opened in the range, and your open
+ *  issues now. A row opens that client or project. */
 function clientsPanel(s: IssueStats, w: Weeks, slips: Slips | null): HTMLElement {
   const today = localToday();
-  const pushed = slips && !slips.error ? Object.values(slips.slips).filter((x) => x.count >= 2) : null;
-  const names = [...new Set([...s.clients.map((c) => c.client), ...ctx.issues.map((i) => i.client)])];
-  const rows = names.map((name) => {
-    const weeks = s.clients.find((c) => c.client === name)?.weeks.slice(-w.weeks) ?? [];
-    const open = ctx.issues.filter((i) => i.client === name);
-    return { name, closed: sum(weeks, (x) => x.closed), opened: sum(weeks, (x) => x.opened), open: open.length,
+  const pushed = slips && !slips.error ? new Set(Object.keys(slips.slips).filter((id) => slips.slips[id].count >= 2)) : null;
+  const row = (weeks: IssueWeeks["weeks"] = [], open: Issue[]) => {
+    const shown = weeks.slice(-w.weeks);
+    return { closed: sum(shown, (x) => x.closed), opened: sum(shown, (x) => x.opened), open: open.length,
       late: open.filter((i) => i.due_date && i.due_date < today).length,
-      pushed: pushed ? pushed.filter((x) => x.client === name).length : null };
-  }).filter((r) => r.closed || r.opened || r.open)
-    .sort((a, b) => Number(a.name === null) - Number(b.name === null) || b.closed - a.closed || b.open - a.open);
-  const clients = rows.filter((r) => r.name !== null && r.closed);
-  const cells = (r: { closed: number; opened: number; open: number; late: number; pushed: number | null }) => [
+      pushed: pushed && open.filter((i) => pushed.has(i.id)).length };
+  };
+  type Row = ReturnType<typeof row>;
+  const busy = (r: Row) => r.closed || r.opened || r.open;
+  const most = (a: Row, b: Row) => b.closed - a.closed || b.open - a.open;
+  const internalOpen = ctx.issues.filter((i) => i.client === null);
+  const clients = [...new Set([...s.clients.map((c) => c.client), ...ctx.issues.map((i) => i.client)])]
+    .filter((name): name is string => name !== null)
+    .map((name) => ({ name, ...row(s.clients.find((c) => c.client === name)?.weeks, ctx.issues.filter((i) => i.client === name)) }))
+    .filter(busy).sort(most);
+  const internal = row(s.clients.find((c) => c.client === null)?.weeks, internalOpen);
+  const projects = [...new Set([...s.projects.map((p) => p.project), ...internalOpen.map((i) => i.project)])]
+    .map((name) => ({ name, ...row(s.projects.find((p) => p.project === name)?.weeks, internalOpen.filter((i) => i.project === name)) }))
+    .filter(busy).sort((a, b) => Number(a.name === null) - Number(b.name === null) || most(a, b));
+  const cells = (r: Row) => [
     h("td", { class: "num" }, String(r.closed)), h("td", { class: "num" }, String(r.opened)), h("td", { class: "num" }, String(r.open)),
     h("td", { class: `num${r.late ? " late" : ""}` }, String(r.late)), h("td", { class: "num" }, r.pushed === null ? "–" : String(r.pushed))];
-  const total = (f: (r: (typeof rows)[number]) => number) => sum(rows, f);
+  /** ``list``: the rows of the list that the filter shows are tinted. */
+  const line = (cls: string, list: Side, name: string, title: string, open: () => void, r: Row) =>
+    h("tr", { class: `${cls}${shownSide() === list ? " on" : ""}`, onclick: open },
+      h("td", {}, h("button", { type: "button", class: "link-btn", title }, name)), ...cells(r));
+  // Without a project on any Internal issue, the one row "No project" would repeat Internal.
+  const shown = projects.some((p) => p.name !== null) ? projects : [];
+  const all = [...clients, internal];
+  const closedFor = clients.filter((c) => c.closed);
   return h("section", { class: "panel", id: "panel-clients" },
     panelHead("By client"),
-    h("p", { class: "lead" }, clients.length
-      ? `You closed issues for ${count(clients.length, "client")} ${w.when}. ${clients[0].name} has the most: ${clients[0].closed}.`
+    h("p", { class: "lead" }, closedFor.length
+      ? `You closed issues for ${count(closedFor.length, "client")} ${w.when}. ${closedFor[0].name} has the most: ${closedFor[0].closed}.`
       : `No client issues closed ${w.when}.`),
     h("div", { class: "tbl-wrap" }, h("table", { class: "stats by-client" },
       h("thead", {}, h("tr", {}, h("th", {}, "Client"), ...["Closed", "Opened", "Open now", "Late now", "Pushed 2+"].map((t) => h("th", { class: "num" }, t)))),
-      h("tbody", {}, ...rows.map((r) => h("tr", { class: shownSide() !== "all" && inSide(r.name) ? "on" : "",
-        onclick: () => (r.name === null ? ctx.go("dev") : ctx.pickClient(r.name)) },
-        h("td", {}, h("button", { type: "button", class: "link-btn",
-          title: r.name === null ? "Open the Internal tab" : `Open ${r.name} in the Client tab` }, r.name ?? "Internal")),
-        ...cells(r))),
+      h("tbody", {},
+        ...clients.map((c) => line("", "client", c.name, `Open ${c.name} in the Client tab`, () => ctx.pickClient(c.name), c)),
+        line("", "dev", "Internal", "Open the Internal tab", () => ctx.go("dev"), internal),
+        ...(showAllProjects ? shown : shown.slice(0, 6)).map((p) => (p.name === null
+          ? line("sub", "dev", "No project", "Open the Internal tab", () => ctx.go("dev"), p)
+          : line("sub", "dev", p.name, `Open the project ${p.name}`, () => ctx.pickProject(p.name!), p))),
+        shown.length > 6 ? h("tr", { class: "sub" }, h("td", { colSpan: 6 }, h("button", { type: "button", class: "link-btn",
+          "data-focus": "insights-projects", onclick: () => { showAllProjects = !showAllProjects; ctx.rerender(); } },
+          showAllProjects ? "Show fewer" : `+ ${shown.length - 6} more projects`))) : "",
         h("tr", { class: "total" }, h("td", {}, "All"),
-          ...cells({ closed: total((r) => r.closed), opened: total((r) => r.opened), open: total((r) => r.open), late: total((r) => r.late),
-            pushed: pushed ? pushed.length : null }))))),
+          ...cells({ closed: sum(all, (r) => r.closed), opened: sum(all, (r) => r.opened), open: sum(all, (r) => r.open),
+            late: sum(all, (r) => r.late), pushed: pushed && sum(all, (r) => r.pushed ?? 0) }))))),
     h("p", { class: "muted small" },
-      "Click a client to open it in the Client tab. Closed and Opened count the range. Open, Late and Pushed 2+ count your open issues now. Internal = no client label."),
+      "Click a row to open that client or project. Closed and Opened count the range. Open, Late and Pushed 2+ count your open issues now. "
+      + "Internal = no client label; the rows under it are its projects."),
   );
 }
 

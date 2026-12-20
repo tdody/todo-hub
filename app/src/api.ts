@@ -637,8 +637,12 @@ export interface IssueWeeks {
 
 export type ByList<T> = { all: T; client: T; dev: T };
 
-/** My issues per week: all of them, the ones of each list, and the ones of each client (null: no client). */
-export type IssueStats = ByList<IssueWeeks> & { clients: ({ client: string | null } & IssueWeeks)[] };
+/** My issues per week: all of them, the ones of each list, the ones of each client (null: no client), and the
+ *  Internal ones of each project (null: no project). */
+export type IssueStats = ByList<IssueWeeks> & {
+  clients: ({ client: string | null } & IssueWeeks)[];
+  projects: ({ project: string | null } & IssueWeeks)[];
+};
 
 /** What every run in a range of weeks cost. ``first_run``: the day of the first recorded run. */
 export interface RangeCost {

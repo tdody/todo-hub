@@ -4527,7 +4527,7 @@ function render() {
       : state.tab === "settings" ? settingsView(settingsCtx)
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
-      : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, issues: state.issues })
+      : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, pickProject, issues: state.issues })
       : state.tab === "dev" && state.pickedProject ? projectView(state.pickedProject)
       : byStatus ? statusView(state.tab as "client" | "dev")
       : listView(state.tab as "client" | "dev");

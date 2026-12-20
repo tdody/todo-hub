@@ -57,7 +57,7 @@ Cost and Pushed 2+ times do not compare. Cost has no list. When the range starts
 Panels, in order:
 
 1. **Client vs internal.** Not filtered: it is the split.
-2. **By client** (new). A table: Client, Closed, Opened, Open now, Late now, Pushed 2+, and a total row. Closed and Opened count the range. The other three count the open issues now. Not filtered. A click on a row opens that client in the Client tab; Internal opens the Internal tab. Hidden when the Client side is off.
+2. **By client** (new). A table: Client, Closed, Opened, Open now, Late now, Pushed 2+, and a total row. Closed and Opened count the range. The other three count the open issues now. Not filtered. Under Internal, one row for each project of the Internal issues, the busiest first, then No project; six show, and a link shows the rest. A click on a row opens that client in the Client tab, or that project; Internal opens the Internal tab. Hidden when the Client side is off.
 3. **Issues.** Filtered.
 4. **Pull requests.** Not filtered; a tag says "All work" when the filter is on. When the range ends in this week, the lead also gives the lines merged this week and last week. No comparison with the weeks before.
 5. **Slipped due dates.** Filtered. A tag says "Open issues now", because the range cannot change it. Its folded By client table goes.
@@ -69,11 +69,11 @@ In each chart, the current week has a dashed outline and the legend names it "So
 
 ## Backend
 
-One light read of Linear gives every issue count on the page: the dates, status type and labels of my issues.
+One light read of Linear gives every issue count on the page: the dates, status type, project and labels of my issues.
 
 - `stats.by_list(items, count)` returns `count` for all items and for each list. The issue and approval routes use it, so the filter needs no new read.
 - `stats.issue_counts` also counts the issues closed in each week.
-- `GET /api/stats/issues` takes `end`, a day in the last week of the range, and up to 28 weeks. It answers `{all, client, dev}` (each `{weeks}`) and `clients`: the same weekly counts for each client label. The app asks for twice the range and takes the first half as the weeks before. Client vs internal and By client come from this answer, so Insights does not call `/api/stats/balance`.
+- `GET /api/stats/issues` takes `end`, a day in the last week of the range, and up to 28 weeks. It answers `{all, client, dev}` (each `{weeks}`) `clients`: the same weekly counts for each client label, and `projects`: the same counts for each project of the Internal issues. The app asks for twice the range and takes the first half as the weeks before. Client vs internal and By client come from this answer, so Insights does not call `/api/stats/balance`.
 - `Linear.my_issue_dates(since, before)` also reads the labels, and leaves out the issues created after the range. A range in the past then costs no more than a current one.
 - `GET /api/stats/approval` takes `end` and answers `{all, client, dev}`. The app asks twice, for the range and for the weeks before, because the drop reasons are a total.
 - `DB.decisions_since` also returns the card's client label. `stats.approval_rate` leaves out decisions after the last week.

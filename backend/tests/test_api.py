@@ -567,15 +567,18 @@ def test_issue_stats(env):
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     globex = {"nodes": [{"name": "Globex", "parent": {"name": "client"}}]}
     fake.issue_dates = [
-        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": globex},
-        {"createdAt": now, "completedAt": now, "canceledAt": None, "state": {"type": "completed"}, "labels": {"nodes": []}},
+        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": globex, "project": {"name": "Rollout"}},
+        {"createdAt": now, "completedAt": now, "canceledAt": None, "state": {"type": "completed"}, "labels": {"nodes": []}, "project": {"name": "Platform"}},
+        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": {"nodes": []}, "project": None},
     ]
     body = client.get("/api/stats/issues?weeks=4").json()
     rows = body["all"]["weeks"]
     assert len(rows) == 4
-    assert rows[-1]["opened"] == 2 and rows[-1]["still_open"] == 1
-    assert body["client"]["weeks"][-1]["still_open"] == 1 and body["dev"]["weeks"][-1]["still_open"] == 0
-    assert [(c["client"], c["weeks"][-1]["opened"], c["weeks"][-1]["closed"]) for c in body["clients"]] == [("Globex", 1, 0), (None, 1, 1)]
+    assert rows[-1]["opened"] == 3 and rows[-1]["still_open"] == 2
+    assert body["client"]["weeks"][-1]["still_open"] == 1 and body["dev"]["weeks"][-1]["still_open"] == 1
+    assert [(c["client"], c["weeks"][-1]["opened"], c["weeks"][-1]["closed"]) for c in body["clients"]] == [("Globex", 1, 0), (None, 2, 1)]
+    # the Internal issues by project; a client issue's project is not one of them
+    assert [(p["project"], p["weeks"][-1]["opened"], p["weeks"][-1]["closed"]) for p in body["projects"]] == [("Platform", 1, 1), (None, 1, 0)]
     assert fake.issue_dates_since[:10] == rows[0]["week"]          # the first week's Monday, 00:00 in New York
 
 

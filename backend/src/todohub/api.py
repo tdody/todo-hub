@@ -1387,8 +1387,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/stats/issues", dependencies=auth)
     def issue_stats(weeks: int = 8, end: date | None = None) -> dict:
-        """Per week, my issues opened, closed and still open: for all of them, for each list, and for each client
-        (None: no client). ``end``: a day in the last week; default, this week."""
+        """Per week, my issues opened, closed and still open: for all of them, for each list, for each client
+        (None: no client), and for each project of the Internal list (None: no project). ``end``: a day in the
+        last week; default, this week."""
         weeks = max(1, min(weeks, 28))          # twice a quarter of 14 weeks
         starts = stats.week_starts(weeks, end)
         since, before = utc(stats.midnight(starts[0])), utc(stats.midnight(starts[-1] + timedelta(days=7)))
@@ -1396,8 +1397,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         for i in linear_call(lambda l: l.my_issue_dates(since, before)):
             clients.setdefault(client_label_of(i, settings.client_label_group), []).append(i)
         issues = [{**i, "list": list_of(c, settings)} for c, found in clients.items() for i in found]
+        projects: dict = {}
+        for i in issues:
+            if i["list"] == "dev":
+                projects.setdefault((i["project"] or {}).get("name"), []).append(i)
         counts = lambda found: stats.issue_counts(found, weeks, end)
-        return {**stats.by_list(issues, counts), "clients": [{"client": c, **counts(found)} for c, found in clients.items()]}
+        return {**stats.by_list(issues, counts), "clients": [{"client": c, **counts(found)} for c, found in clients.items()],
+                "projects": [{"project": p, **counts(found)} for p, found in projects.items()]}
 
     @app.get("/api/stats/cost", dependencies=auth)
     def cost_stats(weeks: int = 8, end: date | None = None) -> dict:

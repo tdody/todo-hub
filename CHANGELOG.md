@@ -5,7 +5,7 @@ What changed in each TodoHub release, newest first. The app's update panel shows
 ## v0.23.0
 
 - **Insights by side, with a date range:** Overview has a filter, **All · Client · Internal** (keys **1 2 3**), and a range menu: the last 4, 8 or 13 weeks, this quarter or last quarter, with arrows (**[** and **]**) to go earlier and later. The tiles count the range: issues closed and opened (each against the same number of weeks before), open issues pushed 2+ times, and the cost of the range with this week against your cap. Lines merged moved into the Pull requests sentence.
-- **By client in Insights:** a new table with a row for each client, and Internal: issues closed and opened in the range, and your open, late and pushed issues now. Click a row to open that client in the Client tab. It replaces the folded table under Slipped due dates.
+- **By client in Insights:** a new table with a row for each client, and Internal: issues closed and opened in the range, and your open, late and pushed issues now. Under Internal, a row for each of its projects. Click a row to open that client or project. It replaces the folded table under Slipped due dates.
 - **Insights charts:** each sentence compares the range with the weeks before it, the week that is not over is drawn dashed ("So far"), and a click on a week opens its Weekly digest. The digest now goes back 26 weeks, and its sweep count is right for weeks older than the latest 200 runs.
 
 ## v0.22.1
