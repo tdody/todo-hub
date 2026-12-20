@@ -245,7 +245,8 @@ def weekly_json(tmp_path, merged, *reviewed):
                 "reviews": {"nodes": [{"author": {"login": who}, "submittedAt": at} for who, at in reviews]}}
     (tmp_path / "weekly.json").write_text(json.dumps({"data": {
         "viewer": {"login": ME},
-        **{f"w{i}": {"issueCount": len(prs), "nodes": [{"additions": a, "deletions": d, "repository": {"nameWithOwner": (repo or ["initech/platform"])[0]}}
+        **{f"w{i}": {"issueCount": len(prs), "nodes": [{"additions": a, "deletions": d, "repository": {"nameWithOwner": (repo or ["initech/platform"])[0]},
+                                                        "createdAt": "2026-11-10T10:00:00Z", "mergedAt": "2026-11-10T15:30:00Z"}
                                                        for a, d, *repo in prs]}
            for i, prs in enumerate(merged)},
         "reviewed": {"nodes": [pr(*r) for r in reviewed]}}}))
@@ -267,6 +268,7 @@ def test_weekly_counts(settings, tmp_path):
     weeks = read["weeks"]
     assert [w["week"] for w in weeks][0] == "2026-09-21" and weeks[-1]["week"] == "2026-11-09"
     assert [w["merged"] for w in weeks] == [3, 0, 1, 0, 0, 2, 5, 4]
+    assert weeks[1]["merge_hours"] == [] and weeks[-1]["merge_hours"] == [5.5] * 4      # from its creation to its merge
     assert weeks[1]["lines"] == [] and weeks[-2]["lines"] == [{"repo": "initech/platform", "additions": 35, "deletions": 10}]
     assert weeks[-1]["lines"] == [{"repo": "initech/platform", "additions": 108, "deletions": 21},
                                   {"repo": "initech/web", "additions": 30, "deletions": 5}]
@@ -306,7 +308,8 @@ def test_weekly_endpoint_caches_each_range(settings, tmp_path):
     assert [w["week"] for w in body["weeks"]] == ["2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"]
     client.get("/api/pulls/weekly?weeks=4&end=2026-11-14")       # the same week: from the cache
     client.get("/api/pulls/weekly?weeks=4&end=2026-11-05")       # another range: read again
-    assert calls.read_text().split() == ["weekly"] * 10          # two reads: a query a week, and one for the reviews
+    # the first read: a query a week and one for the reviews; the second: the one week not read yet, and the reviews
+    assert calls.read_text().split() == ["weekly"] * 7
 
 
 def test_weekly_endpoint_caches_and_reports_errors(settings, tmp_path):

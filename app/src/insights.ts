@@ -23,7 +23,8 @@ let ctx: InsightsCtx;
 let mode: "overview" | "digest" = loadPref("todohub.insightsView") === "digest" ? "digest" : "overview";
 let side: Side = SIDES.find(([id]) => id === loadPref("todohub.insightsSide"))?.[0] ?? "all";
 let range: Range = { kind: "last", weeks: LENGTHS.find((n) => String(n) === loadPref("todohub.insightsWeeks")) ?? 8, back: 0 };
-let issuesView: "opened" | "still_open" = loadPref("todohub.insightsIssues") === "still_open" ? "still_open" : "opened";
+const ISSUE_VIEWS = ["opened", "still_open", "close_days"] as const;
+let issuesView = ISSUE_VIEWS.find((id) => id === loadPref("todohub.insightsIssues")) ?? "opened";
 let digestWeek = 0;                          // 0 = this week, 1 = last week, …
 const digests = new Map<number, { at: number; data?: Digest; error?: string }>();
 let showAllWins = false;
@@ -59,6 +60,16 @@ function pct(v: number | null | undefined): string {
 
 const sum = <T>(rows: T[], f: (row: T) => number) => rows.reduce((n, row) => n + f(row), 0);
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** The middle value: half of the values are under it. null for no values. */
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+/** "0.4 days", "12 days", "1 day". */
+const days = (n: number) => count(n < 10 ? Math.round(n * 10) / 10 : Math.round(n), "day");
+/** "40 minutes", "5 hours", "3 days". */
+const span = (hours: number) => (hours < 1 ? count(Math.round(hours * 60), "minute") : hours < 48 ? count(Math.round(hours), "hour") : days(hours / 24));
 
 /** The list that the page shows. Without the Client side there is one list, so no filter. */
 const shownSide = (): Side => (currentSides().client_side ? side : "all");
@@ -73,12 +84,16 @@ function setMode(to: typeof mode) {
 }
 
 // ---- charts -----------------------------------------------------------------------------------
-/** One week of a chart: its tooltip, the look of the week that is not over, and the click that opens its digest. */
+/** One week of a chart: its tooltip, the look of the week that is not over, and the click or Enter that opens its digest. */
 function weekColumn(week: string, x: number, width: number, height: number, tip: string, ...kids: (Node | string)[]): SVGElement {
   const back = weeksBetween(week, monday(localToday()));
   const hasDigest = back <= DIGEST_WEEKS;
-  const g = svg("g", { class: `${back ? "" : "so-far "}${hasDigest ? "drill" : ""}` },
-    svg("title", {}, back ? tip : `${tip} (so far)`), svg("rect", { x, y: 0, width, height, class: "hit" }), ...kids);
+  const name = back ? tip : `${tip} (so far)`;
+  // One stop for Tab in each chart, its last week; insightsKey moves to the other weeks.
+  const keys: Record<string, string | number> = hasDigest ? { role: "button", "aria-label": `${name}. Open the digest of this week.`,
+    tabindex: week === weeksOf(range, localToday()).end ? 0 : -1 } : {};
+  const g = svg("g", { class: `${back ? "" : "so-far "}${hasDigest ? "drill" : ""}`, ...keys },
+    svg("title", {}, name), svg("rect", { x, y: 0, width, height, class: "hit" }), ...kids);
   if (hasDigest) g.addEventListener("click", () => { digestWeek = back; showAllWins = false; setMode("digest"); });
   return g;
 }
@@ -120,60 +135,58 @@ function balanceChart(b: { weeks: { week: string; client: number; dev: number }[
   return g;
 }
 
-/** Two bars a week, each with its number, under their legend: the pale bar on the left, the accent one on the right. ``names`` in that order. */
-function pairChart(label: string, names: [string, string], weeks: { week: string; pale: number; main: number }[]): Node {
+/** Two bars a week, each with its number, under their legend: the pale bar on the left, the accent one on the right. ``names`` in that order.
+ *  Without a first name, one accent bar a week; a null value has no bar and reads "–". */
+function pairChart(label: string, names: [string | null, string], weeks: { week: string; pale: number; main: number | null }[]): Node {
   const W = 860, H = 190, top = 22, bottom = 24, left = 38, right = 78;   // the balance chart's sides: the weeks line up
   const plotH = H - top - bottom;
   const band = (W - left - right) / weeks.length;
   const barW = 22, gap = 2;
-  const max = Math.max(1, ...weeks.flatMap((w) => [w.pale, w.main]));
+  const max = Math.max(1, ...weeks.flatMap((w) => [w.pale, w.main ?? 0]));
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": label });
   g.append(svg("line", { x1: left, x2: W - right + 6, y1: top + plotH, y2: top + plotH, class: "grid" }));
   weeks.forEach((w, i) => {
     const mid = left + band * (i + 0.5);
-    const bar = (n: number, x: number, cls: string) => {
-      const y = top + plotH * (1 - n / max);
+    const bar = (n: number | null, x: number, cls: string) => {
+      const y = top + plotH * (1 - (n ?? 0) / max);
       return [n ? svg("rect", { x, y, width: barW, height: top + plotH - y, class: cls, rx: 3 }) : "",
-        svg("text", { x: x + barW / 2, y: y - 7, class: "value", "text-anchor": "middle" }, String(n))];
+        svg("text", { x: x + barW / 2, y: y - 7, class: "value", "text-anchor": "middle" }, String(n ?? "–"))];
     };
+    const one = `${w.main ?? "no"} ${names[1].toLowerCase()}`;
     g.append(weekColumn(w.week, mid - band / 2, band, H,
-      `${weekLabel(w.week)}: ${w.pale} ${names[0].toLowerCase()}, ${w.main} ${names[1].toLowerCase()}`,
-      ...bar(w.pale, mid - gap / 2 - barW, "bar-pale"), ...bar(w.main, mid + gap / 2, "bar-main"),
+      `${weekLabel(w.week)}: ${names[0] === null ? one : `${w.pale} ${names[0].toLowerCase()}, ${one}`}`,
+      ...(names[0] === null ? bar(w.main, mid - barW / 2, "bar-main")
+        : [...bar(w.pale, mid - gap / 2 - barW, "bar-pale"), ...bar(w.main, mid + gap / 2, "bar-main")]),
       svg("text", { x: mid, y: H - bottom + 16, class: "axis", "text-anchor": "middle" }, weekLabel(w.week))));
   });
   return h("div", {},
-    h("div", { class: "legend" }, h("span", { class: "key key-pale" }), names[0], h("span", { class: "key key-main" }), names[1],
+    h("div", { class: "legend" }, ...(names[0] === null ? [] : [h("span", { class: "key key-pale" }), names[0]]), h("span", { class: "key key-main" }), names[1],
       ...soFarKey(weeks)), g);
 }
 
-function approvalChart(a: ApprovalStats): Node {
+/** A share per week, 0 to 100%, as a line; a week with a null rate has no point. */
+function rateChart(label: string, weeks: { week: string; rate: number | null; tip: string }[]): Node {
   const W = 860, H = 170, top = 16, bottom = 24, left = 38, right = 78;
   const plotH = H - top - bottom;
-  const n = a.weeks.length;
-  const band = (W - left - right) / n;
+  const band = (W - left - right) / weeks.length;
   const x = (i: number) => left + band * i + band / 2;   // same columns as the balance chart
   const y = (r: number) => top + plotH * (1 - r);
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Weekly approval rate, all sources" });
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": label });
   for (const t of [0, 0.5, 1]) {
     g.append(svg("line", { x1: left, x2: W - right + 6, y1: y(t), y2: y(t), class: "grid" }));
     g.append(svg("text", { x: left - 6, y: y(t) + 4, class: "axis", "text-anchor": "end" }, `${t * 100}%`));
   }
-  const pts = a.weeks.map((w, i) => ({ i, r: w.sources.all.rate, w }));
   let d = "";
   let pen = false;
-  for (const p of pts) {
-    if (p.r === null) { pen = false; continue; }
-    d += `${pen ? "L" : "M"}${x(p.i)},${y(p.r)} `;
+  weeks.forEach((w, i) => {
+    if (w.rate === null) { pen = false; return; }
+    d += `${pen ? "L" : "M"}${x(i)},${y(w.rate)} `;
     pen = true;
-  }
+  });
   if (d) g.append(svg("path", { d, class: "line" }));
-  for (const p of pts) {
-    const all = p.w.sources.all;
-    g.append(weekColumn(p.w.week, x(p.i) - band / 2, band, H,
-      `${weekLabel(p.w.week)}: ${p.r === null ? "no decisions" : `${pct(p.r)} (${all.approved} kept, ${all.dropped} dropped)`}`,
-      svg("text", { x: x(p.i), y: H - 6, class: "axis", "text-anchor": "middle" }, weekLabel(p.w.week)),
-      p.r === null ? "" : svg("circle", { cx: x(p.i), cy: y(p.r), r: 4, class: "dot-pt" })));
-  }
+  weeks.forEach((w, i) => g.append(weekColumn(w.week, x(i) - band / 2, band, H, `${weekLabel(w.week)}: ${w.tip}`,
+    svg("text", { x: x(i), y: H - 6, class: "axis", "text-anchor": "middle" }, weekLabel(w.week)),
+    w.rate === null ? "" : svg("circle", { cx: x(i), cy: y(w.rate), r: 4, class: "dot-pt" }))));
   return g;
 }
 
@@ -340,6 +353,7 @@ const lines = (added: number, deleted: number) => `+${added.toLocaleString("en-U
 function pullsPanel(p: PullWeeks | null, w: Weeks): Node | "" {
   if (!p) return "";
   const now = w.current ? p.weeks.at(-1) : undefined;
+  const toMerge = median(p.weeks.flatMap((x) => x.merge_hours));
   const added = (weeks: PullWeeks["weeks"]) => sum(weeks, (x) => sum(x.lines, (l) => l.additions));
   const deleted = (weeks: PullWeeks["weeks"]) => sum(weeks, (x) => sum(x.lines, (l) => l.deletions));
   return h("section", { class: "panel", id: "panel-pulls" },
@@ -347,7 +361,8 @@ function pullsPanel(p: PullWeeks | null, w: Weeks): Node | "" {
     ...(p.error ? [h("p", { class: "muted small" }, `Couldn't read pull requests from GitHub: ${p.error}`)] : [
       h("p", { class: "lead" },
         `You merged ${count(sum(p.weeks, (x) => x.merged), "pull request")} ${w.when} and reviewed ${sum(p.weeks, (x) => x.reviewed)} for others.`,
-        now ? ` This week so far: ${now.merged} merged, ${now.reviewed} reviewed.` : ""),
+        now ? ` This week so far: ${now.merged} merged, ${now.reviewed} reviewed.` : "",
+        toMerge === null ? "" : ` Half of yours merged within ${span(toMerge)} of their creation.`),
       pairChart("Pull requests reviewed for others and merged, per week", ["Reviewed", "Merged"],
         p.weeks.map((x) => ({ week: x.week, pale: x.reviewed, main: x.merged }))),
       h("p", { class: "lead" },
@@ -362,11 +377,12 @@ function pullsPanel(p: PullWeeks | null, w: Weeks): Node | "" {
   );
 }
 
-/** Issues closed per week, next to the ones opened that week or still open at its end (the toggle). */
+/** Issues closed per week, next to the ones opened that week or still open at its end, or the days they took (the toggle). */
 function issuesPanel(s: IssueStats, w: Weeks): HTMLElement {
   const all = s[shownSide()].weeks, weeks = all.slice(-w.weeks), before = all.slice(0, -w.weeks);
   const closed = sum(weeks, (x) => x.closed), opened = sum(weeks, (x) => x.opened);
   const openNow = weeks.at(-1)!.still_open, openBefore = before.at(-1)!.still_open;
+  const daysToClose = (rows: typeof weeks) => median(rows.flatMap((x) => x.close_days));
   const views = [
     { id: "opened", name: "Opened",
       lead: `${opened} of your ${sideWord()}issues ${opened === 1 ? "was" : "were"} opened ${w.when}, and you closed ${closed}. `
@@ -376,6 +392,12 @@ function issuesPanel(s: IssueStats, w: Weeks): HTMLElement {
       lead: `${w.current ? "You have" : "You had"} ${count(openNow, `open ${sideWord()}issue`)}${w.current ? "" : " at the end of these weeks"}, `
         + `against ${openBefore} at the start. You closed ${closed} ${w.when}.`,
       definition: "Still open = issues assigned to you that were open when the week ended, Sunday night; for this week, now." },
+    { id: "close_days", name: "Days to close",
+      lead: closed
+        ? `Half of the ${sideWord()}issues you closed ${w.when} took ${days(daysToClose(weeks)!)} or less.`
+          + (daysToClose(before) === null ? "" : ` In the ${w.weeks} weeks before: ${days(daysToClose(before)!)}.`)
+        : `You closed no ${sideWord()}issues ${w.when}.`,
+      definition: "Days to close = for the issues completed that week, the median time from their creation to their completion: half took less." },
   ] as const;
   const body = h("div", {});
   const buttons = views.map((v) => h("button", { class: "seg", onclick: () => {
@@ -391,9 +413,14 @@ function issuesPanel(s: IssueStats, w: Weeks): HTMLElement {
       el.setAttribute("aria-pressed", String(views[i] === v));
     });
     body.replaceChildren(h("p", { class: "lead" }, v.lead),
-      pairChart(`Issues ${v.name.toLowerCase()} and closed, per week`, [v.name, "Closed"],
-        weeks.map((x) => ({ week: x.week, pale: x[v.id], main: x.closed }))),
-      h("p", { class: "muted small" }, `${v.definition} Closed = your issues completed that week.`));
+      v.id === "close_days"
+        ? pairChart("Median days to close an issue, per week", [null, "Median days"], weeks.map((x) => {
+          const mid = median(x.close_days);
+          return { week: x.week, pale: 0, main: mid === null ? null : mid < 10 ? Math.round(mid * 10) / 10 : Math.round(mid) };
+        }))
+        : pairChart(`Issues ${v.name.toLowerCase()} and closed, per week`, [v.name, "Closed"],
+          weeks.map((x) => ({ week: x.week, pale: x[v.id], main: x.closed }))),
+      h("p", { class: "muted small" }, v.id === "close_days" ? v.definition : `${v.definition} Closed = your issues completed that week.`));
   };
   show();
   return h("section", { class: "panel", id: "panel-issues" },
@@ -435,7 +462,8 @@ function clientsPanel(s: IssueStats, w: Weeks, slips: Slips | null): HTMLElement
     const shown = weeks.slice(-w.weeks);
     return { closed: sum(shown, (x) => x.closed), opened: sum(shown, (x) => x.opened), open: open.length,
       late: open.filter((i) => i.due_date && i.due_date < today).length,
-      pushed: pushed && open.filter((i) => pushed.has(i.id)).length };
+      pushed: pushed && open.filter((i) => pushed.has(i.id)).length,
+      oldest: Math.max(0, ...open.map((i) => Math.floor((Date.now() - Date.parse(i.created_at)) / 86_400_000))) };
   };
   type Row = ReturnType<typeof row>;
   const busy = (r: Row) => r.closed || r.opened || r.open;
@@ -451,7 +479,8 @@ function clientsPanel(s: IssueStats, w: Weeks, slips: Slips | null): HTMLElement
     .filter(busy).sort((a, b) => Number(a.name === null) - Number(b.name === null) || most(a, b));
   const cells = (r: Row) => [
     h("td", { class: "num" }, String(r.closed)), h("td", { class: "num" }, String(r.opened)), h("td", { class: "num" }, String(r.open)),
-    h("td", { class: `num${r.late ? " late" : ""}` }, String(r.late)), h("td", { class: "num" }, r.pushed === null ? "–" : String(r.pushed))];
+    h("td", { class: `num${r.late ? " late" : ""}` }, String(r.late)), h("td", { class: "num" }, r.pushed === null ? "–" : String(r.pushed)),
+    h("td", { class: "num" }, r.open ? `${r.oldest} d` : "–")];
   /** ``list``: the rows of the list that the filter shows are tinted. */
   const line = (cls: string, list: Side, name: string, title: string, open: () => void, r: Row) =>
     h("tr", { class: `${cls}${shownSide() === list ? " on" : ""}`, onclick: open },
@@ -466,22 +495,41 @@ function clientsPanel(s: IssueStats, w: Weeks, slips: Slips | null): HTMLElement
       ? `You closed issues for ${count(closedFor.length, "client")} ${w.when}. ${closedFor[0].name} has the most: ${closedFor[0].closed}.`
       : `No client issues closed ${w.when}.`),
     h("div", { class: "tbl-wrap" }, h("table", { class: "stats by-client" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Client"), ...["Closed", "Opened", "Open now", "Late now", "Pushed 2+"].map((t) => h("th", { class: "num" }, t)))),
+      h("thead", {}, h("tr", {}, h("th", {}, "Client"), ...["Closed", "Opened", "Open now", "Late now", "Pushed 2+", "Oldest"].map((t) => h("th", { class: "num" }, t)))),
       h("tbody", {},
         ...clients.map((c) => line("", "client", c.name, `Open ${c.name} in the Client tab`, () => ctx.pickClient(c.name), c)),
         line("", "dev", "Internal", "Open the Internal tab", () => ctx.go("dev"), internal),
         ...(showAllProjects ? shown : shown.slice(0, 6)).map((p) => (p.name === null
           ? line("sub", "dev", "No project", "Open the Internal tab", () => ctx.go("dev"), p)
           : line("sub", "dev", p.name, `Open the project ${p.name}`, () => ctx.pickProject(p.name!), p))),
-        shown.length > 6 ? h("tr", { class: "sub" }, h("td", { colSpan: 6 }, h("button", { type: "button", class: "link-btn",
+        shown.length > 6 ? h("tr", { class: "sub" }, h("td", { colSpan: 7 }, h("button", { type: "button", class: "link-btn",
           "data-focus": "insights-projects", onclick: () => { showAllProjects = !showAllProjects; ctx.rerender(); } },
           showAllProjects ? "Show fewer" : `+ ${shown.length - 6} more projects`))) : "",
         h("tr", { class: "total" }, h("td", {}, "All"),
           ...cells({ closed: sum(all, (r) => r.closed), opened: sum(all, (r) => r.opened), open: sum(all, (r) => r.open),
-            late: sum(all, (r) => r.late), pushed: pushed && sum(all, (r) => r.pushed ?? 0) }))))),
+            late: sum(all, (r) => r.late), pushed: pushed && sum(all, (r) => r.pushed ?? 0), oldest: Math.max(...all.map((r) => r.oldest)) }))))),
     h("p", { class: "muted small" },
-      "Click a row to open that client or project. Closed and Opened count the range. Open, Late and Pushed 2+ count your open issues now. "
+      "Click a row to open that client or project. Closed and Opened count the range. Open, Late and Pushed 2+ count your open issues now. Oldest = the age in days of the oldest open issue. "
       + "Internal = no client label; the rows under it are its projects."),
+  );
+}
+
+/** The share of the issues closed with a due date that met it, per week. */
+function onTimePanel(s: IssueStats, w: Weeks): HTMLElement {
+  const all = s[shownSide()].weeks, weeks = all.slice(-w.weeks), before = all.slice(0, -w.weeks);
+  const due = sum(weeks, (x) => x.due_closed), met = sum(weeks, (x) => x.on_time);
+  const dueBefore = sum(before, (x) => x.due_closed);
+  return h("section", { class: "panel", id: "panel-ontime" },
+    panelHead("On time", [sideTag()]),
+    h("p", { class: "lead" }, due
+      ? `${pct(met / due)} of the ${sideWord()}issues with a due date that you closed ${w.when} met it (${met} of ${due}).`
+      : `You closed no ${sideWord()}issues with a due date ${w.when}.`,
+      dueBefore ? ` ${pct(sum(before, (x) => x.on_time) / dueBefore)} in the ${w.weeks} weeks before.` : ""),
+    rateChart("Share of issues closed on or before their due date, per week", weeks.map((x) => ({ week: x.week,
+      rate: x.due_closed ? x.on_time / x.due_closed : null,
+      tip: x.due_closed ? `${pct(x.on_time / x.due_closed)} (${x.on_time} of ${x.due_closed} on time)` : "no issue with a due date closed" }))),
+    h("p", { class: "muted small" }, "On time = completed on or before its due date. It counts the issues completed that week that had a due date: "
+      + `${due} of the ${sum(weeks, (x) => x.closed)} closed ${w.when}. A due date that you moved later counts as its last date; see Slipped due dates.`),
   );
 }
 
@@ -497,7 +545,8 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
       ? `${pct(now.rate)} of the ${sideWord()}candidates you decided ${w.when} were kept (${now.kept} of ${now.all}).`
       : `No ${sideWord()}decisions ${w.when}.`,
       then.all ? ` ${pct(then.rate)} in the ${w.weeks} weeks before.` : ""),
-    approvalChart(a),
+    rateChart("Weekly approval rate, all sources", a.weeks.map((wk) => ({ week: wk.week, rate: wk.sources.all.rate,
+      tip: wk.sources.all.rate === null ? "no decisions" : `${pct(wk.sources.all.rate)} (${wk.sources.all.approved} kept, ${wk.sources.all.dropped} dropped)` }))),
     more("approval", "By source and why you dropped",
       h("div", { class: "two-col" },
         h("div", {}, h("h3", {}, "By source, the last 4 weeks shown"), approvalTable(a)),
@@ -548,6 +597,8 @@ function overview(): HTMLElement {
   const thisWeek = wc ? `this week $${wc.week_usd.toFixed(2)}${wc.weekly_cap ? ` of $${wc.weekly_cap}` : ""}${wc.paused ? ": sweeps paused" : ""}` : "";
   const recorded = cost.first_run === null ? "no runs yet"
     : cost.first_run > w.start ? `since ${day(cost.first_run)}` : `$${(cost.usd / w.weeks).toFixed(2)} a week`;
+  const approved = sum(data.approval.all.weeks, (wk) => wk.sources.all.approved);
+  const perCard = approved ? `$${(cost.usd / approved).toFixed(2)} per approved card` : "";
   const closedTile = (label: string, f: (x: (typeof weeks)[number]) => number, definition: string) =>
     tile(label, String(sum(weeks, f)), `${sum(before, f)} in the ${w.weeks} weeks before`, definition, "panel-issues");
 
@@ -563,9 +614,10 @@ function overview(): HTMLElement {
         "Open issues whose due date was moved later at least twice. Setting a first date, clearing it, or moving it earlier doesn't count. "
           + "It counts your open issues now, for any range.",
         "panel-slips", repeat ? "warn" : ""),
-      tile("Cost", `$${cost.usd.toFixed(2)}`, [recorded, thisWeek].filter(Boolean).join(" · "),
+      tile("Cost", `$${cost.usd.toFixed(2)}`, [recorded, perCard, thisWeek].filter(Boolean).join(" · "),
         `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Gmail drafts, Block time and `
           + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). The filter does not change it. "
+          + "Per approved card = this cost ÷ the candidates you approved in these weeks. "
           + "Set a weekly cap in Settings → Schedule. Click for the sweep history.",
         () => void showSweepHistory(), wc?.paused ? "warn" : "", "History ↗"),
     ),
@@ -573,6 +625,7 @@ function overview(): HTMLElement {
     currentSides().client_side ? clientsPanel(data.issues, w, data.slips) : "",
     issuesPanel(data.issues, w),
     currentSides().dev_tools ? pullsPanel(data.pulls, w) : "",
+    onTimePanel(data.issues, w),
     slipsPanel(data.slips),
     approvalPanel(a, data.approvalBefore[s], w),
   );
@@ -782,14 +835,19 @@ function controls(): HTMLElement {
       step(1)));
 }
 
-/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. */
+/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest. */
 export function insightsKey(e: KeyboardEvent): boolean {
   if (mode !== "overview" || e.metaKey || e.ctrlKey || e.altKey) return false;
   const at = ["1", "2", "3"].indexOf(e.key);
-  if (at >= 0 && currentSides().client_side) setSide(SIDES[at][0]);
+  const week = document.activeElement?.closest(".chart .drill");
+  const next = e.key === "ArrowLeft" ? week?.previousElementSibling : e.key === "ArrowRight" ? week?.nextElementSibling : null;
+  if (week && (e.key === "Enter" || e.key === " ")) week.dispatchEvent(new MouseEvent("click"));
+  else if (next?.classList.contains("drill")) (next as SVGElement).focus();
+  else if (at >= 0 && currentSides().client_side) setSide(SIDES[at][0]);
   else if (e.key === "[") stepRange(-1);
   else if (e.key === "]") stepRange(1);
   else return false;
+  e.preventDefault();
   return true;
 }
 

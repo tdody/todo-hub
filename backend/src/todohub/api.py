@@ -1387,7 +1387,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/stats/issues", dependencies=auth)
     def issue_stats(weeks: int = 8, end: date | None = None) -> dict:
-        """Per week, my issues opened, closed and still open: for all of them, for each list, for each client
+        """Per week, my issues opened, closed (with the days each took, and how many met their due date) and still open: for all of them, for each list, for each client
         (None: no client), and for each project of the Internal list (None: no project). ``end``: a day in the
         last week; default, this week."""
         weeks = max(1, min(weeks, 28))          # twice a quarter of 14 weeks
@@ -1592,7 +1592,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {
             **shape_issue(raw, settings),
             "assignee": (raw.get("assignee") or {}).get("name"),
-            "created_at": raw.get("createdAt"),
             # Long enough to read the whole thing in the app's pane (rendered as Markdown there). One cut
             # short isn't editable in the app: saving the cut text would drop the rest in Linear.
             "description": description[:PREVIEW_DESCRIPTION],
@@ -1901,6 +1900,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                                     claude_code.find_or_add_pr_worktree(body.repo, number))
 
     pull_week_cache: dict = {}
+    finished_pull_weeks: dict = {}          # the weeks that are over do not change: pulls.weekly reads each one once
 
     @app.get("/api/pulls/weekly", dependencies=dev_auth)
     def pull_weeks(refresh: bool = False, weeks: int = 8, end: date | None = None) -> dict:
@@ -1911,7 +1911,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         cached = pull_week_cache.get(key)
         if refresh or not cached or time.time() - cached["at"] > 15 * 60:
             try:
-                weekly = pulls.weekly(settings, _env(), weeks, end)
+                weekly = pulls.weekly(settings, _env(), weeks, end, finished_pull_weeks)
             except SourceError as exc:
                 return {"weeks": [], "error": str(exc)}
             cached = pull_week_cache[key] = {"at": time.time(), "data": {**weekly, "error": None}}

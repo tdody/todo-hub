@@ -21,7 +21,6 @@ Out:
 - A filter for one client. A By client row opens that client in the Client tab.
 - A free date picker and monthly bars. A range is 13 weeks or shorter, so every chart stays weekly.
 - Pull requests by client: GitHub knows no client.
-- An On time panel. It is a later change.
 - The Weekly digest's own layout.
 
 ## Definitions
@@ -57,10 +56,11 @@ Cost and Pushed 2+ times do not compare. Cost has no list. When the range starts
 Panels, in order:
 
 1. **Client vs internal.** Not filtered: it is the split.
-2. **By client** (new). A table: Client, Closed, Opened, Open now, Late now, Pushed 2+, and a total row. Closed and Opened count the range. The other three count the open issues now. Not filtered. Under Internal, one row for each project of the Internal issues, the busiest first, then No project; six show, and a link shows the rest. A click on a row opens that client in the Client tab, or that project; Internal opens the Internal tab. Hidden when the Client side is off.
-3. **Issues.** Filtered.
-4. **Pull requests.** Not filtered; a tag says "All work" when the filter is on. Under the bars, a second chart: a bar a week with the lines added (greens, up) and deleted (reds, down) by the merged pull requests, a shade for each repository, at most five (the smallest ones are Other repos). A week more than twice as tall as the others is cut. No comparison with the weeks before.
+2. **By client** (new). A table: Client, Closed, Opened, Open now, Late now, Pushed 2+, and a total row. Closed and Opened count the range. The other three count the open issues now. Not filtered. Under Internal, one row for each project of the Internal issues, the busiest first, then No project; six show, and a link shows the rest. A click on a row opens that client in the Client tab, or that project; Internal opens the Internal tab. Hidden when the Client side is off. A last column, Oldest, gives the age in days of the oldest open issue.
+3. **Issues.** Filtered. The toggle has a third view, Days to close: the median days from creation to completion, one bar a week.
+4. **Pull requests.** Not filtered; a tag says "All work" when the filter is on. Under the bars, a second chart: a bar a week with the lines added (greens, up) and deleted (reds, down) by the merged pull requests, a shade for each repository, at most five (the smallest ones are Other repos). A week more than twice as tall as the others is cut. No comparison with the weeks before. The lead also gives the median time from the creation of a merged pull request to its merge.
 5. **Slipped due dates.** Filtered. A tag says "Open issues now", because the range cannot change it. Its folded By client table goes.
+   **On time** (added before the merge, at the user's request). Filtered. The share of the issues closed with a due date that were completed on or before it, per week, with the same share for the weeks before. It sits above Slipped due dates.
 6. **Approval rate.** Filtered.
 
 A tag next to a filtered panel's title names the list when the filter is on.
@@ -77,8 +77,10 @@ One light read of Linear gives every issue count on the page: the dates, status 
 - `Linear.my_issue_dates(since, before)` also reads the labels, and leaves out the issues created after the range. A range in the past then costs no more than a current one.
 - `GET /api/stats/approval` takes `end` and answers `{all, client, dev}`. The app asks twice, for the range and for the weeks before, because the drop reasons are a total.
 - `DB.decisions_since` also returns the card's client label. `stats.approval_rate` leaves out decisions after the last week.
-- `GET /api/pulls/weekly` takes `weeks` and `end`, and caches each range. Each week has the lines added and deleted in each repository. `pulls.weekly` makes one query a week, at the same time: one query for the lines of 8 weeks passes GitHub's 10-second limit.
+- `GET /api/pulls/weekly` takes `weeks` and `end`, and caches each range. Each week has the lines added and deleted in each repository. `pulls.weekly` makes one query a week, at the same time: one query for the lines of 8 weeks passes GitHub's 10-second limit. Each week also has the hours from creation to merge of each pull request. A week that is over is read once for each run of the backend.
 - `GET /api/stats/cost` answers the cost of the range and the day of the first recorded run.
+- Each week of `GET /api/stats/issues` also has `close_days` (the days each completed issue took), `due_closed` and `on_time`. The Linear read also takes `dueDate`.
+- An open issue has `created_at`, for the Oldest column.
 - `GET /api/digest` takes `week` up to 26, and counts the week's runs from the database, not from the latest 200 runs.
 
 ## Assumptions

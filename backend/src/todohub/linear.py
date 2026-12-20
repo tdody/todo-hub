@@ -408,7 +408,7 @@ class Linear:
         )
 
     def my_issue_dates(self, since_iso: str, before_iso: str) -> list[dict]:
-        """The dates, status type, project and labels of my issues created before ``before_iso`` that are open or were
+        """The dates, due date, status type, project and labels of my issues created before ``before_iso`` that are open or were
         closed (completed, canceled or duplicate) since ``since_iso``."""
         # Open by status type: in an ``or``, a null completedAt also returns issues closed before ``since_iso``.
         return self._paginate(
@@ -422,7 +422,7 @@ class Linear:
                     { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }
                   ] }
                 ) {
-                  nodes { createdAt completedAt canceledAt state { type } project { name } labels { nodes { name parent { name } } } }
+                  nodes { createdAt completedAt canceledAt dueDate state { type } project { name } labels { nodes { name parent { name } } } }
                   pageInfo { hasNextPage endCursor }
                 }
               }
@@ -684,6 +684,7 @@ def shape_issue(issue: dict, settings: Settings) -> dict:
         "url": issue["url"],
         "priority": issue["priority"],
         "due_date": issue["dueDate"],
+        "created_at": issue["createdAt"],
         "updated_at": issue["updatedAt"],
         "completed_at": issue.get("completedAt"),
         "state": issue["state"],

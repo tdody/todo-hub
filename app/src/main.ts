@@ -4684,6 +4684,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       ["1 – 3", "All · Client · Internal", () => currentSides().client_side],
       ["[ ]", "Earlier · later range"],
+      ["← → · enter", "On a chart week: other weeks · its digest"],
     ],
   },
 ];

@@ -657,6 +657,9 @@ Each chart sits in a panel (Paper, Hairline border, 8px corners): a 14px heading
 
 - **Two series a week** (Issues, Pull requests): two 22px bars with a 2px gap, together as wide as a Client vs dev bar, each with its number above it and no axis. The right bar is the work you finished (Closed, Merged), in the accent. The left bar is `--pale-fill` (66% accent mixed into Paper in Light, 62% in Dark, ≥3:1 contrast in all themes), so it follows every theme and Daylight phase.
 - **Lines** (Pull requests): one 30px bar a week, the lines added above a zero line and the lines deleted below it, each with its compact number (`+12.7K`). Added is `--good` and deleted is `--bad-solid`, in five shades for five repositories: the strongest is 62% of the color mixed toward Ink, then 100%, 70%, 48% and 30% mixed into Surface. This is the only chart with green and red: they mean added and deleted, as in a diff, not good and bad. A week past the scale is cut with a 3px Surface gap.
+- **One series a week** (Issues → Days to close): one 22px accent bar in the middle of the week, with its number; a week with no value reads "–".
+- **Rate** (Approval rate, On time): a 2px accent line from 0 to 100% with a ring at each week and grid lines at 0, 50 and 100%; a week with nothing to count has no ring, and the line breaks there.
+- **Keyboard:** the last week of each chart is the chart's one Tab stop; ← and → go to the other weeks and Enter opens the week. The focused week has the hover tint and a 2px accent outline.
 - **Toggle** (Issues): the segmented control of the Group control, at the right end of the heading's line. It redraws only its panel.
 
 ### The Today Sky (signature)

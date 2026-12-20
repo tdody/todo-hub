@@ -123,6 +123,7 @@ export interface Issue {
   url: string;
   priority: number;
   due_date: string | null;
+  created_at: string;
   updated_at: string;
   state: State;
   project: string | null;
@@ -145,7 +146,6 @@ export interface Handled {
 
 export interface IssuePreview extends Issue {
   assignee: string | null;
-  created_at: string | null;
   description: string;
   description_truncated: boolean;
   comment_count: number;
@@ -257,8 +257,9 @@ export interface Slips {
 /** Per week, Monday to Sunday: your pull requests merged, and others' you reviewed. Lines added
  *  and removed by the ones merged this week and last week. */
 export interface PullWeeks {
-  /** ``lines``: added and deleted by the pull requests merged that week, for each repository. */
-  weeks: { week: string; merged: number; reviewed: number; lines: { repo: string; additions: number; deletions: number }[] }[];
+  /** ``merge_hours``: the hours from creation to merge of each pull request merged that week. ``lines``: added and
+   *  deleted by them, for each repository. */
+  weeks: { week: string; merged: number; reviewed: number; merge_hours: number[]; lines: { repo: string; additions: number; deletions: number }[] }[];
   error: string | null;
 }
 
@@ -631,7 +632,9 @@ export interface Star {
 }
 
 export interface IssueWeeks {
-  weeks: { week: string; opened: number; closed: number; still_open: number }[];
+  /** ``close_days``: the days from creation to completion of each issue completed that week. ``due_closed``: the ones
+   *  completed that week that had a due date; ``on_time``: the ones of them completed on or before it. */
+  weeks: { week: string; opened: number; closed: number; still_open: number; close_days: number[]; due_closed: number; on_time: number }[];
 }
 
 export type ByList<T> = { all: T; client: T; dev: T };

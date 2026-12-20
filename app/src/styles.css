@@ -512,6 +512,8 @@ button.star:hover { background: var(--surface-2); }
 .chart .hit { fill: transparent; }
 .chart .drill { cursor: pointer; }
 .chart .drill:hover .hit { fill: color-mix(in srgb, var(--accent) 7%, transparent); }
+.chart .drill:focus { outline: none; }
+.chart .drill:focus-visible .hit { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 2; }
 .chart .so-far :is(.bar-client, .bar-dev, .bar-main, .bar-pale, .bar-lines) { opacity: .5; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart .so-far .dot-pt { stroke-dasharray: 2 2; }
 /* Insights: the filter and the range sit on the tab line, and go under the tabs on a narrow page. */

@@ -165,16 +165,24 @@ def opened(issues: list[dict], start: date, end: date) -> int:
 
 
 def issue_counts(issues: list[dict], weeks: int = 8, today: date | None = None) -> dict:
-    """``issues`` holds the dates of my open issues and of the ones closed since the first week (Linear.my_issue_dates)."""
+    """``issues`` holds the dates of my open issues and of the ones closed since the first week (Linear.my_issue_dates).
+    ``close_days``: for each issue completed that week, the days from its creation. ``due_closed``: the ones
+    completed that week that had a due date; ``on_time``: the ones of them completed on or before it."""
     rows = []
     for wk in week_starts(weeks, today):
         end = wk + timedelta(days=7)
         created = [i for i in issues if local_date(i["createdAt"]) < end]
+        closed = [i for i in created if i["completedAt"] and wk <= local_date(i["completedAt"]) < end]
+        due = [i for i in closed if i["dueDate"]]
         rows.append({
             "week": wk.isoformat(),
             "opened": opened(created, wk, end),
-            "closed": sum(bool(i["completedAt"]) and wk <= local_date(i["completedAt"]) < end for i in created),
-            "still_open": sum(not (closed := i["completedAt"] or i["canceledAt"]) or local_date(closed) >= end for i in created),
+            "closed": len(closed),
+            "still_open": sum(not (at := i["completedAt"] or i["canceledAt"]) or local_date(at) >= end for i in created),
+            "close_days": [round((datetime.fromisoformat(i["completedAt"]) - datetime.fromisoformat(i["createdAt"])).total_seconds() / 86400, 1)
+                           for i in closed],
+            "due_closed": len(due),
+            "on_time": sum(local_date(i["completedAt"]) <= date.fromisoformat(i["dueDate"]) for i in due),
         })
     return {"weeks": rows}
 

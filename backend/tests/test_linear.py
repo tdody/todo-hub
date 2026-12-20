@@ -329,7 +329,7 @@ def test_my_issue_dates_asks_for_open_issues_and_the_ones_closed_since():
     query = " ".join(calls[0]["query"].split())
     assert ('createdAt: { lt: $before }, or: [ { completedAt: { gte: $since } }, { canceledAt: { gte: $since } }, '
             '{ state: { type: { nin: ["completed", "canceled", "duplicate"] } } } ]') in query
-    assert "createdAt completedAt canceledAt state { type } project { name } labels { nodes { name parent { name } } }" in query
+    assert "createdAt completedAt canceledAt dueDate state { type } project { name } labels { nodes { name parent { name } } }" in query
 
 
 def test_touches_asks_for_open_issues_with_my_history_and_comments():

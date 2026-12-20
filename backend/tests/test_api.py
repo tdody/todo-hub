@@ -567,14 +567,15 @@ def test_issue_stats(env):
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     globex = {"nodes": [{"name": "Globex", "parent": {"name": "client"}}]}
     fake.issue_dates = [
-        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": globex, "project": {"name": "Rollout"}},
-        {"createdAt": now, "completedAt": now, "canceledAt": None, "state": {"type": "completed"}, "labels": {"nodes": []}, "project": {"name": "Platform"}},
-        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": {"nodes": []}, "project": None},
+        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": globex, "project": {"name": "Rollout"}, "dueDate": None},
+        {"createdAt": now, "completedAt": now, "canceledAt": None, "state": {"type": "completed"}, "labels": {"nodes": []}, "project": {"name": "Platform"}, "dueDate": now[:10]},
+        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": {"nodes": []}, "project": None, "dueDate": None},
     ]
     body = client.get("/api/stats/issues?weeks=4").json()
     rows = body["all"]["weeks"]
     assert len(rows) == 4
     assert rows[-1]["opened"] == 3 and rows[-1]["still_open"] == 2
+    assert rows[-1]["close_days"] == [0.0] and (body["dev"]["weeks"][-1]["due_closed"], body["dev"]["weeks"][-1]["on_time"]) == (1, 1)
     assert body["client"]["weeks"][-1]["still_open"] == 1 and body["dev"]["weeks"][-1]["still_open"] == 1
     assert [(c["client"], c["weeks"][-1]["opened"], c["weeks"][-1]["closed"]) for c in body["clients"]] == [("Globex", 1, 0), (None, 2, 1)]
     # the Internal issues by project; a client issue's project is not one of them
