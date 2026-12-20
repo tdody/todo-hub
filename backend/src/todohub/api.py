@@ -1389,7 +1389,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def issue_stats(weeks: int = 8, end: date | None = None) -> dict:
         """Per week, my issues opened, closed and still open: for all of them, for each list, and for each client
         (None: no client). ``end``: a day in the last week; default, this week."""
-        weeks = max(1, min(weeks, 26))
+        weeks = max(1, min(weeks, 28))          # twice a quarter of 14 weeks
         starts = stats.week_starts(weeks, end)
         since, before = utc(stats.midnight(starts[0])), utc(stats.midnight(starts[-1] + timedelta(days=7)))
         clients: dict = {}

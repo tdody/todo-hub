@@ -14,7 +14,7 @@ In:
 - Lead sentences that compare the range with the weeks before it.
 - The current week drawn as "so far", and a click on a week that opens its Weekly digest.
 - A range end on the stats routes, counts for each list, and the cost of a range.
-- The README, `DESIGN.md`, the guide and the definitions in `stats.py`.
+- The README, `DESIGN.md`, the guide and the CHANGELOG.
 
 Out:
 
@@ -69,12 +69,14 @@ In each chart, the current week has a dashed outline and the legend names it "So
 
 ## Backend
 
+One light read of Linear gives every issue count on the page: the dates, status type and labels of my issues.
+
 - `stats.by_list(items, count)` returns `count` for all items and for each list. The issue and approval routes use it, so the filter needs no new read.
-- `GET /api/stats/balance`, `/api/stats/issues` and `/api/stats/approval` take `end`, a date in the last week of the range. The app asks for twice the range and takes the first half as the weeks before. Approval is asked twice, because its drop reasons are a total.
-- `GET /api/stats/issues` answers `{all, client, dev}` (each `{weeks}`) and `clients`: closed and opened in the asked weeks for each client label.
-- `Linear.my_issue_dates` also reads the labels.
-- `DB.decisions_since` also returns the card's client label.
-- `stats.approval_rate` leaves out decisions after the last week.
+- `stats.issue_counts` also counts the issues closed in each week.
+- `GET /api/stats/issues` takes `end`, a day in the last week of the range, and up to 28 weeks. It answers `{all, client, dev}` (each `{weeks}`) and `clients`: the same weekly counts for each client label. The app asks for twice the range and takes the first half as the weeks before. Client vs internal and By client come from this answer, so Insights does not call `/api/stats/balance`.
+- `Linear.my_issue_dates(since, before)` also reads the labels, and leaves out the issues created after the range. A range in the past then costs no more than a current one.
+- `GET /api/stats/approval` takes `end` and answers `{all, client, dev}`. The app asks twice, for the range and for the weeks before, because the drop reasons are a total.
+- `DB.decisions_since` also returns the card's client label. `stats.approval_rate` leaves out decisions after the last week.
 - `GET /api/pulls/weekly` takes `weeks` and `end`, and caches each range.
 - `GET /api/stats/cost` answers the cost of the range and the day of the first recorded run.
 - `GET /api/digest` takes `week` up to 26, and counts the week's runs from the database, not from the latest 200 runs.
@@ -82,13 +84,13 @@ In each chart, the current week has a dashed outline and the legend names it "So
 ## Assumptions
 
 - The sweep sets a client label on enough client cards for the approval split to mean something. On the author's data, 39% of the cards decided in 8 weeks have one.
-- The GitHub query stays under its 10-second limit for 13 weeks. Lines are still read for two weeks only.
+- The GitHub query stays under its 10-second limit for 13 weeks. On the author's data it took 4 to 7 seconds. Lines are still read for two weeks only.
 - `reviewed` reads 100 pull requests at most. A long or old range can count fewer reviews than you did.
 - Runs are never deleted, so an old range has its cost. Runs before the first recorded one cost nothing here.
 
 ## Tests
 
-- `stats`: `by_list`, the counts for each client, `approval_rate` with decisions after the range.
-- Routes: `end` on the three stats routes, the cost of a range, the pull request cache for two ranges, a digest 9 weeks back with its runs.
+- `stats`: `by_list`, closed issues in `issue_counts`, `approval_rate` with decisions after the range.
+- Routes: the counts for each list and client, `end` on the issue and approval routes, the cost of a range, the pull request cache for two ranges, a digest 9 weeks back with its runs.
 - Front end: the range arithmetic (quarters, steps) with `node --test`.
 - Both engines at 1120 and 760 px, with a fake backend.

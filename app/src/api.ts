@@ -632,7 +632,18 @@ export interface Star {
 }
 
 export interface IssueWeeks {
-  weeks: { week: string; opened: number; still_open: number }[];
+  weeks: { week: string; opened: number; closed: number; still_open: number }[];
+}
+
+export type ByList<T> = { all: T; client: T; dev: T };
+
+/** My issues per week: all of them, the ones of each list, and the ones of each client (null: no client). */
+export type IssueStats = ByList<IssueWeeks> & { clients: ({ client: string | null } & IssueWeeks)[] };
+
+/** What every run in a range of weeks cost. ``first_run``: the day of the first recorded run. */
+export interface RangeCost {
+  usd: number;
+  first_run: string | null;
 }
 
 export interface CandidateEdit {
@@ -906,7 +917,7 @@ export const api = {
     call<PeriscopeStart>("POST", `/api/pulls/${p.repo}/${p.number}/periscope`, body),
   reviewInClaudeCode: (p: PullRequest, body: { repo: string; prompt: string; title: string }) =>
     call<ClaudeCodeStart>("POST", `/api/pulls/${p.repo}/${p.number}/claude-code`, body),
-  pullWeeks: () => call<PullWeeks>("GET", "/api/pulls/weekly"),
+  pullWeeks: (weeks: number, end: string) => call<PullWeeks>("GET", `/api/pulls/weekly?weeks=${weeks}&end=${end}`),
   editIssue: (id: string, edit: IssueEdit) => call<Issue>("PATCH", `/api/issues/${encodeURIComponent(id)}`, edit),
   /** Move an issue to Linear's trash (restorable there for 30 days); it also leaves Today. */
   deleteIssue: (id: string) =>
@@ -925,9 +936,10 @@ export const api = {
   logos: (clients: string[]) =>
     call<Record<string, string | null>>("GET", `/api/logos?clients=${encodeURIComponent(clients.join("|"))}`),
   balance: (weeks: number) => call<BalanceStats>("GET", `/api/stats/balance?weeks=${weeks}`),
-  issueWeeks: (weeks: number) => call<IssueWeeks>("GET", `/api/stats/issues?weeks=${weeks}`),
+  issueWeeks: (weeks: number, end: string) => call<IssueStats>("GET", `/api/stats/issues?weeks=${weeks}&end=${end}`),
+  rangeCost: (weeks: number, end: string) => call<RangeCost>("GET", `/api/stats/cost?weeks=${weeks}&end=${end}`),
   todayStats: () => call<TodayStats>("GET", "/api/stats/today"),
-  approval: (weeks: number) => call<ApprovalStats>("GET", `/api/stats/approval?weeks=${weeks}`),
+  approval: (weeks: number, end: string) => call<ByList<ApprovalStats>>("GET", `/api/stats/approval?weeks=${weeks}&end=${end}`),
   digest: (week = 0) => call<Digest>("GET", `/api/digest?week=${week}`),
   runs: (limit: number) => call<Run[]>("GET", `/api/runs?limit=${limit}`),
   runLog: (id: number) => call<{ text: string; truncated?: boolean; missing: boolean }>("GET", `/api/runs/${id}/log`),

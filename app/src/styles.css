@@ -495,6 +495,32 @@ button.star:hover { background: var(--surface-2); }
 .key-main { background: var(--accent); }
 .key-pale { background: var(--pale-fill); }
 .key-target { height: 0; width: 14px; border-top: 2px dashed var(--warn-ink); border-radius: 0; }
+.key-sofar { background: transparent; border: 1px dashed var(--muted); box-sizing: border-box; }
+/* A week opens its digest. The week that is not over is pale and dashed. */
+.chart .hit { fill: transparent; }
+.chart .drill { cursor: pointer; }
+.chart .drill:hover .hit { fill: color-mix(in srgb, var(--accent) 7%, transparent); }
+.chart .so-far :is(.bar-client, .bar-dev, .bar-main, .bar-pale) { opacity: .5; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .so-far .dot-pt { stroke-dasharray: 2 2; }
+/* Insights: the filter and the range sit on the tab line, and go under the tabs on a narrow page. */
+.insights-wrap .page-tabline { flex-wrap: wrap; row-gap: 6px; }
+.insights-controls { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; }
+.range-pick { display: inline-flex; align-items: center; gap: 6px; }
+button.range-step { padding: 1px 9px 3px; font-size: 16px; line-height: 1.2; }
+.range-face {
+  display: inline-flex; gap: 8px; align-items: baseline; cursor: pointer; border: 1px solid var(--border); border-radius: 7px;
+  padding: 5px 10px; font-size: 12px; background: var(--surface); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.range-face b { font-weight: 600; }
+.range-face span { color: var(--muted); }
+.range-face .caret { font-size: 11px; }
+.range-menu .menu { top: calc(100% + 4px); bottom: auto; font-size: 13px; }
+.range-menu .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
+.range-menu .menu button.on { background: var(--surface-2); font-weight: 600; }
+/* A panel's title, with the list it shows and what the filter or the range does not change. */
+.panel-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.panel-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; line-height: 18px; white-space: nowrap; }
+.panel-tag.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); font-weight: 600; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 @container (max-width: 496px) { .two-col { grid-template-columns: 1fr; } }
 table.stats { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -502,6 +528,15 @@ table.stats th { text-align: left; font-weight: 600; color: var(--muted); font-s
 table.stats td { padding: 5px 6px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 table.stats tr.total td { font-weight: 600; }
 table.stats td.num { text-align: right; }
+table.stats td.late { color: var(--bad); font-weight: 600; }
+/* By client: a row opens that client; the rows of the list shown are tinted. */
+table.by-client th.num { text-align: right; }
+table.by-client th:first-child { width: 34%; }
+table.by-client tbody tr:not(.total) { cursor: pointer; }
+table.by-client tr.on td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+table.by-client tbody tr:not(.total):hover td { background: var(--surface-2); }
+table.by-client .link-btn { font-size: 13px; color: var(--ink); }
+table.by-client tr:hover .link-btn { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 table.runs td.note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 td.run-ok { color: var(--good); }
 td.run-error { color: var(--bad); }
@@ -772,8 +807,6 @@ button.theme:hover { color: var(--ink); }
 .tile-value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .tile-sub { font-size: 12px; color: var(--muted); }
 .tile.warn .tile-value { color: var(--warn-ink); }
-.tile-value .lines { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
-.tile-value .del { font-size: 15px; font-weight: 600; color: var(--muted); }
 .tile.warn { background: color-mix(in srgb, var(--warn-bg) 55%, var(--surface)); }
 
 .digest { max-width: 680px; margin: 8px auto 0; display: flex; flex-direction: column; gap: 22px; }
