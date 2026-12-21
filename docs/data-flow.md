@@ -48,10 +48,12 @@ Each one runs only when you click it:
 
 Everything is in `~/Library/Application Support/TodoHub`:
 
-- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda.
+- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client.
 - `logs/`: one log for each run. A log holds the prompt and Claude's final answer. The prompt has the titles of your open issues, and the text of your Linear mentions. The log does not hold the Slack, email, meeting, calendar or HubSpot content that Claude read, except what Claude's final answer repeats.
 - `logos/`: the client logos.
 - `config.toml`, `settings.json` and `client_domains.json`: your settings.
+
+With **Hours** on (Settings → You), TodoHub also reads Claude Code's session files in `~/.claude/projects`. It takes the time, the folder and the branch of each prompt you typed, and the issue IDs in the text. It stores hours for each ticket and folder in `todohub.db`. It does not store the text of a prompt, and nothing from these files leaves your Mac.
 
 The Linear key is in your macOS Keychain. It goes only to Linear.
 

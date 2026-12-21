@@ -1442,6 +1442,31 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
   .td-fold > summary::after, .side-edge::after, .card, .qdate input.date,
   .pill-menu.quiet-empty:not([open]) > summary, :is(select, .pick-face).quiet-empty { transition: none !important; }
 }
+/* The hours step: how you spent a day, by client (hours.ts). */
+.dialog.hours-dialog { width: min(700px, 100%); }
+.hours-step { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.hours-step p { margin: 0; }
+.hours-step .tbl-wrap { overflow: auto; }
+.hours-err { color: var(--bad); font-size: 13px; }
+table.hours { table-layout: fixed; }
+table.hours th:first-child { width: 36%; }
+table.hours th.num { width: 84px; text-align: right; }
+table.hours .hours-row td:first-child { font-weight: 600; }
+table.hours .hours-row .link-btn { font: inherit; color: var(--ink); }
+table.hours .hours-caret { display: inline-block; width: 14px; color: var(--muted); font-size: 10px; }
+table.hours .hours-added { padding-left: 14px; }
+table.hours td.hours-from, table.hours .hours-sub td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.hours .hours-sub td { color: var(--muted); font-size: 12px; }
+table.hours .hours-sub td:first-child { padding-left: 20px; }
+table.hours .hours-sub b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+table.hours tr.total td { border-bottom: 0; }
+input.hours-field { width: 64px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+input.hours-field.edited { border-color: var(--accent); font-weight: 700; }
+select.hours-add { font: inherit; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); padding: 1px 6px; }
+.hours-dialog .dialog-actions { align-items: center; }
+.hours-dialog .primary kbd { margin-left: 6px; background: color-mix(in srgb, var(--accent-ink) 18%, var(--accent)); border-color: transparent; color: var(--accent-ink); }
+
 /* The weekly check-in dialog. */
 .checkin { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
 .checkin > p { margin: 0; }

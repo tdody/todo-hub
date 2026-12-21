@@ -55,6 +55,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - In the morning, Claude suggests a plan. Tick what you take on, then click **Start my day**.
   - During the day, the list shows what is late and due. Claude writes a short note at midday.
   - In the evening, the wrap-up shows what you did and suggests a next step for each open issue. **Wrap my day** moves the rest to the next workday.
+  - With **Hours** on in **Settings → You**, Wrap my day first asks how you spent the day. Each client has the hours that TodoHub estimates from your Claude Code prompts and the tickets you closed. Change the hours that are wrong, then click **Save and wrap my day**. **Skip** keeps the estimate.
 - **Client** and **Internal:** all your open Linear issues.
   - Your sub-issues sit under their parent. Click the count on a parent row, or press **→** and **←**, to show or hide them.
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.

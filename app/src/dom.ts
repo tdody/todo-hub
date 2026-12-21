@@ -44,8 +44,9 @@ export function link(text: string, url: string | null, cls = "link"): HTMLElemen
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-/** A simple dialog over the page. Esc or the backdrop closes it, Tab stays inside it, and the focus goes back to where it was. */
-export function modal(title: string, body: Node, actions: Node[] = [], cls = ""): () => void {
+/** A simple dialog over the page. Esc or the backdrop closes it, Tab stays inside it, and the focus goes back to where it was.
+ *  ``onClose`` runs after each close. */
+export function modal(title: string, body: Node, actions: Node[] = [], cls = "", onClose?: () => void): () => void {
   const opener = document.activeElement as HTMLElement | null;     // the focus goes back there when it closes
   const openerKey = opener?.dataset.focus;                         // finds its copy after a re-render
   const close = () => {
@@ -54,6 +55,7 @@ export function modal(title: string, body: Node, actions: Node[] = [], cls = "")
     const back = opener?.isConnected ? opener
       : openerKey ? document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(openerKey)}"]`) : null;
     back?.focus();
+    onClose?.();
   };
   const dialog = h("div", { class: `dialog ${cls}`.trim(), role: "dialog", "aria-modal": "true", "aria-label": title, tabIndex: -1 },
     h("div", { class: "dialog-head" }, h("h3", {}, title),

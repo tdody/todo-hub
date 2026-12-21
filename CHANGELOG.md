@@ -2,6 +2,10 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.23.0
+
+- **Hours by client, in Wrap my day:** turn on **Hours** in **Settings → You → Your work**, and Wrap my day asks how you spent the day before the sunset. Each client has the hours that TodoHub estimates from the prompts you typed in Claude Code and the tickets you closed. Change the hours that are wrong, or skip. TodoHub reads Claude Code's session files on your Mac for this; nothing leaves the Mac. A report by week and month comes next.
+
 ## v0.22.1
 
 - **Antigravity remote MCP servers work out of the box:** Slack, Grain, and HubSpot MCP servers configured in Antigravity (`agy mcp` / `~/.gemini/config/mcp_config.json`) no longer require listing tools in `config.toml`. TodoHub reads Antigravity's cached MCP tool schemas (`~/.gemini/antigravity-cli/mcp/`) to allow read-only tools and explicitly deny write tools, and falls back to its built-in read-only allowlists before the first run.

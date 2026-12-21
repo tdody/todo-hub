@@ -1,5 +1,6 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
+import type { HoursRow } from "./hours-rows";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
@@ -455,10 +456,19 @@ export interface WeekCost {
   paused: string | null;          // why sweeps don't run, once the cost reaches the cap
 }
 
+/** For the hours step: a day's estimate, the hours you gave for it, and its meetings with people from outside. */
+export interface HoursDay {
+  rows: HoursRow[];
+  answers: Record<string, number>;     // client -> hours
+  meetings: AgendaEvent[];
+  error: string | null;                // why the day could not be estimated now; the rows are the stored ones
+}
+
 /** Settings → You → Your work. Internal (the issues with no client label) is always on. */
 export interface Sides {
   client_side: boolean;           // the Client tab, the client balance and meeting prep; off, every issue is Internal
   dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor
+  hours: boolean;                 // an estimate of your hours by client, and the hours step in Wrap my day
   client_target: number;          // the % of closed issues that should be client work; 0 = no target
 }
 
@@ -927,6 +937,9 @@ export const api = {
   balance: (weeks: number) => call<BalanceStats>("GET", `/api/stats/balance?weeks=${weeks}`),
   issueWeeks: (weeks: number) => call<IssueWeeks>("GET", `/api/stats/issues?weeks=${weeks}`),
   todayStats: () => call<TodayStats>("GET", "/api/stats/today"),
+  hoursDay: (day: string) => call<HoursDay>("GET", `/api/hours/day?day=${day}`),
+  /** Your hours for a day, by client; they replace the day's earlier answers. */
+  setHoursDay: (day: string, hours: Record<string, number>) => call<{ answers: Record<string, number> }>("PUT", "/api/hours/day", { day, hours }),
   approval: (weeks: number) => call<ApprovalStats>("GET", `/api/stats/approval?weeks=${weeks}`),
   digest: (week = 0) => call<Digest>("GET", `/api/digest?week=${week}`),
   runs: (limit: number) => call<Run[]>("GET", `/api/runs?limit=${limit}`),
