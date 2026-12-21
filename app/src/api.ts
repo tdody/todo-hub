@@ -116,6 +116,11 @@ export interface State {
   type: string;
 }
 
+export interface IssueLabel {
+  name: string;
+  color: string | null;
+}
+
 export interface Issue {
   id: string;
   identifier: string;
@@ -130,6 +135,7 @@ export interface Issue {
   milestone: string | null;
   parent: { id: string; identifier: string; title: string } | null;
   client: string | null;
+  labels?: IssueLabel[];
   list: "client" | "dev";
   category: string;
 }
