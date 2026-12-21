@@ -158,8 +158,8 @@ def session_comment(agent: str, email: str | None, session_id: str, now: datetim
 
 
 def latest_session(comments: list[dict]) -> dict | None:
-    """{id, created, email} of the newest comment that ``session_comment`` wrote, or None. ``comments`` are Linear's
-    {body, createdAt}. ``email`` is None when the comment says ``unknown``."""
+    """{id, created, email} of the newest Claude session comment that ``session_comment`` wrote, or None.
+    ``comments`` are Linear's {body, createdAt}. ``email`` is None when the comment says ``unknown``."""
     found = None
     for c in comments:
         if (m := _SESSION.search(c["body"])) and (found is None or c["createdAt"] > found["created"]):
