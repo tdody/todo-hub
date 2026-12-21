@@ -19,6 +19,8 @@ import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { activeAgentName, currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
+import { hoursStep } from "./hours";
+import type { HoursCtx } from "./hours";
 import { lockIcon, membersText } from "./teams";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
@@ -3142,7 +3144,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
         wrapped ? h("span", { class: "wrap-go done" }, checkIcon(), `Wrapped at ${wrapped}`)
           : h("span", { class: "wrap-go" },
               h("span", { class: "tally n" }, moving ? `${moving} open move to ${dayShort(tomorrow)}` : "Nothing left to move"),
-              h("button", { class: "start", onclick: () => void wrapDay(b),
+              h("button", { class: "start", onclick: () => wrapMyDay(b),
                 title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
                   : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
       ...(wrapped ? dayCounts(b, state.wrapStats) : b.error ? [linearErrorLine(b.error)] : []),
@@ -3151,6 +3153,8 @@ function duskView(ctx: TodayCtx): HTMLElement {
       h("div", { class: "td-by-row" },
         claudeBy(w?.made_at ?? null, b.wrapup_run, w ? "Redo" : `Ask ${agentName()} to wrap up`, (btn) => void rewrap(btn)),
         h("span", { class: "spacer" }),
+        wrapped && currentSides().hours ? h("button", { class: "td-redo", title: "The hours you gave for today, by client",
+          onclick: () => hoursStep(b.day, hoursCtx()) }, "Hours") : "",
         b.checkin ? h("button", { class: "td-redo", title: `Your mission check-in for this week, drafted by ${agentName()}, to paste into /mission-checkin`,
           onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
       h("div", { class: "tmr" }, h("b", {}, weekday(tomorrow)),
@@ -3170,6 +3174,14 @@ const movedRows = (ctx: TodayCtx) => ctx.list.filter((i) => isOpen(i) && ctx.b.n
 function wrapTime(b: Brief): string | null {
   const at = loadPref(WRAPPED);
   return at?.startsWith(`${b.day}T`) ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+}
+
+const hoursCtx = (): HoursCtx => ({ clients: state.meta?.client_labels ?? [], toast, fail });
+
+/** The Wrap my day button and w. With Hours on, the hours step comes first, and the day wraps when it closes. */
+function wrapMyDay(b: Brief) {
+  if (currentSides().hours) hoursStep(b.day, hoursCtx(), () => void wrapDay(b));
+  else void wrapDay(b);
 }
 
 /** Wrap my day: the rows with no step taken go on the next working day's Today list (due dates do not change),
@@ -3720,7 +3732,7 @@ function todayKey(e: KeyboardEvent): boolean {
     return false;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
-  if (e.key === "w" && todayMoment(b) === "wrapup" && !wrapTime(b)) { e.preventDefault(); void wrapDay(b); return true; }
+  if (e.key === "w" && todayMoment(b) === "wrapup" && !wrapTime(b)) { e.preventDefault(); wrapMyDay(b); return true; }
   if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); stepTodaySel(1); return true; }
   if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); stepTodaySel(-1); return true; }
   if (!["m", "b", "n", "d", "a", "o"].includes(e.key)) return false;

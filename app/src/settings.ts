@@ -45,9 +45,9 @@ export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
 }
 
-/** Settings → You → Your work, once loaded; until then both sides are on and there is no target. */
+/** Settings → You → Your work, once loaded; until then both sides are on, Hours is off and there is no target. */
 export function currentSides(): Sides {
-  return data?.sides ?? { client_side: true, dev_tools: true, client_target: 0 };
+  return data?.sides ?? { client_side: true, dev_tools: true, hours: false, client_target: 0 };
 }
 
 /** Settings → Linear, once loaded; until then the defaults. */
@@ -207,7 +207,7 @@ function youSection(ctx: SettingsCtx): HTMLElement {
   const sides = data!.sides;
   const setSides = (change: Partial<Sides>, done: string) =>
     void save("sides", ctx, async () => { const s = await api.setSides(change); ctx.metaChanged(); return s; }, done);
-  const side = (key: "client_side" | "dev_tools", label: string, sub: string) =>
+  const side = (key: "client_side" | "dev_tools" | "hours", label: string, sub: string) =>
     h("label", { class: "set-side", title: sub },
       h("input", { type: "checkbox", class: "set-check", checked: sides[key], disabled: busy === "sides", "data-focus": `side-${key}`,
         onchange: () => setSides({ [key]: !sides[key] }, `${label} ${sides[key] ? "off" : "on"}.`) }),
@@ -227,7 +227,9 @@ function youSection(ctx: SettingsCtx): HTMLElement {
           [[0, "No target"], ...[...new Set([25, 33, 40, 50, 60, 67, 75, sides.client_target])].filter(Boolean).sort((a, b) => a - b)
             .map((p): [number, string] => [p, `${p}% of what you close`])],
           (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
-      side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor")),
+      side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor"),
+      side("hours", "Hours", "an estimate of your hours by client, and a question in Wrap my day. TodoHub reads the prompts you typed "
+        + "in Claude Code's session files on this Mac. Nothing leaves the Mac")),
     field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
     field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
