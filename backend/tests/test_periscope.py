@@ -432,8 +432,19 @@ def test_an_antigravity_start_with_no_session_says_so(env, peri, linear):
 def test_an_older_periscope_starts_claude_and_its_session_is_a_claude_one(env, peri, linear):
     client, _, _ = env
     peri.answer = httpx.Response(200, json=WITH_SESSION)      # no agent: that periscope started Claude
-    client.post("/api/issues/id-ENG-1/periscope", json=START)
+    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    assert r.json()["warnings"] == ["This periscope starts only Claude Code. Update periscope to start Antigravity."]
     assert linear.comments[0][1].split("\n")[2] == f"- Claude session: `{SID}`"
+
+
+@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
+def test_an_antigravity_already_on_the_branch_is_no_error(env, peri, linear):
+    # Periscope answers an agent already on the branch with no session id: that is not a missing session.
+    client, _, _ = env
+    peri.answer = httpx.Response(200, json={"mode": "existing", "pid": "p1", "agent": "antigravity"})
+    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    assert r.json() == {"mode": "existing", "pid": "p1", "agent": "antigravity", "warnings": []}
+    assert linear.comments == []
 
 
 def test_periscopes_warning_goes_into_the_warnings(env, peri, linear):

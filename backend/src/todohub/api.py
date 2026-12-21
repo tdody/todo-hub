@@ -1603,7 +1603,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     periscope_auth = [*dev_auth, Depends(require_periscope)]       # Dev tools off: the 404 says so
 
     def start_in_periscope(what: str, **start) -> dict:
-        """Periscope's answer to a start, with its warning in ``warnings``. ``what`` names the start in the 409."""
+        """Periscope's answer to a start, with its warning in ``warnings``. ``what`` names the start in the 409. A
+        periscope that answers another agent than Settings asked for (an older one starts only Claude) adds a
+        warning."""
         try:
             result = periscope_call(lambda p: p.start(**start, agent=settings.agent))
         except HTTPException as exc:
@@ -1611,7 +1613,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 raise HTTPException(409, f"Periscope is already starting {what}.")
             raise
         warning = result.pop("warning", None)
-        return {**result, "warnings": [warning] if warning else []}
+        warnings = [warning] if warning else []
+        if result.get("agent", "claude") != settings.agent:
+            warnings.append("This periscope starts only Claude Code. "
+                            f"Update periscope to start {settings.agent_short_name}.")
+        return {**result, "warnings": warnings}
 
     @app.get("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
     def periscope_options(issue_id: str) -> dict:
