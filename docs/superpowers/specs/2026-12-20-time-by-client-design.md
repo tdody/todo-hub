@@ -97,7 +97,7 @@ The prototype (`.impeccable/mocks/time/`, look Now) shows the step and the tab. 
 - Routes:
   - `GET /api/hours/day?day=`: the step's rows for one day, its outside meetings, and its answers.
   - `PUT /api/hours/day`: the answers of one day.
-  - `GET /api/hours?start=&end=`: the days of a period, by client and ticket, with the answers applied. It estimates each day of the period that is not stored and that still has session files.
+  - `GET /api/hours?start=&end=`: the days of a period, by client and ticket, with the answers applied. It estimates each day of the period that is not final. A day with no session file gets only the defaults of its closed tickets.
   - `PUT /api/hours/folder`: the client of a folder.
 
 With the switch off, the routes answer 404 and TodoHub reads no session file.
