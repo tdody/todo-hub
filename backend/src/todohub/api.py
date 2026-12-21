@@ -37,8 +37,8 @@ from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PR
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, Settings, get_linear_key, load_settings,
                      read_overrides, set_linear_key, source_state, write_overrides)
 from .db import DB
-from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams, client_labels_of, is_linear_upload,
-                     matching_client_labels, milestone_of, name_key, shape_issue)
+from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams, client_label_of, client_labels_of,
+                     is_linear_upload, list_of, matching_client_labels, milestone_of, name_key, shape_issue)
 from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError, gh_state
@@ -1372,8 +1372,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(409, f"Already {c['status']}")
         return db.decide(cid, "dropped", drop_reason=(body.reason if body else "other"))
 
+    def utc(at: datetime) -> str:
+        return at.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+
     def completed_since_weeks(weeks: int) -> list[dict]:
-        since = stats.first_day(weeks).astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        since = utc(stats.first_day(weeks))
         raw = linear_call(lambda l: l.my_completed_issues(since))
         return [shape_issue(i, settings) for i in raw]
 
@@ -1383,10 +1386,33 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return stats.balance(completed_since_weeks(weeks), weeks, target=settings.client_share_target)
 
     @app.get("/api/stats/issues", dependencies=auth)
-    def issue_stats(weeks: int = 8) -> dict:
+    def issue_stats(weeks: int = 8, end: date | None = None) -> dict:
+        """Per week, my issues opened, closed (with the days each took, and how many met their due date) and still open: for all of them, for each list, for each client
+        (None: no client), and for each project of the Internal list (None: no project). ``end``: a day in the
+        last week; default, this week."""
+        weeks = max(1, min(weeks, 28))          # twice a quarter of 14 weeks
+        starts = stats.week_starts(weeks, end)
+        since, before = utc(stats.midnight(starts[0])), utc(stats.midnight(starts[-1] + timedelta(days=7)))
+        clients: dict = {}
+        for i in linear_call(lambda l: l.my_issue_dates(since, before)):
+            clients.setdefault(client_label_of(i, settings.client_label_group), []).append(i)
+        issues = [{**i, "list": list_of(c, settings)} for c, found in clients.items() for i in found]
+        projects: dict = {}
+        for i in issues:
+            if i["list"] == "dev":
+                projects.setdefault((i["project"] or {}).get("name"), []).append(i)
+        counts = lambda found: stats.issue_counts(found, weeks, end)
+        return {**stats.by_list(issues, counts), "clients": [{"client": c, **counts(found)} for c, found in clients.items()],
+                "projects": [{"project": p, **counts(found)} for p, found in projects.items()]}
+
+    @app.get("/api/stats/cost", dependencies=auth)
+    def cost_stats(weeks: int = 8, end: date | None = None) -> dict:
+        """What every run in the weeks cost, and the day of the first recorded run (None: no run yet)."""
         weeks = max(1, min(weeks, 26))
-        since = stats.first_day(weeks).astimezone(timezone.utc).replace(microsecond=0).isoformat()
-        return stats.issue_counts(linear_call(lambda l: l.my_issue_dates(since)), weeks)
+        starts = stats.week_starts(weeks, end)
+        first = db.first_run_at()
+        return {"usd": round(db.cost_since(utc(stats.midnight(starts[0])), utc(stats.midnight(starts[-1] + timedelta(days=7)))), 2),
+                "first_run": first and stats.local_date(first).isoformat()}
 
     @app.get("/api/stats/today", dependencies=auth)
     def today_stats() -> dict:
@@ -1395,13 +1421,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         None for its counts, no stars, and its error; with neither source, the stars are None. The project names
         are the ones /api/meta saved last, so a pull request keeps its project while Linear is down."""
         today = date.fromisoformat(today_str())
-        since = stats.midnight(today).astimezone(timezone.utc).isoformat()
+        since, before = utc(stats.midnight(today)), utc(stats.midnight(today + timedelta(days=1)))
         out = {"opened": None, "linear_error": None, "reviewed": None, "merged": None, "github_error": None, "stars": None}
         closed = prs = None
         with ThreadPoolExecutor(2) as pool:          # GitHub takes 1 to 3 s; read Linear at the same time
             github = pool.submit(pulls.daily, settings, _env(), today) if settings.dev_tools else None
             try:
-                opened = stats.opened(linear_call(lambda l: l.my_issue_dates(since)), today, today + timedelta(days=1))
+                opened = stats.opened(linear_call(lambda l: l.my_issue_dates(since, before)), today, today + timedelta(days=1))
                 closed = completed_since_weeks(1)
                 out["opened"] = opened
             except HTTPException as exc:
@@ -1445,10 +1471,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"text": text[-120_000:], "truncated": len(text) > 120_000, "missing": False}
 
     @app.get("/api/stats/approval", dependencies=auth)
-    def approval_stats(weeks: int = 8) -> dict:
+    def approval_stats(weeks: int = 8, end: date | None = None) -> dict:
+        """The approval rate (stats.approval_rate) of all cards, and of the cards of each list."""
         weeks = max(1, min(weeks, 26))
-        since = stats.first_day(weeks).astimezone(timezone.utc).replace(microsecond=0).isoformat()
-        return stats.approval_rate(db.decisions_since(since), weeks)
+        decisions = [{**d, "list": list_of(d["client"], settings)} for d in db.decisions_since(utc(stats.first_day(weeks, end)))]
+        return stats.by_list(decisions, lambda found: stats.approval_rate(found, weeks, end))
 
     @app.post("/api/candidates/{cid}/undo", dependencies=auth)
     def undo(cid: int) -> dict:
@@ -1565,7 +1592,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {
             **shape_issue(raw, settings),
             "assignee": (raw.get("assignee") or {}).get("name"),
-            "created_at": raw.get("createdAt"),
             # Long enough to read the whole thing in the app's pane (rendered as Markdown there). One cut
             # short isn't editable in the app: saving the cut text would drop the rest in Linear.
             "description": description[:PREVIEW_DESCRIPTION],
@@ -1884,19 +1910,23 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return start_in_claude_code(f"pr-{number}", body.title, f"{name}-pr-{number}", body.prompt,
                                     claude_code.find_or_add_pr_worktree(body.repo, number))
 
-    pull_week_cache: dict = {"at": 0.0, "data": None}
+    pull_week_cache: dict = {}
+    finished_pull_weeks: dict = {}          # the weeks that are over do not change: pulls.weekly reads each one once
 
     @app.get("/api/pulls/weekly", dependencies=dev_auth)
-    def pull_weeks(refresh: bool = False) -> dict:
-        """Pull requests merged (with their lines) and reviewed per week (see pulls.weekly), for Insights.
-        Cached for 15 minutes."""
-        if refresh or not pull_week_cache["data"] or time.time() - pull_week_cache["at"] > 15 * 60:
+    def pull_weeks(refresh: bool = False, weeks: int = 8, end: date | None = None) -> dict:
+        """Pull requests merged (with their lines in each repository) and reviewed per week (see pulls.weekly), for Insights.
+        ``end``: a day in the last week; default, this week. Each range is cached for 15 minutes."""
+        weeks = max(1, min(weeks, 26))
+        key = (weeks, stats.week_starts(1, end)[0])
+        cached = pull_week_cache.get(key)
+        if refresh or not cached or time.time() - cached["at"] > 15 * 60:
             try:
-                weekly = pulls.weekly(settings, _env())
+                weekly = pulls.weekly(settings, _env(), weeks, end, finished_pull_weeks)
             except SourceError as exc:
-                return {"weeks": [], "lines": None, "last_lines": None, "error": str(exc)}
-            pull_week_cache.update(at=time.time(), data={**weekly, "error": None})
-        return pull_week_cache["data"]
+                return {"weeks": [], "error": str(exc)}
+            cached = pull_week_cache[key] = {"at": time.time(), "data": {**weekly, "error": None}}
+        return cached["data"]
 
     @app.post("/api/pulls/{owner}/{name}/{number}/hidden", dependencies=dev_auth)
     def hide_pull(owner: str, name: str, number: int) -> dict:
@@ -1918,12 +1948,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/digest", dependencies=auth)
     def weekly_digest(week: int = 0) -> dict:
-        """The weekly digest (see digest.py). week: 0 = this week, 1 = last week, up to 8."""
-        week = max(0, min(week, 8))
-        since = stats.first_day(week + 1).astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        """The weekly digest (see digest.py). week: 0 = this week, 1 = last week, up to 26."""
+        week = max(0, min(week, 26))
+        since = utc(stats.first_day(week + 1))
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
-                            slips=slips(), decisions=db.decisions_since(since), runs=db.list_runs(200),
+                            slips=slips(), decisions=db.decisions_since(since), runs=db.runs_since(since),
                             target=settings.client_share_target)
 
     @app.get("/api/logos", dependencies=auth)

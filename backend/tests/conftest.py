@@ -67,7 +67,7 @@ def make_issue(identifier, title, client=None, state="Todo", due=None, priority=
         "id": f"id-{identifier}", "identifier": identifier, "title": title,
         "url": f"https://linear.app/x/issue/{identifier}", "branchName": f"me/{identifier.lower()}",
         "priority": priority, "dueDate": due,
-        "updatedAt": "2026-11-03T12:00:00Z", "completedAt": completed,
+        "createdAt": "2026-10-20T12:00:00Z", "updatedAt": "2026-11-03T12:00:00Z", "completedAt": completed,
         "state": {"id": f"s-{state}", "name": state, "type": "unstarted"},
         "project": None, "parent": None, "labels": {"nodes": labels},
     }
@@ -162,8 +162,8 @@ class FakeLinear:
     def my_closed_issues(self, since_iso):
         return getattr(self, "closed", [])
 
-    def my_issue_dates(self, since_iso):
-        self.issue_dates_since = since_iso
+    def my_issue_dates(self, since_iso, before_iso):
+        self.issue_dates_since, self.issue_dates_before = since_iso, before_iso
         return getattr(self, "issue_dates", [])
 
     def touches(self, ids):

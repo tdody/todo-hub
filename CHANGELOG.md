@@ -2,6 +2,15 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.23.0
+
+- **Insights by side, with a date range:** Overview has a filter, **All · Client · Internal** (keys **1 2 3**), and a range menu: the last 4, 8 or 13 weeks, this quarter or last quarter, with arrows (**[** and **]**) to go earlier and later. The tiles count the range: issues closed and opened (each against the same number of weeks before), open issues pushed 2+ times, and the cost of the range with this week against your cap. 
+- **By client in Insights:** a new table with a row for each client, and Internal: issues closed and opened in the range, and your open, late and pushed issues now. Under Internal, a row for each of its projects. Click a row to open that client or project. It replaces the folded table under Slipped due dates.
+- **Lines by repository in Insights:** the Pull requests panel has a second chart: the lines your merged pull requests added (greens) and deleted (reds) each week, a shade for each repository. It replaces the Lines merged tile.
+- **More in Insights:** a new **On time** panel (the share of the issues closed with a due date that met it), a **Days to close** view in Issues (the median days from creation to completion), an **Oldest** column in By client, the cost for each approved card in the Cost tile, and the time to merge in the Pull requests sentence.
+- **Insights with the keyboard:** Tab goes to the last week of a chart, the arrows go to the other weeks, and Enter opens the week's digest. The range arrows are faster: a week of pull requests that is over is read from GitHub once.
+- **Insights charts:** each sentence compares the range with the weeks before it, the week that is not over is drawn dashed ("So far"), and a click on a week opens its Weekly digest. The digest now goes back 26 weeks, and its sweep count is right for weeks older than the latest 200 runs.
+
 ## v0.22.1
 
 - **Antigravity remote MCP servers work out of the box:** Slack, Grain, and HubSpot MCP servers configured in Antigravity (`agy mcp` / `~/.gemini/config/mcp_config.json`) no longer require listing tools in `config.toml`. TodoHub reads Antigravity's cached MCP tool schemas (`~/.gemini/antigravity-cli/mcp/`) to allow read-only tools and explicitly deny write tools, and falls back to its built-in read-only allowlists before the first run.

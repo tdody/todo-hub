@@ -174,30 +174,42 @@ def _review_days(data: dict) -> set[tuple[date, str, int]]:
             for r in _nodes(pr, "reviews") if (r.get("author") or {}).get("login") == me and r.get("submittedAt")}
 
 
-def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: date | None = None) -> dict:
+def weekly(settings: Settings, env: dict | None = None, weeks: int = 8, today: date | None = None,
+           finished: dict | None = None) -> dict:
     """Per week, Monday to Sunday (the Mac's time zone): your pull requests that GitHub merged (into any
-    branch), and the pull requests of others you reviewed (each counts once a week). Also the lines added
-    and removed by the ones merged this week and last week. Raises sources.SourceError."""
+    branch), the hours each took from its creation, the lines they added and deleted in each repository, and
+    the pull requests of others you reviewed (each counts once a week). ``finished``: the merged pull requests
+    of the weeks that are over, by Monday; a week in it is not read again, and each new one is added.
+    Raises sources.SourceError."""
     starts = stats.week_starts(weeks, today)
+    finished = {} if finished is None else finished
+    asked = {f"w{i}": d for i, d in enumerate(starts) if d not in finished}
+    # One query a week: a query that reads the lines of 8 weeks passes GitHub's 10-second limit about half the time.
+    # shortcut: one page of 100 a week; page it if a week passes 100.
+    queries = [f'{name}: search(query: "{_merged(d, 7)}", type: ISSUE, first: 100) '
+               "{ issueCount nodes { ... on PullRequest { additions deletions createdAt mergedAt repository { nameWithOwner } } } }"
+               for name, d in asked.items()]
+    with ThreadPoolExecutor(8) as pool:
+        reviews, *found = pool.map(lambda q: (gh_json(settings, ["api", "graphql", "-f", f"query={{ {q} }}"], env) or {})["data"],
+                                   [_reviewed(starts[0]), *queries])
+    reviewed = {(stats.week_start(d), repo, number) for d, repo, number in _review_days(reviews)}
 
-    def search(i: int, d: date) -> str:
-        # Lines only for the last two weeks: a query that reads them for all 8 passes GitHub's
-        # 10-second limit about half the time.
-        if i < len(starts) - 2:
-            return f'w{i}: search(query: "{_merged(d, 7)}", type: ISSUE, first: 0) {{ issueCount }}'
-        return f'w{i}: search(query: "{_merged(d, 7)}", type: ISSUE, first: 100) {{ issueCount nodes {{ ... on PullRequest {{ additions deletions }} }} }}'
+    def shape_week(merged: dict) -> dict:
+        prs = [pr for pr in merged["nodes"] if pr]
+        repos: dict = {}
+        for pr in prs:
+            repo = repos.setdefault(pr["repository"]["nameWithOwner"], {"additions": 0, "deletions": 0})
+            repo["additions"] += pr["additions"]
+            repo["deletions"] += pr["deletions"]
+        hours = lambda pr: (datetime.fromisoformat(pr["mergedAt"]) - datetime.fromisoformat(pr["createdAt"])).total_seconds() / 3600
+        return {"merged": merged["issueCount"], "merge_hours": [round(hours(pr), 1) for pr in prs],
+                "lines": [{"repo": name, **repo} for name, repo in repos.items()]}
 
-    counts = "\n".join(search(i, d) for i, d in enumerate(starts))
-    query = f"{{ {counts}\n{_reviewed(starts[0])} }}"
-    data = (gh_json(settings, ["api", "graphql", "-f", f"query={query}"], env) or {})["data"]
-    reviewed = {(stats.week_start(d), repo, number) for d, repo, number in _review_days(data)}
-    def lines(found: dict) -> dict:
-        prs = [pr for pr in found["nodes"] if pr]
-        return {"additions": sum(pr["additions"] for pr in prs), "deletions": sum(pr["deletions"] for pr in prs)}
-
-    return {"weeks": [{"week": d.isoformat(), "merged": data[f"w{i}"]["issueCount"], "reviewed": sum(w == d for w, _, _ in reviewed)}
-                      for i, d in enumerate(starts)],
-            "lines": lines(data[f"w{len(starts) - 1}"]), "last_lines": lines(data[f"w{len(starts) - 2}"])}
+    read = {d: shape_week(data[name]) for (name, d), data in zip(asked.items(), found)}
+    over = datetime.now(stats.local_tz()).date()
+    finished.update({d: week for d, week in read.items() if d + timedelta(days=7) <= over})
+    return {"weeks": [{"week": d.isoformat(), **(finished.get(d) or read[d]), "reviewed": sum(w == d for w, _, _ in reviewed)}
+                      for d in starts]}
 
 
 def daily(settings: Settings, env: dict | None = None, today: date | None = None) -> dict:

@@ -237,10 +237,20 @@ class DB:
                 (now_iso(), status, cost_usd, num_turns, error, run_id),
             )
 
-    def cost_since(self, since_iso: str) -> float:
-        """What every run started at or after ``since_iso`` cost, in US$."""
+    def cost_since(self, since_iso: str, before_iso: str = "9") -> float:
+        """What every run started at or after ``since_iso``, and before ``before_iso``, cost, in US$."""
         with self.connect() as c:
-            return c.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM runs WHERE started_at >= ?", (since_iso,)).fetchone()[0]
+            return c.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM runs WHERE started_at >= ? AND started_at < ?",
+                             (since_iso, before_iso)).fetchone()[0]
+
+    def runs_since(self, since_iso: str) -> list[dict]:
+        """The trigger, start and cost of every run started at or after ``since_iso``."""
+        with self.connect() as c:
+            return [dict(r) for r in c.execute("SELECT trigger, started_at, cost_usd FROM runs WHERE started_at >= ?", (since_iso,))]
+
+    def first_run_at(self) -> str | None:
+        with self.connect() as c:
+            return c.execute("SELECT MIN(started_at) FROM runs").fetchone()[0]
 
     def get_run(self, run_id: int, with_sources: bool = False) -> dict | None:
         with self.connect() as c:
@@ -624,7 +634,7 @@ class DB:
         with self.connect() as c:
             rows = c.execute(
                 "SELECT source, CASE WHEN drop_reason = 'delegated' THEN 'approved' ELSE status END AS status, "
-                "drop_reason, decided_at FROM candidates "
+                "drop_reason, decided_at, COALESCE(client_label, new_client_label) AS client FROM candidates "
                 "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND decided_at >= ?",
                 (since_iso,)).fetchall()
         return [dict(r) for r in rows]
