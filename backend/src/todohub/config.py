@@ -115,8 +115,10 @@ gh_path = "gh"
 port = 8765
 # Your work (Settings → You). client_side: the Client tab, the client balance and meeting prep; off, every issue is
 # in Internal. dev_tools: Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor.
+# hours: an estimate of your hours by client, from the prompts you type in Claude Code; off, TodoHub reads no session file.
 client_side = true
 dev_tools = true
+hours = false
 client_target = 0          # the % of the issues you close that should be client work; 0 = no target
 # Daylight theme: where sunset is worked out. Leave the coordinates out to use the city your
 # Mac's time zone is named after (America/New_York -> New York).
@@ -196,6 +198,7 @@ class Settings:
     meeting_prep: bool = True        # a config.toml from before this key keeps the prep cards; a new one says false
     client_side: bool = True         # Settings → You: off, no Client tab, balance or meeting prep; every issue is Internal
     dev_tools: bool = True           # Settings → You: off, no Pull requests, review cards or coding agents
+    hours: bool = False              # Settings → You: on, TodoHub estimates your hours from Claude Code's session files
     client_target: int = 50          # % of closed issues that should be client work; 0 = none. A new config.toml says 0
     max_cards: int = 15
     gh_path: str = "gh"
@@ -388,6 +391,7 @@ def load_settings() -> Settings:
     s.port = int(app.get("port", s.port))
     s.client_side = bool(app.get("client_side", s.client_side))
     s.dev_tools = bool(app.get("dev_tools", s.dev_tools))
+    s.hours = bool(app.get("hours", s.hours))
     s.client_target = _percent(app.get("client_target"), s.client_target)
     s.daylight_place = str(app.get("daylight_place", s.daylight_place))
     s.daylight_latitude = _coord(app.get("daylight_latitude"), 90)
@@ -516,7 +520,7 @@ def apply_overrides(s: Settings, data: dict) -> None:
         }
     sides = data.get("sides")
     if isinstance(sides, dict):          # Settings → You → Your work
-        for key in ("client_side", "dev_tools"):
+        for key in ("client_side", "dev_tools", "hours"):
             if isinstance(sides.get(key), bool):
                 setattr(s, key, sides[key])
         s.client_target = _percent(sides.get("client_target"), s.client_target)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from todohub import claude_desktop, cursor
+from todohub import claude_desktop, cursor, hours
 from todohub.linear import TeamMeta
 
 
@@ -27,6 +27,13 @@ def no_claude_desktop_or_cursor(monkeypatch):
     """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript."""
     monkeypatch.setattr(claude_desktop, "is_installed", lambda: False)
     monkeypatch.setattr(cursor, "is_installed", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def sessions(tmp_path, monkeypatch) -> Path:
+    """Claude Code's session files are an empty folder: no test reads the ones of this Mac."""
+    monkeypatch.setattr(hours, "SESSIONS", tmp_path / "sessions")
+    return hours.SESSIONS
 
 
 @pytest.fixture(autouse=True)
@@ -154,6 +161,10 @@ class FakeLinear:
 
     def my_open_issues(self):
         return self.issues
+
+    def issues_numbered(self, team_key, numbers):
+        self.numbered_asked = (team_key, sorted(numbers))
+        return [i for i in getattr(self, "numbered", []) if int(i["identifier"].split("-")[1]) in numbers]
 
     def my_completed_issues(self, since_iso):
         self.completed_since = since_iso

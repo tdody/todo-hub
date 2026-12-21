@@ -364,7 +364,7 @@ def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     meta = client.get("/api/meta").json()
     assert (meta["periscope"], meta["claude_code"]) == (True, True)
     body = client.put("/api/settings/sides", json={"dev_tools": False}).json()
-    assert body["sides"] == {"client_side": True, "dev_tools": False, "client_target": 50}
+    assert body["sides"] == {"client_side": True, "dev_tools": False, "hours": False, "client_target": 50}
     assert "github" not in [x["key"] for x in body["sources"]] and not settings.github_reviews
     meta = client.get("/api/meta").json()
     assert (meta["periscope"], meta["claude_code"]) == (False, False)
@@ -376,7 +376,7 @@ def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     (tmp_home / "config.toml").write_text("[app]\nclient_target = 150\n")       # out of range: the default
     assert load_settings().client_target == 50
     body = client.put("/api/settings/sides", json={"client_side": False, "client_target": 40}).json()
-    assert body["sides"] == {"client_side": False, "dev_tools": False, "client_target": 40}
+    assert body["sides"] == {"client_side": False, "dev_tools": False, "hours": False, "client_target": 40}
     assert body["meeting_prep"] is False and load_settings().meeting_prep is False
     body = client.put("/api/settings/sides", json={"client_side": True, "dev_tools": True}).json()
     assert body["meeting_prep"] is True and "github" in [x["key"] for x in body["sources"]]     # back as they were
