@@ -366,6 +366,21 @@ class Linear:
             {"ids": ids},
         )
 
+    def issues_numbered(self, team_key: str, numbers: list[int]) -> list[dict]:
+        """The issues of one team with these numbers. A number that Linear does not know is left out."""
+        return self._paginate(
+            f"""
+            query($after: String, $filter: IssueFilter) {{
+              issues(first: 100, after: $after, filter: $filter) {{
+                nodes {{ {ISSUE_FIELDS} }}
+                pageInfo {{ hasNextPage endCursor }}
+              }}
+            }}
+            """,
+            ["issues"],
+            {"filter": {"team": {"key": {"eq": team_key}}, "number": {"in": numbers}}},
+        )
+
     def my_completed_issues(self, since_iso: str) -> list[dict]:
         """Issues assigned to me that were completed (not canceled) since ``since_iso``."""
         return self._paginate(

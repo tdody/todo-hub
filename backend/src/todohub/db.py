@@ -102,6 +102,31 @@ CREATE TABLE IF NOT EXISTS hidden_pulls (        -- pull requests that Mine and 
     PRIMARY KEY (repo, number)
 );
 
+CREATE TABLE IF NOT EXISTS work_hours (           -- a day's estimate of your hours: a row for each ticket or folder
+    day        TEXT NOT NULL,                    -- YYYY-MM-DD, the Mac's time zone
+    identifier TEXT NOT NULL,                    -- issue identifier; '' for prompts on no ticket
+    folder     TEXT NOT NULL,                    -- where those prompts were typed; '' for a ticket
+    title      TEXT NOT NULL,
+    client     TEXT NOT NULL,                    -- the ticket's client label, or 'Internal'; '' for a folder
+    project    TEXT,
+    kind       TEXT NOT NULL,                    -- measured | assumed
+    hours      REAL NOT NULL,
+    prompts    INTEGER NOT NULL,
+    PRIMARY KEY (day, identifier, folder)
+);
+
+CREATE TABLE IF NOT EXISTS work_days (            -- when each day was last estimated
+    day           TEXT PRIMARY KEY,
+    estimated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hours_answers (        -- the hours you gave for a day and a client; they replace the estimate
+    day     TEXT NOT NULL,
+    client  TEXT NOT NULL,                       -- a client label, 'Internal' or 'No ticket'
+    hours   REAL NOT NULL,
+    PRIMARY KEY (day, client)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -123,6 +148,7 @@ CANDIDATE_FIELDS = (
 EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "steps", "subtasks", "comment", "project", "milestone",
                    "category", "reply_draft")
 JSON_FIELDS = ("links", "steps", "subtasks")
+HOURS_FIELDS = ("day", "identifier", "folder", "title", "client", "project", "kind", "hours", "prompts")
 # Columns added after the first release, so an existing queue is upgraded in place.
 MIGRATIONS = {
     "links": "ALTER TABLE candidates ADD COLUMN links TEXT NOT NULL DEFAULT '[]'",
@@ -565,6 +591,44 @@ class DB:
     def restore_pull(self, repo: str, number: int) -> None:
         with self.connect() as c:
             c.execute("DELETE FROM hidden_pulls WHERE repo = ? AND number = ?", (repo, number))
+
+    # ---- hours ------------------------------------------------------------------------
+    def work_hours(self, first: str, last: str) -> list[dict]:
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(f"SELECT {', '.join(HOURS_FIELDS)} FROM work_hours WHERE day BETWEEN ? AND ? "
+                                               "ORDER BY day, hours DESC", (first, last))]
+
+    def set_work_day(self, day: str, rows: list[dict], estimated_at: str) -> None:
+        """Replace the estimate of ``day``."""
+        with self.connect() as c:
+            c.execute("DELETE FROM work_hours WHERE day = ?", (day,))
+            c.executemany(f"INSERT INTO work_hours ({', '.join(HOURS_FIELDS)}) VALUES ({', '.join('?' * len(HOURS_FIELDS))})",
+                          [(day, *(r[f] for f in HOURS_FIELDS[1:])) for r in rows])
+            c.execute("INSERT OR REPLACE INTO work_days (day, estimated_at) VALUES (?, ?)", (day, estimated_at))
+
+    def work_days(self, first: str, last: str) -> dict[str, str]:
+        """When each day from ``first`` to ``last`` was last estimated; a day never estimated is not in it."""
+        with self.connect() as c:
+            return {r["day"]: r["estimated_at"] for r in
+                    c.execute("SELECT day, estimated_at FROM work_days WHERE day BETWEEN ? AND ?", (first, last))}
+
+    def measured_identifiers(self) -> set[str]:
+        with self.connect() as c:
+            return {r["identifier"] for r in c.execute("SELECT DISTINCT identifier FROM work_hours WHERE kind = 'measured' AND identifier != ''")}
+
+    def hours_answers(self, first: str, last: str) -> dict[str, dict[str, float]]:
+        """day -> client -> the hours you gave."""
+        out: dict[str, dict[str, float]] = {}
+        with self.connect() as c:
+            for r in c.execute("SELECT day, client, hours FROM hours_answers WHERE day BETWEEN ? AND ?", (first, last)):
+                out.setdefault(r["day"], {})[r["client"]] = r["hours"]
+        return out
+
+    def set_hours_answers(self, day: str, hours: dict[str, float]) -> None:
+        """Replace your answers for ``day``."""
+        with self.connect() as c:
+            c.execute("DELETE FROM hours_answers WHERE day = ?", (day,))
+            c.executemany("INSERT INTO hours_answers (day, client, hours) VALUES (?, ?, ?)", [(day, k, v) for k, v in hours.items()])
 
     def list_decided(self, since_iso: str, limit: int = 300) -> list[dict]:
         """Approved and dropped candidates decided since ``since_iso``, latest decision first."""

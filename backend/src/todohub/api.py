@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field
 
-from . import agents, calendar_block, digest, gmail_draft, handled
+from . import agents, calendar_block, digest, gmail_draft, handled, hours
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
 from .categories import categorize
@@ -169,7 +169,19 @@ class SidesIn(BaseModel):
     """Settings → You → Your work; only the fields sent change."""
     client_side: bool = True
     dev_tools: bool = True
+    hours: bool = False
     client_target: int = Field(default=0, ge=0, le=99)       # % of closed issues; 0 = no target
+
+
+class HoursIn(BaseModel):
+    """Your hours for one day: client label, "Internal" or "No ticket" -> hours."""
+    day: date
+    hours: dict[str, Annotated[float, Field(ge=0, le=24)]]
+
+
+class WorkFolderIn(BaseModel):
+    folder: str = Field(min_length=1, max_length=500)
+    client: str | None        # a client label or "Internal"; None: the folder's hours go back to "No ticket"
 
 
 class RepoIn(BaseModel):
@@ -352,6 +364,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     agent_status_cache: dict = {"statuses": None, "at": 0.0, "gen": 0}
     agent_status_lock = threading.Lock()
     create_lock = threading.Lock()   # one check-and-create of a client label or project at a time
+    hours_lock = threading.Lock()    # one hours estimation pass at a time so concurrent reads share results
 
     def check_token(request: Request) -> None:
         # Only loopback names: blocks DNS-rebinding pages that point a hostname at 127.0.0.1.
@@ -362,15 +375,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(401, "Bad or missing token")
 
     def linear_call(fn: Callable[[Linear], object]):
-        client = linear_factory()
+        client = None
         try:
+            client = linear_factory()
             return fn(client)
         except LinearError as exc:
             raise HTTPException(502, str(exc))
-        except RuntimeError as exc:   # missing API key
+        except (RuntimeError, KeyringError) as exc:   # missing API key or Keychain refused
             raise HTTPException(503, str(exc))
         finally:
-            client.close()
+            if client is not None:
+                client.close()
 
     def periscope_call(fn: Callable[[Periscope], object]):
         client = periscope_factory()
@@ -621,7 +636,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "about_me": settings.about_me,
             "slack_groups": settings.slack_groups,
             "meeting_prep": settings.meeting_prep,
-            "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools,
+            "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools, "hours": settings.hours,
                       "client_target": settings.client_target},
             "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
@@ -1442,6 +1457,80 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if closed is not None or prs is not None:
             out["stars"] = stats.sky(closed or [], prs or [], db.get_meta("projects", []))
         return out
+
+    # ---- hours by client ----------------------------------------------------------------------
+    def require_hours() -> None:
+        if not settings.hours:
+            raise HTTPException(404, "Hours are off in Settings → You.")
+
+    hours_auth = [*auth, Depends(require_hours)]
+
+    def estimate_error(first: date, last: date) -> str | None:
+        """Bring the stored estimate up to date. When Linear or the session files cannot be read, say why; what is stored stays."""
+        with hours_lock:
+            if not hours.pending_days(db, first, last):
+                return None
+            try:
+                linear_call(lambda l: hours.bring_up_to_date(db, settings, l, first, last))
+            except HTTPException as exc:
+                return exc.detail
+            except OSError as exc:
+                return str(exc)
+        return None
+
+    def require_clients(names: set[str]) -> None:
+        if names - set(db.get_meta("client_labels", [])):
+            team_meta(refresh=True)                   # a label made since the last read
+        if unknown := names - set(db.get_meta("client_labels", [])):
+            raise HTTPException(422, f"No client label {sorted(unknown)[0]!r}")
+
+    @app.get("/api/hours/day", dependencies=hours_auth)
+    def hours_day(day: date) -> dict:
+        """For the hours step of Wrap my day: the estimate of one day, the hours you gave for it, and its meetings
+        with people from outside (the agenda keeps the latest few days only)."""
+        error, iso = estimate_error(day, day), day.isoformat()
+        agenda = (db.get_meta("agendas", {}) or {}).get(iso) or []
+        return {"rows": hours.stored(db, day, day, client_side=settings.client_side).get(iso, []),
+                "answers": db.hours_answers(iso, iso).get(iso, {}),
+                "meetings": [e for e in agenda if e["external"]], "error": error}
+
+    @app.put("/api/hours/day", dependencies=hours_auth)
+    def set_hours_day(body: HoursIn) -> dict:
+        """Your hours for one day replace its earlier answers. A client you leave out keeps its estimate."""
+        if body.day > date.fromisoformat(today_str()):
+            raise HTTPException(422, "That day has not come yet.")
+        iso = body.day.isoformat()
+        existing = ({r["client"] for r in hours.stored(db, body.day, body.day, client_side=settings.client_side).get(iso, [])}
+                    | set(db.hours_answers(iso, iso).get(iso, {})))
+        require_clients(set(body.hours) - {hours.INTERNAL, hours.NO_TICKET} - existing)
+        db.set_hours_answers(iso, body.hours)
+        return {"answers": body.hours}
+
+    @app.get("/api/hours", dependencies=hours_auth)
+    def hours_report(start: date, end: date) -> dict:
+        """For Insights → Time: every row from ``start`` to ``end`` with your answers applied, and the days you
+        answered. 100 days at most."""
+        if not start <= end <= start + timedelta(days=99):
+            raise HTTPException(422, "The period is 1 to 100 days.")
+        error = estimate_error(start, end)
+        return {"rows": hours.report(db, start, end, client_side=settings.client_side),
+                "answered": sorted(db.hours_answers(start.isoformat(), end.isoformat())),
+                "error": error}
+
+    @app.put("/api/hours/folder", dependencies=hours_auth)
+    def set_work_folder(body: WorkFolderIn) -> dict:
+        """The client of the prompts typed in a folder on no ticket, on every day."""
+        folder = claude_code.tilde(body.folder.strip())
+        if not folder:
+            raise HTTPException(422, "Folder is required.")
+        folders = db.get_meta("work_folders", {})
+        if body.client is None:
+            folders.pop(folder, None)
+        else:
+            require_clients({body.client} - {hours.INTERNAL})
+            folders[folder] = body.client
+        db.set_meta("work_folders", folders)
+        return {"folders": folders}
 
     @app.get("/api/clients/{client}/summary", dependencies=auth)
     def client_summary(client: str) -> dict:
