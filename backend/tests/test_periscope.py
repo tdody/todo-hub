@@ -84,7 +84,7 @@ def test_client_calls(peri):
     assert peri.calls == [
         ("GET", "/api/open/catalog", None),
         ("POST", "/api/linear/start", {"repo": "/dev/api", "branch": "me/eng-1", "ticket": "ENG-1", "title": "Fix",
-                                       "prompt": "Read.", "name": "eng-1-fix"}),
+                                       "prompt": "Read.", "name": "eng-1-fix", "agent": "claude"}),
         ("POST", "/api/select", {"pid": "k"}),
     ]
 
@@ -93,13 +93,14 @@ def test_client_start_with_a_pr_sends_no_branch(peri):
     Periscope(URL, transport=peri.transport).start(repo="/dev/api", pr=812, ticket="ENG-3", title="Review",
                                                    prompt="Review it.", name="eng-3")
     assert peri.calls == [("POST", "/api/linear/start", {"repo": "/dev/api", "pr": 812, "ticket": "ENG-3",
-                                                         "title": "Review", "prompt": "Review it.", "name": "eng-3"})]
+                                                         "title": "Review", "prompt": "Review it.", "name": "eng-3",
+                                                         "agent": "claude"})]
 
 
 def test_client_start_with_no_ticket_sends_none(peri):
     Periscope(URL, transport=peri.transport).start(repo="/dev/api", pr=812, prompt="Review it.", name="pr-812")
     assert peri.calls == [("POST", "/api/linear/start", {"repo": "/dev/api", "pr": 812, "prompt": "Review it.",
-                                                         "name": "pr-812"})]
+                                                         "name": "pr-812", "agent": "claude"})]
 
 
 def test_client_resume(peri):
@@ -225,8 +226,10 @@ def linear():
 
 
 @pytest.fixture
-def env(peri, linear):
+def env(request, peri, linear):
+    """The app, its DB and what it brought to the front. Parametrize it indirectly to set the agent."""
     settings = settings_on()
+    settings.agent = getattr(request, "param", "claude")
     db = DB(settings.db_path)
     fronted = []
     app = create_app(settings, db, linear_factory=lambda: linear,
@@ -331,7 +334,7 @@ def test_start_sends_the_issue_and_its_name_and_remembers_the_repo(env, peri, li
     assert r.status_code == 200 and r.json() == {**SPAWNED, "warnings": []}
     assert peri.calls[-1] == ("POST", "/api/linear/start", {
         "repo": "/dev/api", "branch": "me/eng-1", "ticket": "ENG-1", "title": "Rebin Globex grades",
-        "prompt": "Read ENG-1.", "name": "eng-1-rebin"})
+        "prompt": "Read ENG-1.", "name": "eng-1-rebin", "agent": "claude"})
     assert db.get_meta(REPOS_KEY) == {"client:Globex": "/dev/api"}
     assert db.get_meta(LAST_REPO_KEY) == "/dev/api"
     assert linear.comments == []
@@ -345,7 +348,7 @@ def test_a_pr_start_sends_the_pr_and_keeps_the_remembered_repos(env, peri, linea
     assert r.status_code == 200
     assert peri.calls[-1] == ("POST", "/api/linear/start", {
         "repo": "/dev/api", "pr": 812, "ticket": "ENG-1", "title": "Rebin Globex grades",
-        "prompt": "Review it.", "name": "eng-1-rebin"})
+        "prompt": "Review it.", "name": "eng-1-rebin", "agent": "claude"})
     # The PR chose the repo, not you.
     assert db.get_meta(REPOS_KEY) is None and db.get_meta(LAST_REPO_KEY) is None
     assert len(linear.comments) == 1
@@ -397,8 +400,40 @@ def test_a_comment_that_fails_is_a_warning_not_an_error(env, peri, linear):
     linear.create_comment = refuse
     r = client.post("/api/issues/id-ENG-1/periscope", json=START)
     assert r.status_code == 200
-    assert r.json()["warnings"] == ["The Claude session was not added to ENG-1: Can't reach Linear"]
+    assert r.json()["warnings"] == ["The session was not added to ENG-1: Can't reach Linear"]
     assert db.get_meta(LAST_REPO_KEY) == "/dev/api"
+
+
+AGY_SID = "9c1c308f-2e51-4796-86de-d7e118ff8749"
+
+
+@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
+def test_an_antigravity_start_sends_the_agent_and_records_its_session(env, peri, linear):
+    client, _, _ = env
+    peri.answer = httpx.Response(200, json={**SPAWNED, "agent": "antigravity", "session_id": AGY_SID, "email": None})
+    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    assert r.status_code == 200 and r.json()["warnings"] == []
+    assert peri.calls[-1][2]["agent"] == "antigravity"
+    [(_, body)] = linear.comments
+    started, session = body.split("\n")
+    assert STARTED.fullmatch(started) and session == f"- Antigravity session: `{AGY_SID}`"
+
+
+@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
+def test_an_antigravity_start_with_no_session_says_so(env, peri, linear):
+    client, _, _ = env
+    peri.answer = httpx.Response(200, json={**SPAWNED, "agent": "antigravity", "session_id": None, "email": None})
+    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    assert r.json()["warnings"] == ["Periscope found no Antigravity session, so ENG-1 records none."]
+    assert linear.comments == []
+
+
+@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
+def test_an_older_periscope_starts_claude_and_its_session_is_a_claude_one(env, peri, linear):
+    client, _, _ = env
+    peri.answer = httpx.Response(200, json=WITH_SESSION)      # no agent: that periscope started Claude
+    client.post("/api/issues/id-ENG-1/periscope", json=START)
+    assert linear.comments[0][1].split("\n")[2] == f"- Claude session: `{SID}`"
 
 
 def test_periscopes_warning_goes_into_the_warnings(env, peri, linear):
@@ -605,7 +640,7 @@ def test_pull_start_sends_the_pr_and_its_ticket(env, peri, linear):
     assert r.status_code == 200 and r.json() == {**WITH_SESSION, "warnings": []}
     assert peri.calls == [("POST", "/api/linear/start", {
         "repo": "/dev/api", "pr": 812, "ticket": "ENG-1", "title": "Rebin Globex grades", "prompt": "Review it.",
-        "name": "pr-812-rebin"})]
+        "name": "pr-812-rebin", "agent": "claude"})]
     # The issue can be the PR author's, and the PR chose the repo.
     assert linear.comments == []
     assert db.get_meta(REPOS_KEY) is None and db.get_meta(LAST_REPO_KEY) is None
@@ -615,7 +650,7 @@ def test_pull_start_with_no_ticket_sends_none(env, peri):
     client, _, _ = env
     assert client.post(f"{PULL}/periscope", json=PULL_START).status_code == 200
     assert peri.calls == [("POST", "/api/linear/start", {
-        "repo": "/dev/api", "pr": 812, "prompt": "Review it.", "name": "pr-812-rebin"})]
+        "repo": "/dev/api", "pr": 812, "prompt": "Review it.", "name": "pr-812-rebin", "agent": "claude"})]
 
 
 def test_pull_start_names_the_claude_for_the_pr(peri):
@@ -677,7 +712,7 @@ def test_pull_start_on_your_branch_sends_the_branch(env, peri):
     assert r.status_code == 200
     assert peri.calls == [("GET", "/api/open/catalog", None), ("POST", "/api/linear/start", {
         "repo": "/dev/web", "branch": "me/eng-1", "ticket": "ENG-1", "title": "", "prompt": "Review it.",
-        "name": "pr-9-rebin"})]
+        "name": "pr-9-rebin", "agent": "claude"})]
 
 
 def only_repo(path) -> dict:
@@ -692,7 +727,7 @@ def test_pull_start_on_your_branch_with_no_worktree_gets_origins_branch_first(en
     assert r.status_code == 200 and r.json()["warnings"] == []
     assert git("rev-parse", "--abbrev-ref", "me/eng-2@{upstream}", cwd=git_repo).strip() == "origin/me/eng-2"
     assert peri.calls[-1][1:] == ("/api/linear/start", {
-        "repo": str(git_repo), "branch": "me/eng-2", "prompt": "Review it.", "name": "pr-812-rebin"})
+        "repo": str(git_repo), "branch": "me/eng-2", "prompt": "Review it.", "name": "pr-812-rebin", "agent": "claude"})
 
 
 def test_pull_start_on_a_branch_that_origin_does_not_have_does_not_start(env, peri, git_repo):

@@ -381,15 +381,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         finally:
             client.close()
 
-    def add_session_comment(issue: dict, email: str | None, session_id: str) -> list[str]:
-        """Record a new Claude session on the issue. A comment that Linear refuses is a warning, not an error:
-        Claude already runs."""
-        comment = session_comment(email, session_id, datetime.now(stats.local_tz()))
+    def add_session_comment(issue: dict, agent: str, email: str | None, session_id: str) -> list[str]:
+        """Record a new session of ``agent`` on the issue. A comment that Linear refuses is a warning, not an error:
+        the agent already runs."""
+        comment = session_comment(agent, email, session_id, datetime.now(stats.local_tz()))
         client = linear_factory()
         try:
             client.create_comment(issue["id"], comment)
         except LinearError as exc:
-            return [f"The Claude session was not added to {issue['identifier']}: {exc}"]
+            return [f"The session was not added to {issue['identifier']}: {exc}"]
         finally:
             client.close()
         return []
@@ -1605,7 +1605,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def start_in_periscope(what: str, **start) -> dict:
         """Periscope's answer to a start, with its warning in ``warnings``. ``what`` names the start in the 409."""
         try:
-            result = periscope_call(lambda p: p.start(**start))
+            result = periscope_call(lambda p: p.start(**start, agent=settings.agent))
         except HTTPException as exc:
             if exc.status_code == 409:
                 raise HTTPException(409, f"Periscope is already starting {what}.")
@@ -1641,10 +1641,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.post("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
     def periscope_start(issue_id: str, body: PeriscopeStartIn) -> dict:
-        """Ask periscope to start Claude on the branch, or on the PR, with the prompt and a name from Haiku. A branch
-        start remembers the repo for the issue's project (or client); a PR start does not, because the PR chose
-        the repo. A Claude already on the branch is answered as mode "existing". Periscope's warning is the first
-        warning. A new Claude's session goes into a comment on the issue; a comment that fails is a warning."""
+        """Ask periscope to start the agent on the branch, or on the PR, with the prompt and a name from Haiku. A
+        branch start remembers the repo for the issue's project (or client); a PR start does not, because the PR
+        chose the repo. The agent already on the branch is answered as mode "existing". Periscope's warning is the
+        first warning. A new session goes into a comment on the issue, with the agent that periscope answers; a
+        comment that fails is a warning."""
         branch = body.branch.strip()
         if bool(branch) == (body.pr is not None):
             raise HTTPException(400, "Send a branch or a PR.")
@@ -1654,8 +1655,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             title=issue["title"], prompt=body.prompt, name=name_claude(issue["identifier"], issue["title"]))
         if body.pr is None:
             remember_repo(db, issue, body.repo)
+        agent = result.get("agent", "claude")             # an older periscope answers no agent: it started Claude
         if result.get("session_id"):
-            result["warnings"] += add_session_comment(issue, result.get("email"), result["session_id"])
+            result["warnings"] += add_session_comment(issue, agent, result.get("email"), result["session_id"])
+        elif result["mode"] == "spawned" and agent == "antigravity":
+            result["warnings"].append(f"Periscope found no Antigravity session, so {issue['identifier']} records none.")
         return result
 
     @app.post("/api/issues/{issue_id}/periscope/resume", dependencies=periscope_auth)
@@ -1737,7 +1741,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         result = start_in_claude_code(issue["identifier"], issue["title"], issue["identifier"], body.prompt,
                                       claude_code.find_or_add_worktree(body.repo, branch))
         remember_repo(db, issue, body.repo)
-        result["warnings"] += add_session_comment(issue, claude_code.account_email(settings), result["session_id"])
+        result["warnings"] += add_session_comment(issue, "claude", claude_code.account_email(settings),
+                                                  result["session_id"])
         return result
 
     # ---- Start in Cursor: the popover asks the Claude Code route above for its options ------------
@@ -1849,10 +1854,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.post("/api/pulls/{owner}/{name}/{number}/periscope", dependencies=periscope_auth)
     def pull_periscope_start(owner: str, name: str, number: int, body: PullPeriscopeStartIn) -> dict:
-        """Ask periscope to start Claude on the PR with the prompt and a name from Haiku: on pr-<N>, or on ``branch``
+        """Ask periscope to start the agent on the PR with the prompt and a name from Haiku: on pr-<N>, or on ``branch``
         for your own PR. With no worktree on ``branch``, the local branch first gets origin's commits, because periscope
         makes a branch that is not local from the default branch and does not fetch one that is. The repo is one of the
-        options, whose origin is the PR's repo. A Claude already on the branch is answered as mode "existing"."""
+        options, whose origin is the PR's repo. The agent already on the branch is answered as mode "existing"."""
         warnings = []
         if body.branch:
             found = pr_repos(periscope_call(lambda p: p.catalog()), f"{owner}/{name}", body.branch)

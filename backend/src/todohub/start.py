@@ -148,11 +148,13 @@ def remember_repo(db: DB, issue: dict, repo: str) -> None:
     db.set_meta(LAST_REPO_KEY, repo)
 
 
-def session_comment(email: str | None, session_id: str, now: datetime) -> str:
-    """The comment that records a new Claude session on an issue. ``latest_session`` reads it back."""
-    return (f"- Started: {now.replace(microsecond=0).isoformat()}\n"
-            f"- Claude account: {email or 'unknown'}\n"
-            f"- Claude session: `{session_id}`")
+def session_comment(agent: str, email: str | None, session_id: str, now: datetime) -> str:
+    """The comment that records a new session of ``agent`` on an issue. ``latest_session`` reads back a Claude one:
+    periscope resumes only Claude."""
+    started = f"- Started: {now.replace(microsecond=0).isoformat()}\n"
+    if agent == "antigravity":
+        return started + f"- Antigravity session: `{session_id}`"
+    return started + f"- Claude account: {email or 'unknown'}\n- Claude session: `{session_id}`"
 
 
 def latest_session(comments: list[dict]) -> dict | None:

@@ -139,23 +139,31 @@ NOW = datetime(2026, 11, 17, 14, 32, 5, 123456, tzinfo=timezone.utc)
 
 
 def test_session_comment_records_the_start_the_account_and_the_session():
-    assert session_comment("you@example.com", SID, NOW) == (
+    assert session_comment("claude", "you@example.com", SID, NOW) == (
         "- Started: 2026-11-17T14:32:05+00:00\n"
         "- Claude account: you@example.com\n"
         f"- Claude session: `{SID}`")
-    assert "- Claude account: unknown" in session_comment(None, SID, NOW)
+    assert "- Claude account: unknown" in session_comment("claude", None, SID, NOW)
+
+
+def test_an_antigravity_session_comment_is_not_offered_for_a_resume():
+    # Periscope resumes only Claude sessions.
+    body = session_comment("antigravity", None, SID, NOW)
+    assert body == f"- Started: 2026-11-17T14:32:05+00:00\n- Antigravity session: `{SID}`"
+    assert latest_session([{"body": body, "createdAt": "2026-11-17T19:32:05.000Z"}]) is None
 
 
 def test_latest_session_reads_what_session_comment_writes():
-    comments = [{"body": session_comment("you@example.com", SID, NOW), "createdAt": "2026-11-17T19:32:05.000Z"}]
+    comments = [{"body": session_comment("claude", "you@example.com", SID, NOW),
+                 "createdAt": "2026-11-17T19:32:05.000Z"}]
     assert latest_session(comments) == {"id": SID, "created": "2026-11-17T19:32:05.000Z", "email": "you@example.com"}
 
 
 def test_latest_session_is_the_newest_session_comment():
     comments = [
-        {"body": session_comment("you@example.com", SID, NOW), "createdAt": "2026-11-20T10:00:00.000Z"},
+        {"body": session_comment("claude", "you@example.com", SID, NOW), "createdAt": "2026-11-20T10:00:00.000Z"},
         {"body": "Looks good to me.", "createdAt": "2026-11-21T10:00:00.000Z"},
-        {"body": session_comment("you@example.com", OLD_SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"},
+        {"body": session_comment("claude", "you@example.com", OLD_SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"},
     ]
     assert latest_session(comments)["id"] == SID
     assert latest_session(comments[::-1])["id"] == SID   # newest by createdAt, not first in Linear's order
@@ -168,7 +176,7 @@ def test_latest_session_with_no_session_comment_is_none():
 
 
 def test_a_session_with_an_unknown_account_has_no_email():
-    comments = [{"body": session_comment(None, SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"}]
+    comments = [{"body": session_comment("claude", None, SID, NOW), "createdAt": "2026-11-17T10:00:00.000Z"}]
     assert latest_session(comments)["email"] is None
 
 
