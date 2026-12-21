@@ -58,6 +58,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - With **Hours** on in **Settings → You**, Wrap my day first asks how you spent the day. Each client has the hours that TodoHub estimates from your Claude Code prompts and the tickets you closed. Change the hours that are wrong, then click **Save and wrap my day**. **Skip** keeps the estimate.
 - **Client** and **Internal:** all your open Linear issues.
   - Your sub-issues sit under their parent. Click the count on a parent row, or press **→** and **←**, to show or hide them.
+- **Insights → Time** (with **Hours** on): your hours by client for a week or a month. Click a client to see its tickets. Click a day to answer for that day.
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.
 - **?** shows every keyboard shortcut.
 

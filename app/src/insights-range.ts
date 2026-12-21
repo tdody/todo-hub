@@ -17,6 +17,20 @@ export const addDays = (day: string, n: number) => new Date(at(day) + n * 864e5)
 export const monday = (day: string) => addDays(day, -((new Date(at(day)).getUTCDay() + 6) % 7));
 export const weeksBetween = (from: string, to: string) => Math.round((at(to) - at(from)) / (7 * 864e5));
 
+/** A week (Monday to Sunday) or a calendar month, and the first day of the same period before it. */
+export interface Period { start: string; end: string; before: string }
+
+/** The period ``back`` steps before the one of ``today``. */
+export function periodOf(span: "week" | "month", back: number, today: string): Period {
+  if (span === "week") {
+    const start = addDays(monday(today), -7 * back);
+    return { start, end: addDays(start, 6), before: addDays(start, -7) };
+  }
+  const d = new Date(at(today));
+  const first = (n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back + n, 1)).toISOString().slice(0, 10);
+  return { start: first(0), end: addDays(first(1), -1), before: first(-1) };
+}
+
 /** The weeks of ``range``. A quarter is the weeks that start in it; this quarter is the one this week started in. */
 export function weeksOf(range: Range, today: string): Weeks {
   const thisWeek = monday(today), current = range.back === 0;

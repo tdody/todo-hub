@@ -3,6 +3,7 @@
 import { api } from "./api";
 import type { HoursDay } from "./api";
 import { h, modal } from "./dom";
+import { localToday } from "./issues";
 import {
   addGroup, clampHours, createStepLifecycle, formatHours, meetingMinutes, missingClients, savePayload, source, sources,
   startHours, stepState, stepTotal,
@@ -13,12 +14,14 @@ export interface HoursCtx {
   clients: string[];                      // your client labels, for "Add a client…"
   toast: (message: string) => void;
   fail: (e: unknown) => void;
+  saved?: () => void;                     // after a save
 }
 
 /** Opens the step for ``day``. With ``wrap``, the day wraps when the step closes: saved, skipped or not read. */
 export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
   let fields = new Map<string, number>();             // client -> the hours in its field
   let estimated = new Set<string>();                  // clients present in d.rows (0 overrides their estimate)
+  const date = new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
   const body = h("div", { class: "hours-step" }, h("p", { class: "muted" }, "Reading your day…"));
   const save = h("button", { class: "primary", disabled: true }, wrap ? "Save and wrap my day" : "Save", h("kbd", {}, "↵"));
 
@@ -30,7 +33,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
     const open = new Set<string>(), total = h("b", {});
     const minutes = meetingMinutes(d.meetings);
     const tally = () => { total.textContent = formatHours(stepTotal(fields.values())); };
-    const intro = h("p", {}, `${new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}. `
+    const intro = h("p", {}, `${date}. `
       + (d.rows.length ? `The estimate is ${formatHours(estimateTotal)} hours, from your prompts and the tickets you closed. Change the hours that are wrong.`
         : `${d.error ? "" : "TodoHub found no trace of your work for this day. "}Add your clients and their hours.`));
     // Keep the alert node stable outside the redrawn table so screen readers announce it once on load.
@@ -88,7 +91,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
     {
       onFill: fill,
       onSaving: (saving) => { save.disabled = saving; },
-      onSaved: () => { if (!wrap) ctx.toast("Hours saved."); },
+      onSaved: () => { if (!wrap) ctx.toast("Hours saved."); ctx.saved?.(); },
       onFail: ctx.fail,
       onClose: () => { closeModal(); wrap?.(); },
     },
@@ -100,7 +103,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
       void life.submit(savePayload(fields, estimated));
     }
   };
-  closeModal = modal("How did you spend today?", body, [
+  closeModal = modal(`How did you spend ${day === localToday() ? "today" : date}?`, body, [
     h("span", { class: "muted small" }, wrap ? "A day you skip keeps the estimate." : "A client you set to 0 leaves the day."),
     h("span", { class: "spacer" }), ...(wrap ? [h("button", { class: "ghost", onclick: () => life.close() }, "Skip")] : []), save],
     "hours-dialog", () => life.close());

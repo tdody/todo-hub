@@ -1,19 +1,22 @@
-// The hours of a day, grouped and managed for the hours step without the DOM, so node --test can check it
+// The hours of a day, grouped and managed for the hours step, and of a period, for Insights → Time, without the DOM, so node --test can check it
 // (app/test/hours-rows.test.ts). Uses type-only imports from ./api, which Node strips.
-import type { AgendaEvent, HoursDay, HoursRow } from "./api";
+import type { AgendaEvent, HoursDay, HoursRow, ReportRow } from "./api";
 
-export interface ClientHours { client: string; hours: number; rows: HoursRow[] }
+export interface ClientHours<R extends HoursRow = HoursRow> { client: string; hours: number; rows: R[] }
+/** A ticket or a folder over a period. Hours you gave with no trace have neither. */
+export interface WorkItem { identifier: string; folder: string; title: string; hours: number; prompts: number; days: number }
+export interface ClientReport { client: string; hours: number; confirmed: number; tickets: number; items: WorkItem[] }
 
 export const INTERNAL = "Internal", NO_TICKET = "No ticket";
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const groupRank = (client: string) => [INTERNAL, NO_TICKET].indexOf(client);
-const sortGroups = (groups: ClientHours[]) =>
+const sortGroups = <G extends { client: string; hours: number }>(groups: G[]) =>
   groups.sort((a, b) => groupRank(a.client) - groupRank(b.client) || b.hours - a.hours);
 
-/** A day's rows by client: the clients by hours, then Internal, then No ticket. */
-export function byClient(rows: HoursRow[]): ClientHours[] {
-  const groups = new Map<string, ClientHours>();
+/** Rows by client: the clients by hours, then Internal, then No ticket. */
+export function byClient<R extends HoursRow>(rows: R[]): ClientHours<R>[] {
+  const groups = new Map<string, ClientHours<R>>();
   for (const r of rows) {
     const g = groups.get(r.client) ?? groups.set(r.client, { client: r.client, hours: 0, rows: [] }).get(r.client)!;
     g.hours += r.hours;
@@ -120,4 +123,40 @@ export const source = (r: HoursRow) => (r.kind === "assumed" ? "No trace: the de
 export function meetingMinutes(meetings: Pick<AgendaEvent, "start" | "end">[]): number {
   const minutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
   return meetings.reduce((n, m) => n + (m.end ? Math.max(0, minutes(m.end) - minutes(m.start)) : 0), 0);
+}
+
+/** A period's rows by client, each with its tickets and folders, the most hours first. */
+export function reportByClient(rows: ReportRow[]): ClientReport[] {
+  return byClient(rows).map((g) => {
+    const items = new Map<string, WorkItem & { on: Set<string> }>();
+    for (const r of g.rows) {
+      const key = r.identifier || r.folder;
+      const item = items.get(key) ?? items.set(key, { identifier: r.identifier, folder: r.folder, title: r.title, hours: 0, prompts: 0, days: 0, on: new Set() }).get(key)!;
+      item.hours += r.hours;
+      item.prompts += r.prompts;
+      item.days = item.on.add(r.day).size;
+    }
+    return { client: g.client, hours: g.hours, confirmed: g.rows.reduce((n, r) => n + (r.confirmed ? r.hours : 0), 0),
+      tickets: [...items.values()].filter((i) => i.identifier).length,
+      items: [...items.values()].map(({ on, ...item }) => item).sort((a, b) => b.hours - a.hours) };
+  });
+}
+
+/** Where the hours of a ticket or a folder come from. */
+export const itemSource = (i: WorkItem) => (i.prompts ? `${count(i.prompts, "prompt")} on ${count(i.days, "day")}`
+  : i.identifier ? "No trace: the default, 15 min" : "No trace: hours you gave");
+
+/** Hours to one decimal, as the report shows them. */
+export const tenths = (hours: number) => String(Math.round(hours * 10) / 10);
+
+/** "About 41.2 hours this week: 14.5 for 4 clients. Globex has the most: 8.6. You answered 4 of 5 days in Wrap my day."
+ *  ``days``: the days with hours; ``answered``: how many of them have an answer. */
+export function reportLead(groups: ClientReport[], when: string, answered: number, days: number): string {
+  if (!groups.length) return `TodoHub found no trace of your work ${when}.`;
+  const total = groups.reduce((n, g) => n + g.hours, 0), clients = groups.filter((g) => groupRank(g.client) < 0);
+  const forClients = clients.reduce((n, g) => n + g.hours, 0);
+  return [`About ${tenths(total)} hours ${when}${!clients.length ? ", none for a client."
+    : `: ${tenths(forClients)} for ${clients.length === 1 ? clients[0].client : `${clients.length} clients`}.`}`,
+  clients.length > 1 ? `${clients[0].client} has the most: ${tenths(clients[0].hours)}.` : "",
+  `You answered ${answered} of ${count(days, "day")} in Wrap my day.`].filter(Boolean).join(" ");
 }

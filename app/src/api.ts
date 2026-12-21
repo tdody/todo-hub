@@ -474,6 +474,17 @@ export interface HoursRow {
 }
 
 /** For the hours step: a day's estimate, the hours you gave for it, and its meetings with people from outside. */
+/** A row of the report: a day's row with your answer applied. */
+export interface ReportRow extends HoursRow { day: string; confirmed: boolean }
+
+/** For Insights → Time: the rows of a period with your answers applied. */
+export interface HoursReport {
+  rows: ReportRow[];
+  answered: string[];                  // the days with an answer
+  folders: Record<string, string>;     // folder -> the client you chose for it and the folders in it
+  error: string | null;                // why the estimate could not be brought up to date; the rows are the stored ones
+}
+
 export interface HoursDay {
   rows: HoursRow[];
   answers: Record<string, number>;     // client -> hours
@@ -974,6 +985,9 @@ export const api = {
   rangeCost: (weeks: number, end: string) => call<RangeCost>("GET", `/api/stats/cost?weeks=${weeks}&end=${end}`),
   todayStats: () => call<TodayStats>("GET", "/api/stats/today"),
   hoursDay: (day: string) => call<HoursDay>("GET", `/api/hours/day?day=${day}`),
+  hours: (start: string, end: string) => call<HoursReport>("GET", `/api/hours?start=${start}&end=${end}`),
+  /** The client of the prompts typed on no ticket in a folder and the folders in it; null removes the choice. */
+  setWorkFolder: (folder: string, client: string | null) => call<{ folders: Record<string, string> }>("PUT", "/api/hours/folder", { folder, client }),
   /** Your hours for a day, by client; they replace the day's earlier answers. */
   setHoursDay: (day: string, hours: Record<string, number>) => call<{ answers: Record<string, number> }>("PUT", "/api/hours/day", { day, hours }),
   approval: (weeks: number, end: string) => call<ByList<ApprovalStats>>("GET", `/api/stats/approval?weeks=${weeks}&end=${end}`),

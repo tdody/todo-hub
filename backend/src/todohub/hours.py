@@ -185,12 +185,16 @@ def bring_up_to_date(db: DB, settings: Settings, linear: Linear, first: date, la
 
 
 def stored(db: DB, first: date, last: date, client_side: bool = True) -> dict[str, list[dict]]:
-    """The stored estimate of each day from ``first`` to ``last``. A folder's client is the one you chose for it, else
-    ``NO_TICKET``. When ``client_side`` is off, every non-``NO_TICKET`` client projects to ``INTERNAL``."""
+    """The stored estimate of each day from ``first`` to ``last``. A folder's client is the one you chose for it, or
+    for the nearest folder that contains it, else ``NO_TICKET``. When ``client_side`` is off, every non-``NO_TICKET``
+    client projects to ``INTERNAL``."""
     folders = db.get_meta("work_folders", {})
     by_day = defaultdict(list)
     for r in db.work_hours(first.isoformat(), last.isoformat()):
-        client = r["client"] or folders.get(r["folder"], NO_TICKET)
+        chosen = r["folder"]
+        while chosen and chosen not in folders:
+            chosen = chosen.rpartition("/")[0]
+        client = r["client"] or folders.get(chosen, NO_TICKET)
         if not client_side and client != NO_TICKET:
             client = INTERNAL
         by_day[r.pop("day")].append({**r, "client": client})
