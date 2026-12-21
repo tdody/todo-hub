@@ -8,6 +8,7 @@ import {
   startHours, stepState, stepTotal,
 } from "./hours-rows";
 import type { ClientHours } from "./hours-rows";
+import { localToday } from "./issues";
 
 export interface HoursCtx {
   clients: string[];                      // your client labels, for "Add a client…"
@@ -15,8 +16,9 @@ export interface HoursCtx {
   fail: (e: unknown) => void;
 }
 
-/** Opens the step for ``day``. With ``wrap``, the day wraps when the step closes: saved, skipped or not read. */
-export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
+/** Opens the step for ``day``. With ``wrap``, the day wraps when the step closes: saved, skipped or not read.
+ *  ``onSaved`` runs after ``PUT /api/hours/day`` succeeds. */
+export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void, onSaved?: () => void) {
   let fields = new Map<string, number>();             // client -> the hours in its field
   let estimated = new Set<string>();                  // clients present in d.rows (0 overrides their estimate)
   const body = h("div", { class: "hours-step" }, h("p", { class: "muted" }, "Reading your day…"));
@@ -88,7 +90,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
     {
       onFill: fill,
       onSaving: (saving) => { save.disabled = saving; },
-      onSaved: () => { if (!wrap) ctx.toast("Hours saved."); },
+      onSaved: () => { onSaved?.(); if (!wrap) ctx.toast("Hours saved."); },
       onFail: ctx.fail,
       onClose: () => { closeModal(); wrap?.(); },
     },
@@ -100,7 +102,10 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
       void life.submit(savePayload(fields, estimated));
     }
   };
-  closeModal = modal("How did you spend today?", body, [
+  const heading = wrap || day === localToday()
+    ? "How did you spend today?"
+    : `How did you spend ${new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}?`;
+  closeModal = modal(heading, body, [
     h("span", { class: "muted small" }, wrap ? "A day you skip keeps the estimate." : "A client you set to 0 leaves the day."),
     h("span", { class: "spacer" }), ...(wrap ? [h("button", { class: "ghost", onclick: () => life.close() }, "Skip")] : []), save],
     "hours-dialog", () => life.close());

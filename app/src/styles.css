@@ -1519,6 +1519,55 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .hours-dialog .dialog-actions button { flex: none; white-space: nowrap; }
 .hours-dialog .primary kbd { margin-left: 6px; background: color-mix(in srgb, var(--accent-ink) 18%, var(--accent)); border-color: transparent; color: var(--accent-ink); }
 
+/* Insights → Time tab: period controls, week day-strip, client hours table, stacked bar, rules (hours-time-view.ts). */
+.tm-step { display: inline-flex; align-items: center; gap: 6px; }
+.tm-label { font-size: 13px; font-variant-numeric: tabular-nums; min-width: 150px; text-align: center; white-space: nowrap; }
+.tm-label b { font-weight: 600; }
+.tm-label span { color: var(--muted); margin-left: 6px; font-size: 12px; }
+.tm-days { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 10px; font-size: 12px; color: var(--muted); }
+.tm-day { border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted);
+  font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.tm-day:hover { background: var(--surface-2); color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.tm-day.done { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.tm-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tm-dot { color: var(--muted); opacity: .6; }
+table.tm { table-layout: fixed; }
+table.tm th.num, table.tm td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.tm th:first-child { width: 30%; }
+table.tm th.tm-barcol { width: 22%; }
+table.tm tr.tm-group { cursor: pointer; }
+table.tm tr.tm-group:hover td { background: var(--surface-2); }
+table.tm tr.tm-group td:first-child { font-weight: 600; }
+table.tm tr.tm-group .link-btn { display: inline-flex; align-items: baseline; max-width: 100%; text-align: left; font: inherit; color: inherit; }
+table.tm .tm-caret { flex: none; display: inline-block; width: 14px; color: var(--muted); font-size: 10px; }
+table.tm tr.tm-warn td:first-child { color: var(--warn-ink); }
+table.tm tr.tm-sub td { color: var(--muted); font-size: 12px; }
+table.tm tr.tm-sub td:first-child { padding-left: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.tm tr.tm-sub td:first-child b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+table.tm .tm-why-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+table.tm .tm-why-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+select.tm-assign { max-width: 100%; flex: none; margin-left: auto; font: inherit; font-size: 12px; color: var(--muted);
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface); padding: 1px 6px; cursor: pointer; }
+select.tm-assign:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--ink); }
+select.tm-assign:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+table.tm tr.total td { font-weight: 700; border-bottom: 0; }
+.tm-bar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; min-width: 2px; width: calc(100% * var(--w)); }
+.tm-bar i { display: block; height: 100%; }
+.tm-measured, .key.tm-measured { background: var(--accent); }
+.tm-assumed, .key.tm-assumed { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--muted); }
+.tm-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0 2px; }
+dl.tm-rules { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 6px 0 0; font-size: 13px; }
+dl.tm-rules dt { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+dl.tm-rules dd { margin: 0; color: var(--muted); }
+@container (max-width: 680px) {
+  table.tm th:first-child { width: 28%; }
+  table.tm th.tm-barcol { width: 12%; }
+  table.tm th, table.tm td { padding-left: 4px; padding-right: 4px; }
+  dl.tm-rules { grid-template-columns: 1fr; gap: 2px 0; }
+  dl.tm-rules dd { margin-bottom: 6px; }
+}
+
 /* The weekly check-in dialog. */
 .checkin { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
 .checkin > p { margin: 0; }

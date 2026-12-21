@@ -4,6 +4,8 @@
 import { api, ApiError } from "./api";
 import type { ApprovalStats, ByList, Digest, Issue, IssueStats, IssueWeeks, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
 import { h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
+import type { HoursCtx } from "./hours";
+import { invalidateTime, timeControls, timeKey, timeView } from "./hours-time-view";
 import { addDays, monday, weeksBetween, weeksOf } from "./insights-range";
 import { linesByRepo, scaleTop } from "./insights-lines";
 import type { Range, Weeks } from "./insights-range";
@@ -12,7 +14,16 @@ import { currentSides } from "./settings";
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
 /** How Insights redraws and opens the rest of the app, and your open issues. */
-export type InsightsCtx = { rerender: () => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[] };
+export type InsightsCtx = {
+  rerender: () => void;
+  go: GoTab;
+  pickClient: (name: string) => void;
+  pickProject: (name: string) => void;
+  issues: Issue[];
+  hoursCtx: () => HoursCtx;
+  toast: (message: string) => void;
+  fail: (e: unknown) => void;
+};
 type Side = "all" | "client" | "dev";
 
 const SIDES: [Side, string][] = [["all", "All"], ["client", "Client"], ["dev", "Internal"]];
@@ -20,7 +31,8 @@ const LENGTHS = [4, 8, 13];                  // "Last N weeks" in the range menu
 const DIGEST_WEEKS = 26;                     // how far back /api/digest goes
 
 let ctx: InsightsCtx;
-let mode: "overview" | "digest" = loadPref("todohub.insightsView") === "digest" ? "digest" : "overview";
+const savedView = loadPref("todohub.insightsView");
+let mode: "overview" | "digest" | "time" = savedView === "digest" || savedView === "time" ? savedView : "overview";
 let side: Side = SIDES.find(([id]) => id === loadPref("todohub.insightsSide"))?.[0] ?? "all";
 let range: Range = { kind: "last", weeks: LENGTHS.find((n) => String(n) === loadPref("todohub.insightsWeeks")) ?? 8, back: 0 };
 const ISSUE_VIEWS = ["opened", "still_open", "close_days"] as const;
@@ -835,9 +847,14 @@ function controls(): HTMLElement {
       step(1)));
 }
 
-/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest. */
+const activeMode = (): typeof mode => (mode === "time" && !currentSides().hours ? "overview" : mode);
+
+/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest.
+ *  Time's keys: 1 2 switch Week and Month, [ and ] step the period. */
 export function insightsKey(e: KeyboardEvent): boolean {
-  if (mode !== "overview" || e.metaKey || e.ctrlKey || e.altKey) return false;
+  const cur = activeMode();
+  if (cur === "time") return timeKey(e, ctx.rerender);
+  if (cur !== "overview" || e.metaKey || e.ctrlKey || e.altKey) return false;
   const at = ["1", "2", "3"].indexOf(e.key);
   const week = document.activeElement?.closest(".chart .drill");
   const next = e.key === "ArrowLeft" ? week?.previousElementSibling : e.key === "ArrowRight" ? week?.nextElementSibling : null;
@@ -853,13 +870,18 @@ export function insightsKey(e: KeyboardEvent): boolean {
 
 export function insightsView(c: InsightsCtx): HTMLElement {
   ctx = c;
-  const tab = (id: "overview" | "digest", label: string) => ({ id, label, on: mode === id, select: () => setMode(id) });
+  const cur = activeMode();
+  const tab = (id: "overview" | "digest" | "time", label: string) => ({ id, label, on: cur === id, select: () => setMode(id) });
+  const tabs = [tab("overview", "Overview"), tab("digest", "Weekly digest"), ...(currentSides().hours ? [tab("time", "Time")] : [])];
   return h("div", { class: "insights-wrap" },
-    pageHead("Insights", { tabs: [tab("overview", "Overview"), tab("digest", "Weekly digest")], right: mode === "overview" ? controls() : "" }),
-    mode === "digest" ? digestView() : overview());
+    pageHead("Insights", { tabs, right: cur === "overview" ? controls() : cur === "time" ? timeControls(ctx.rerender) : "" }),
+    cur === "digest" ? digestView()
+      : cur === "time" ? timeView({ rerender: ctx.rerender, hoursCtx: ctx.hoursCtx, toast: ctx.toast, fail: ctx.fail })
+      : overview());
 }
 
 export function invalidateInsights() {
   for (const loaded of loads.values()) loaded.at = 0;
   digests.clear();
+  invalidateTime();
 }

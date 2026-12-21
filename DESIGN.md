@@ -661,6 +661,7 @@ Each chart sits in a panel (Paper, Hairline border, 8px corners): a 14px heading
 - **Rate** (Approval rate, On time): a 2px accent line from 0 to 100% with a ring at each week and grid lines at 0, 50 and 100%; a week with nothing to count has no ring, and the line breaks there.
 - **Keyboard:** the last week of each chart is the chart's one Tab stop; ← and → go to the other weeks and Enter opens the week. The focused week has the hover tint and a 2px accent outline.
 - **Toggle** (Issues): the segmented control of the Group control, at the right end of the heading's line. It redraws only its panel.
+- **Time** (Insights → Time, when Hours is on): a **Week · Month** segmented control with `‹`/`›` period arrows on the tab line, four tiles, a By client table with 10px stacked bars (Confirmed in `--accent`, Estimate only in 135° hatched `--muted` with a 1px inset border), a Week day-strip of rounded pills (accent tint when answered), read-only expandable ticket rows with `Belongs to…` folder pickers on **No ticket**, and a two-column `<dl>` (`How the hours are estimated`) that collapses to one column below 680px.
 
 ### The Today Sky (signature)
 

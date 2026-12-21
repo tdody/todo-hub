@@ -481,6 +481,19 @@ export interface HoursDay {
   error: string | null;                // why the day could not be estimated now; the rows are the stored ones
 }
 
+/** One row in GET /api/hours: a day's ticket, folder, or answer-only row with answers already applied. */
+export interface HoursReportRow extends HoursRow {
+  day: string;                         // YYYY-MM-DD
+  confirmed: boolean;
+}
+
+/** For Insights → Time: every row across [start, end] with answers applied, plus which days have answers. */
+export interface HoursReport {
+  rows: HoursReportRow[];
+  answered: string[];
+  error: string | null;
+}
+
 /** Settings → You → Your work. Internal (the issues with no client label) is always on. */
 export interface Sides {
   client_side: boolean;           // the Client tab, the client balance and meeting prep; off, every issue is Internal
@@ -976,6 +989,11 @@ export const api = {
   hoursDay: (day: string) => call<HoursDay>("GET", `/api/hours/day?day=${day}`),
   /** Your hours for a day, by client; they replace the day's earlier answers. */
   setHoursDay: (day: string, hours: Record<string, number>) => call<{ answers: Record<string, number> }>("PUT", "/api/hours/day", { day, hours }),
+  /** For Insights → Time: every row from start to end with your answers applied. */
+  hoursReport: (start: string, end: string) => call<HoursReport>("GET", `/api/hours?start=${start}&end=${end}`),
+  /** Assign a ticketless folder to a client (or null to return it to No ticket) across all days. */
+  setWorkFolder: (folder: string, client: string | null) =>
+    call<{ folders: Record<string, string> }>("PUT", "/api/hours/folder", { folder, client }),
   approval: (weeks: number, end: string) => call<ByList<ApprovalStats>>("GET", `/api/stats/approval?weeks=${weeks}&end=${end}`),
   digest: (week = 0) => call<Digest>("GET", `/api/digest?week=${week}`),
   runs: (limit: number) => call<Run[]>("GET", `/api/runs?limit=${limit}`),
