@@ -3,7 +3,10 @@
 import { api } from "./api";
 import type { HoursDay } from "./api";
 import { h, modal } from "./dom";
-import { byClient, INTERNAL, meetingMinutes, source, sources, startHours } from "./hours-rows";
+import {
+  addGroup, clampHours, createStepLifecycle, formatHours, meetingMinutes, missingClients, savePayload, source, sources,
+  startHours, stepState, stepTotal,
+} from "./hours-rows";
 import type { ClientHours } from "./hours-rows";
 
 export interface HoursCtx {
@@ -12,40 +15,33 @@ export interface HoursCtx {
   fail: (e: unknown) => void;
 }
 
-const hrs = (n: number) => String(Math.round(n * 100) / 100);
-
 /** Opens the step for ``day``. With ``wrap``, the day wraps when the step closes: saved, skipped or not read. */
 export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
-  const fields = new Map<string, number>();           // client -> the hours in its field
+  let fields = new Map<string, number>();             // client -> the hours in its field
+  let estimated = new Set<string>();                  // clients present in d.rows (0 overrides their estimate)
   const body = h("div", { class: "hours-step" }, h("p", { class: "muted" }, "Reading your day…"));
   const save = h("button", { class: "primary", disabled: true }, wrap ? "Save and wrap my day" : "Save", h("kbd", {}, "↵"));
-  const send = async () => {
-    save.disabled = true;
-    try {
-      await api.setHoursDay(day, Object.fromEntries(fields));
-      if (!wrap) ctx.toast("Hours saved.");
-      close();
-    } catch (e) {
-      save.disabled = false;
-      ctx.fail(e);
-    }
-  };
-  save.onclick = () => void send();
-  body.onkeydown = (e) => {
-    if (e.key === "Enter" && e.target instanceof HTMLInputElement && !save.disabled) { e.preventDefault(); void send(); }
-  };
-  const close = modal("How did you spend today?", body, [
-    h("span", { class: "muted small" }, wrap ? "A day you skip keeps the estimate." : "A client you set to 0 leaves the day."),
-    h("span", { class: "spacer" }), ...(wrap ? [h("button", { class: "ghost", onclick: () => close() }, "Skip")] : []), save],
-    "hours-dialog", wrap);
 
   const fill = (d: HoursDay) => {
-    const groups = byClient(d.rows), open = new Set<string>(), total = h("b", {});
-    for (const g of groups) fields.set(g.client, d.answers[g.client] ?? startHours(g.hours));
-    const add = (client: string, hours: number) => { groups.push({ client, hours: 0, rows: [] }); fields.set(client, hours); };
-    for (const [client, hours] of Object.entries(d.answers)) if (!groups.some((g) => g.client === client)) add(client, hours);
-    const estimate = groups.reduce((n, g) => n + startHours(g.hours), 0), minutes = meetingMinutes(d.meetings);
-    const tally = () => { total.textContent = hrs([...fields.values()].reduce((a, b) => a + b, 0)); };
+    const state = stepState(d.rows, d.answers);
+    fields = state.fields;
+    estimated = state.estimated;
+    const { groups, estimateTotal } = state;
+    const open = new Set<string>(), total = h("b", {});
+    const minutes = meetingMinutes(d.meetings);
+    const tally = () => { total.textContent = formatHours(stepTotal(fields.values())); };
+    const intro = h("p", {}, `${new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}. `
+      + (d.rows.length ? `The estimate is ${formatHours(estimateTotal)} hours, from your prompts and the tickets you closed. Change the hours that are wrong.`
+        : `${d.error ? "" : "TodoHub found no trace of your work for this day. "}Add your clients and their hours.`));
+    // Keep the alert node stable outside the redrawn table so screen readers announce it once on load.
+    const alert = d.error ? h("p", { class: "hours-err", role: "alert" }, `Couldn't estimate the day: ${d.error}`) : "";
+    const tableWrap = h("div", { class: "tbl-wrap" });
+    const meetingsLine = d.meetings.length
+      ? h("p", { class: "muted small" }, `Meetings with people from outside: ${d.meetings.map((m) => m.title).join(", ")}`
+        + `${minutes ? ` (${formatHours(minutes / 60)} h)` : ""}. They are not in the estimate.`)
+      : "";
+    body.replaceChildren(intro, alert, tableWrap, meetingsLine);
+
     const row = (g: ClientHours) => {
       const isOpen = open.has(g.client), from = g.rows.length ? sources(g) : "No trace: you added it";
       return [h("tr", { class: "hours-row", "data-client": g.client },
@@ -55,42 +51,58 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
         h("td", { class: "hours-from", title: from }, from),
         h("td", { class: "num" }, h("input", { type: "number", class: `hours-field${fields.get(g.client) === startHours(g.hours) ? "" : " edited"}`,
           step: "0.25", min: "0", max: "24", value: String(fields.get(g.client)), "aria-label": `Hours for ${g.client}`,
-          title: g.rows.length ? `The estimate is ${hrs(startHours(g.hours))}` : undefined,
+          title: g.rows.length ? `The estimate is ${formatHours(startHours(g.hours))}` : undefined,
           oninput: (e: Event) => {
             const field = e.target as HTMLInputElement;
-            fields.set(g.client, Math.min(24, Math.max(0, Number(field.value) || 0)));
+            fields.set(g.client, clampHours(field.value));
             field.classList.toggle("edited", fields.get(g.client) !== startHours(g.hours));
             tally();
           } }))),
       ...(isOpen ? g.rows.map((r) => h("tr", { class: "hours-sub" },
         h("td", { title: r.title }, h("b", {}, r.identifier || r.folder), r.title), h("td", { class: "hours-from" }, source(r)),
-        h("td", { class: "num" }, hrs(r.hours)))) : [])];
+        h("td", { class: "num" }, formatHours(r.hours)))) : [])];
     };
-    /** Draws the step again; the focus goes to ``what`` in the row of ``client`` (WebKit does not focus a clicked button). */
+    /** Draws the table again; the focus goes to ``what`` in the row of ``client`` (WebKit does not focus a clicked button). */
     const draw = (client?: string, what = "input") => {
-      const missing = [...ctx.clients, INTERNAL].filter((c) => !fields.has(c));
-      body.replaceChildren(
-        h("p", {}, `${new Date(`${day}T00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}. `
-          + (d.rows.length ? `The estimate is ${hrs(estimate)} hours, from your prompts and the tickets you closed. Change the hours that are wrong.`
-            : `${d.error ? "" : "TodoHub found no trace of your work for this day. "}Add your clients and their hours.`)),
-        d.error ? h("p", { class: "hours-err" }, `Couldn't estimate the day: ${d.error}`) : "",
-        h("div", { class: "tbl-wrap" }, h("table", { class: "stats hours" },
-          h("thead", {}, h("tr", {}, h("th", {}, "Client"), h("th", {}, "The estimate comes from"), h("th", { class: "num" }, "Hours"))),
-          h("tbody", {}, ...groups.flatMap(row),
-            h("tr", { class: "total" }, h("td", {}, "Total"),
-              h("td", {}, missing.length ? h("select", { class: "hours-add", "aria-label": "Add a client with no trace that day",
-                onchange: (e: Event) => { const client = (e.target as HTMLSelectElement).value; add(client, 0.5); draw(client); } },
-                h("option", { value: "" }, "Add a client…"), ...missing.map((c) => h("option", {}, c))) : ""),
-              h("td", { class: "num" }, total))))),
-        d.meetings.length ? h("p", { class: "muted small" }, `Meetings with people from outside: ${d.meetings.map((m) => m.title).join(", ")}`
-          + `${minutes ? ` (${hrs(minutes / 60)} h)` : ""}. They are not in the estimate.`) : "");
+      const missing = missingClients(ctx.clients, fields);
+      tableWrap.replaceChildren(h("table", { class: "stats hours" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Client"), h("th", {}, "The estimate comes from"), h("th", { class: "num" }, "Hours"))),
+        h("tbody", {}, ...groups.flatMap(row),
+          h("tr", { class: "total" }, h("td", {}, "Total"),
+            h("td", {}, missing.length ? h("select", { class: "hours-add", "aria-label": "Add a client with no trace that day",
+              onchange: (e: Event) => { const c = (e.target as HTMLSelectElement).value; addGroup(groups, fields, c, 0.5); draw(c); } },
+              h("option", { value: "" }, "Add a client…"), ...missing.map((c) => h("option", {}, c))) : ""),
+            h("td", { class: "num" }, total)))));
       tally();
-      const at = client ? [...body.querySelectorAll<HTMLElement>(".hours-row")].find((tr) => tr.dataset.client === client) : body;
-      at?.querySelector<HTMLElement>(what)?.focus();
+      const at = client ? [...tableWrap.querySelectorAll<HTMLElement>(".hours-row")].find((tr) => tr.dataset.client === client) : tableWrap;
+      (at?.querySelector<HTMLElement>(what) ?? tableWrap.querySelector<HTMLElement>("select") ?? save).focus();
     };
     save.disabled = false;
     draw();
   };
-  // The day is not read: say why, and Wrap my day goes on.
-  api.hoursDay(day).then((d) => { if (body.isConnected) fill(d); }, (e) => { close(); ctx.fail(e); });
+
+  let closeModal = () => {};
+  const life = createStepLifecycle(
+    () => api.hoursDay(day),
+    (payload) => api.setHoursDay(day, payload),
+    {
+      onFill: fill,
+      onSaving: (saving) => { save.disabled = saving; },
+      onSaved: () => { if (!wrap) ctx.toast("Hours saved."); },
+      onFail: ctx.fail,
+      onClose: () => { closeModal(); wrap?.(); },
+    },
+  );
+  save.onclick = () => void life.submit(savePayload(fields, estimated));
+  body.onkeydown = (e) => {
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement && !save.disabled) {
+      e.preventDefault();
+      void life.submit(savePayload(fields, estimated));
+    }
+  };
+  closeModal = modal("How did you spend today?", body, [
+    h("span", { class: "muted small" }, wrap ? "A day you skip keeps the estimate." : "A client you set to 0 leaves the day."),
+    h("span", { class: "spacer" }), ...(wrap ? [h("button", { class: "ghost", onclick: () => life.close() }, "Skip")] : []), save],
+    "hours-dialog", () => life.close());
+  life.start();
 }

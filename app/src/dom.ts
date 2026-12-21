@@ -45,11 +45,14 @@ export function link(text: string, url: string | null, cls = "link"): HTMLElemen
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /** A simple dialog over the page. Esc or the backdrop closes it, Tab stays inside it, and the focus goes back to where it was.
- *  ``onClose`` runs after each close. */
+ *  ``onClose`` runs once after the dialog closes. */
 export function modal(title: string, body: Node, actions: Node[] = [], cls = "", onClose?: () => void): () => void {
   const opener = document.activeElement as HTMLElement | null;     // the focus goes back there when it closes
   const openerKey = opener?.dataset.focus;                         // finds its copy after a re-render
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     overlay.remove();
     document.removeEventListener("keydown", onKey);
     const back = opener?.isConnected ? opener
@@ -81,7 +84,7 @@ export function modal(title: string, body: Node, actions: Node[] = [], cls = "",
   document.addEventListener("keydown", onKey);
   document.body.append(overlay);
   const firstInBody = body instanceof Element ? body.querySelector<HTMLElement>(FOCUSABLE) : null;
-  (firstInBody ?? dialog.querySelector<HTMLElement>(".dialog-actions button") ?? dialog).focus({ preventScroll: true });
+  (firstInBody ?? dialog.querySelector<HTMLElement>(".dialog-actions button:not(:disabled)") ?? dialog).focus({ preventScroll: true });
   return close;
 }
 

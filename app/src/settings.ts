@@ -229,7 +229,7 @@ function youSection(ctx: SettingsCtx): HTMLElement {
           (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
       side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor"),
       side("hours", "Hours", "an estimate of your hours by client, and a question in Wrap my day. TodoHub reads the prompts you typed "
-        + "in Claude Code's session files on this Mac. Nothing leaves the Mac")),
+        + "in Claude Code's session files on this Mac; only matched Linear issue IDs are sent to Linear to look up each ticket, and prompt text stays on the Mac")),
     field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
     field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
