@@ -5,53 +5,56 @@ import type { HoursReport } from "./api";
 import { copyText, h, loadPref, savePref } from "./dom";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
+import { INTERNAL, NO_TICKET } from "./hours-rows";
 import {
-  aggregateTime, copyReportText, hrs1, INTERNAL, itemSource, NO_TICKET, timeLead, timePeriod, weekDays,
+  aggregateTime, copyReportText, createTimeStore, hrs1, itemSource, timeLead, timePeriod, weekDays,
 } from "./hours-time";
 import type { TimeGroup, TimeItem, TimePeriod, TimeSummary, TimeUnit } from "./hours-time";
+import { panelHead, rangeStepButton, scrollToEl, tile } from "./insights-ui";
 import { localToday } from "./issues";
 import { currentSides } from "./settings";
 
 export interface TimeViewCtx {
   rerender: () => void;
   hoursCtx: () => HoursCtx;
-  toast: (message: string) => void;
-  fail: (e: unknown) => void;
 }
 
 const RULES: [string, string, string][] = [
   ["Estimate", "", "Prompts you typed in Claude Code (up to 15 min each), plus 15 min for a closed ticket with no trace."],
   ["Wrap my day", "", "Each evening, Wrap my day shows the day's estimate by client. Change the hours that are wrong and save."],
-  ["Confirmed", "tm-measured", "Hours from a day you answered. Your hours replace the estimate, and each client's tickets keep their shares."],
-  ["Estimate only", "tm-assumed", "Hours from a day you skipped or have not wrapped yet. The day stays in every report with its estimate."],
+  ["Confirmed", "tm-confirmed", "Hours from a day you answered. Your hours replace the estimate, and each client's tickets keep their shares."],
+  ["Estimate only", "tm-estimate", "Hours from a day you skipped or have not wrapped yet. The day stays in every report with its estimate."],
   ["No ticket", "", "Prompts in a folder with no ticket. Pick Belongs to… once to put that folder's hours on a client across all days."],
 ];
 
 const SUB_LIMIT = 8;
 
-let unit: TimeUnit = loadPref("todohub.timeUnit") === "month" ? "month" : "week";
-let back = 0;
-let gen = 0;
 const openClients = new Set<string>();
 const showAllClients = new Set<string>();
-const reports = new Map<string, { at: number; data?: HoursReport; error?: string }>();
+let redraw: () => void = () => {};
+
+const store = createTimeStore({
+  fetchReport: (start, end) => api.hoursReport(start, end),
+  onChange: () => redraw(),
+  initialUnit: loadPref("todohub.timeUnit") === "month" ? "month" : "week",
+  formatError: (e) => (e instanceof ApiError ? e.message : String(e)),
+});
 
 function setUnit(to: TimeUnit, rerender: () => void) {
-  if (unit === to) return;
-  unit = to;
-  back = 0;
-  savePref("todohub.timeUnit", to);
-  rerender();
+  redraw = rerender;
+  if (store.setUnit(to)) savePref("todohub.timeUnit", to);
 }
 
 function stepPeriod(delta: -1 | 1, rerender: () => void) {
-  if (back - delta < 0) return;
-  back -= delta;
-  rerender();
+  redraw = rerender;
+  store.step(delta);
 }
 
 /** Period controls on the Insights tab line when Time is active. */
 export function timeControls(rerender: () => void): HTMLElement {
+  redraw = rerender;
+  const unit = store.unit();
+  const back = store.back();
   const period = timePeriod(unit, back, localToday());
   const seg = (id: TimeUnit, label: string, key: string) =>
     h("button", {
@@ -59,18 +62,12 @@ export function timeControls(rerender: () => void): HTMLElement {
       title: `${label} view (${key})`, "data-focus": `time-unit-${id}`,
       onclick: () => setUnit(id, rerender),
     }, label);
-  const arrow = (d: -1 | 1) =>
-    h("button", {
-      type: "button", class: "ghost small-btn range-step", disabled: d > 0 && back === 0,
-      "aria-label": d < 0 ? "Earlier" : "Later", title: d < 0 ? "Earlier ( [ )" : "Later ( ] )",
-      "data-focus": `time-step-${d}`, onclick: () => stepPeriod(d, rerender),
-    }, d < 0 ? "‹" : "›");
   return h("span", { class: "insights-controls tm-controls" },
     h("span", { class: "segmented", role: "group", "aria-label": "Report by" }, seg("week", "Week", "1"), seg("month", "Month", "2")),
     h("span", { class: "tm-step" },
-      arrow(-1),
+      rangeStepButton(-1, false, "time-step--1", () => stepPeriod(-1, rerender)),
       h("span", { class: "tm-label" }, h("b", {}, period.name), h("span", {}, period.label)),
-      arrow(1)));
+      rangeStepButton(1, back === 0, "time-step-1", () => stepPeriod(1, rerender))));
 }
 
 /** Keyboard shortcuts on Insights → Time: 1/2 switch Week/Month, [ ] step earlier/later. */
@@ -86,28 +83,7 @@ export function timeKey(e: KeyboardEvent, rerender: () => void): boolean {
 }
 
 export function invalidateTime() {
-  gen += 1;
-  reports.clear();
-}
-
-async function loadReport(key: string, start: string, end: string, rerender: () => void) {
-  const g = gen;
-  try {
-    const data = await api.hoursReport(start, end);
-    if (g !== gen) return;
-    reports.set(key, { at: Date.now(), data });
-  } catch (e) {
-    if (g !== gen) return;
-    reports.set(key, { ...reports.get(key), at: Date.now(), error: e instanceof ApiError ? e.message : String(e) });
-  }
-  rerender();
-}
-
-function tile(label: string, value: string, sub: string, title: string, onClick?: () => void, tone = ""): HTMLElement {
-  return h("button", { type: "button", class: `tile ${tone}`.trim(), title, onclick: onClick ?? undefined },
-    h("span", { class: "tile-label" }, h("span", {}, label)),
-    h("span", { class: "tile-value" }, value),
-    sub ? h("span", { class: "tile-sub" }, sub) : "");
+  store.invalidate();
 }
 
 function pct(part: number, total: number): string {
@@ -116,18 +92,22 @@ function pct(part: number, total: number): string {
 
 function bar(g: TimeGroup, max: number): HTMLElement {
   const w = max > 0 ? g.hours / max : 0;
+  // Normalize segment flex weights to sum to 100 so rows under 1.0 h still fill 100% of .tm-bar.
+  const cf = g.hours > 0 ? (100 * g.confirmed) / g.hours : 0;
+  const ef = g.hours > 0 ? (100 * g.estimateOnly) / g.hours : 0;
   return h("span", {
     class: "tm-bar",
     style: `--w:${w}`,
     title: `${hrs1(g.confirmed)} h confirmed, ${hrs1(g.estimateOnly)} h estimate only`,
   },
-  g.confirmed > 0 ? h("i", { class: "tm-measured", style: `flex:${g.confirmed}` }) : "",
-  g.estimateOnly > 0 ? h("i", { class: "tm-assumed", style: `flex:${g.estimateOnly}` }) : "");
+  cf > 0 ? h("i", { class: "tm-confirmed", style: `flex:${cf}` }) : "",
+  ef > 0 ? h("i", { class: "tm-estimate", style: `flex:${ef}` }) : "");
 }
 
 function clientTable(agg: TimeSummary, ctx: TimeViewCtx): HTMLElement {
   const max = Math.max(0.01, ...agg.groups.map((g) => g.hours));
-  const folderChoices = [...ctx.hoursCtx().clients, INTERNAL];
+  const hctx = ctx.hoursCtx();
+  const folderChoices = [...hctx.clients, INTERNAL];
 
   const assignFolder = async (folder: string, target: string, sel: HTMLSelectElement) => {
     if (!target) return;
@@ -135,11 +115,11 @@ function clientTable(agg: TimeSummary, ctx: TimeViewCtx): HTMLElement {
     try {
       await api.setWorkFolder(folder, target);
       invalidateTime();
-      ctx.toast(`Hours in ${folder} now go to ${target}, across all days.`);
+      hctx.toast(`Hours in ${folder} now go to ${target}, across all days.`);
       ctx.rerender();
     } catch (e) {
       sel.disabled = false;
-      ctx.fail(e);
+      hctx.fail(e);
     }
   };
 
@@ -201,16 +181,16 @@ function clientTable(agg: TimeSummary, ctx: TimeViewCtx): HTMLElement {
           h("td", { colSpan: 6 },
             h("button", {
               type: "button", class: "link-btn",
-              onclick: () => { showAllClients.add(g.client); ctx.rerender(); },
+              onclick: () => {
+                showAllClients.add(g.client);
+                ctx.rerender();
+                document.querySelector<HTMLElement>(`[data-focus="time-client-${CSS.escape(g.client)}"]`)?.focus({ preventScroll: true });
+              },
             }, `+ ${rest} more (${hrs1(restHrs)} h)`))));
       }
     }
     return out;
   };
-
-  const allConfirmed = agg.confirmedHours;
-  const allEstimate = Math.max(0, agg.totalHours - allConfirmed);
-  const allTickets = agg.groups.reduce((n, g) => n + g.tickets, 0);
 
   return h("div", { class: "tbl-wrap" },
     h("table", { class: "stats tm" },
@@ -227,9 +207,9 @@ function clientTable(agg: TimeSummary, ctx: TimeViewCtx): HTMLElement {
           h("td", {}, "All"),
           h("td", { class: "num" }, hrs1(agg.totalHours)),
           h("td", {}),
-          h("td", { class: "num" }, allConfirmed >= 0.05 ? hrs1(allConfirmed) : "–"),
-          h("td", { class: "num" }, allEstimate >= 0.05 ? hrs1(allEstimate) : "–"),
-          h("td", { class: "num" }, allTickets ? String(allTickets) : "–")))));
+          h("td", { class: "num" }, agg.confirmedHours >= 0.05 ? hrs1(agg.confirmedHours) : "–"),
+          h("td", { class: "num" }, agg.estimateOnlyHours >= 0.05 ? hrs1(agg.estimateOnlyHours) : "–"),
+          h("td", { class: "num" }, agg.ticketCount ? String(agg.ticketCount) : "–")))));
 }
 
 function dayStrip(period: TimePeriod, today: string, data: HoursReport, ctx: TimeViewCtx): HTMLElement | "" {
@@ -241,65 +221,77 @@ function dayStrip(period: TimePeriod, today: string, data: HoursReport, ctx: Tim
       const btn = h("button", {
         type: "button",
         class: `tm-day${d.answered ? " done" : ""}`,
+        "data-focus": `time-day-${d.day}`,
         "aria-label": `Edit hours for ${full} (${d.answered ? "answered" : "not answered yet"})`,
         title: `Edit hours for ${full}`,
-        onclick: () => hoursStep(d.day, ctx.hoursCtx(), undefined, () => { invalidateTime(); ctx.rerender(); }),
+        onclick: () => hoursStep(d.day, ctx.hoursCtx(), { onSaved: () => { invalidateTime(); ctx.rerender(); } }),
       }, d.label, " ", h("span", { "aria-hidden": "true" }, d.answered ? "✓" : "–"));
       return i ? [h("span", { class: "tm-dot", "aria-hidden": "true" }, "·"), btn] : [btn];
     }));
 }
 
+function errorBanner(prefix: string, message: string, onRetry: () => void): HTMLElement {
+  return h("div", { class: "banner error", role: "alert" },
+    `${prefix}: ${message} `,
+    h("button", {
+      type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+      onclick: onRetry,
+    }, "Try again"));
+}
+
 /** Insights → Time view. */
 export function timeView(ctx: TimeViewCtx): HTMLElement {
+  redraw = ctx.rerender;
   const today = localToday();
-  const period = timePeriod(unit, back, today);
+  const unit = store.unit();
+  const period = timePeriod(unit, store.back(), today);
   const key = `${period.prevStart}:${period.fetchEnd}`;
-  if (Date.now() - (reports.get(key)?.at ?? 0) > 60_000) {
-    reports.set(key, { ...reports.get(key), at: Date.now() });
-    void loadReport(key, period.prevStart, period.fetchEnd, ctx.rerender);
-  }
-  const entry = reports.get(key);
+  store.ensure(key, period.prevStart, period.fetchEnd);
+  const entry = store.entry(key);
+  const retry = () => store.retry(key, period.prevStart, period.fetchEnd);
+
   if (!entry?.data) {
-    if (entry?.error) {
-      return h("div", { class: "banner error", role: "alert" },
-        `Couldn't load hours: ${entry.error} `,
-        h("button", {
-          type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
-          onclick: () => { reports.delete(key); ctx.rerender(); },
-        }, "Try again"));
-    }
+    if (entry?.error) return errorBanner("Couldn't load hours", entry.error, retry);
     return h("div", { class: "empty" }, h("p", { class: "muted" }, "Estimating hours…"));
   }
 
   const data = entry.data;
   const agg = aggregateTime(data.rows, data.answered, period);
   const clientSide = currentSides().client_side;
-  const scrollToTable = () => document.getElementById("panel-time")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const hctx = ctx.hoursCtx();
   const openLoose = () => {
-    if (agg.noTicketHours > 0) { openClients.add(NO_TICKET); ctx.rerender(); }
-    scrollToTable();
+    if (agg.noTicketHours > 0) {
+      openClients.add(NO_TICKET);
+      ctx.rerender();
+      const target = document.querySelector<HTMLElement>(`[data-focus="time-client-${CSS.escape(NO_TICKET)}"]`);
+      scrollToEl(target?.closest("tr") ?? target ?? document.getElementById("panel-time"), "center");
+      target?.focus({ preventScroll: true });
+    } else {
+      scrollToEl(document.getElementById("panel-time"), "start");
+    }
   };
 
   return h("div", { class: "insights" },
+    entry.error ? errorBanner("Couldn't refresh hours", entry.error, retry) : "",
     data.error ? h("div", { class: "banner error", role: "alert" }, `Couldn't refresh every day: ${data.error}`) : "",
     h("div", { class: "tiles" },
       tile("Hours", hrs1(agg.totalHours), `${hrs1(agg.prevHours)} in the ${unit} before`,
-        `Estimated and confirmed hours ${period.when}.`, scrollToTable),
+        `Estimated and confirmed hours ${period.when}.`, "panel-time", "", "", { focusId: "time-tile-hours" }),
       clientSide ? tile("Client work", hrs1(agg.clientHours), pct(agg.clientHours, agg.totalHours),
-        "Hours on your client-labeled tickets and client answers.", scrollToTable) : "",
+        "Hours on your client-labeled tickets and client answers.", "panel-time", "", "", { focusId: "time-tile-client" }) : "",
       tile("Confirmed", hrs1(agg.confirmedHours), pct(agg.confirmedHours, agg.totalHours),
-        "Hours from days you answered in Wrap my day.", scrollToTable),
+        "Hours from days you answered in Wrap my day.", "panel-time", "", "", { focusId: "time-tile-confirmed" }),
       tile("No ticket", hrs1(agg.noTicketHours), agg.noTicketHours ? "open the row to place it" : agg.totalHours ? "all placed" : "none",
-        "Prompts in folders that named no ticket.", openLoose, agg.noTicketHours ? "warn" : "")),
+        "Prompts in folders that named no ticket.", openLoose, agg.noTicketHours ? "warn" : "", "", { focusId: "time-tile-no-ticket" })),
 
     h("section", { class: "panel", id: "panel-time" },
-      h("div", { class: "panel-head" }, h("span", { class: "panel-title" }, h("h2", {}, "By client"))),
+      panelHead("By client"),
       h("p", { class: "lead" }, timeLead(agg, period, clientSide)),
       dayStrip(period, today, data, ctx),
       agg.groups.length
         ? h("div", { class: "legend" },
-            h("span", { class: "key tm-measured" }), "Confirmed in Wrap my day",
-            h("span", { class: "key tm-assumed" }), "Estimate only")
+            h("span", { class: "key tm-confirmed" }), "Confirmed in Wrap my day",
+            h("span", { class: "key tm-estimate" }), "Estimate only")
         : "",
       agg.groups.length
         ? clientTable(agg, ctx)
@@ -310,9 +302,9 @@ export function timeView(ctx: TimeViewCtx): HTMLElement {
           onclick: async () => {
             const { text, lines } = copyReportText(agg, period);
             if (await copyText(text)) {
-              ctx.toast(lines ? `Copied ${lines} ${lines === 1 ? "line" : "lines"} for ${period.name.toLowerCase()}.` : "Copied.");
+              hctx.toast(`Copied ${lines} ${lines === 1 ? "line" : "lines"} (${period.name}).`);
             } else {
-              ctx.fail("Couldn't copy to the clipboard.");
+              hctx.fail("Couldn't copy to the clipboard.");
             }
           },
         }, "Copy for the report"),
@@ -322,7 +314,7 @@ export function timeView(ctx: TimeViewCtx): HTMLElement {
             : "Click a client to see its tickets."))),
 
     h("section", { class: "panel" },
-      h("div", { class: "panel-head" }, h("span", { class: "panel-title" }, h("h2", {}, "How the hours are estimated"))),
+      panelHead("How the hours are estimated"),
       h("dl", { class: "tm-rules" },
         ...RULES.flatMap(([name, cls, text]) => [
           h("dt", {}, cls ? h("span", { class: `key ${cls}` }) : "", name),

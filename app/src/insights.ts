@@ -8,9 +8,12 @@ import type { HoursCtx } from "./hours";
 import { invalidateTime, timeControls, timeKey, timeView } from "./hours-time-view";
 import { addDays, monday, weeksBetween, weeksOf } from "./insights-range";
 import { linesByRepo, scaleTop } from "./insights-lines";
+import { panelHead, rangeStepButton, tile } from "./insights-ui";
 import type { Range, Weeks } from "./insights-range";
 import { localToday } from "./issues";
 import { currentSides } from "./settings";
+
+export { invalidateTime };
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
 /** How Insights redraws and opens the rest of the app, and your open issues. */
@@ -21,8 +24,6 @@ export type InsightsCtx = {
   pickProject: (name: string) => void;
   issues: Issue[];
   hoursCtx: () => HoursCtx;
-  toast: (message: string) => void;
-  fail: (e: unknown) => void;
 };
 type Side = "all" | "client" | "dev";
 
@@ -282,10 +283,6 @@ function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {
 const tag = (text: string, why: string, on = false) => h("span", { class: `panel-tag${on ? " on" : ""}`, title: why }, text);
 /** The list a filtered panel shows, when the filter is on. */
 const sideTag = () => (shownSide() === "all" ? "" : tag(shownSide() === "client" ? "Client" : "Internal", "This panel follows the filter.", true));
-
-function panelHead(title: string, tags: (Node | "")[] = [], right: Node | "" = ""): HTMLElement {
-  return h("div", { class: "panel-head" }, h("span", { class: "panel-title" }, h("h2", {}, title), ...tags), right);
-}
 
 /** Your open issues with a due date, in the list shown. */
 const dueOpen = (s: Slips) => (shownSide() === "all" ? s.checked : ctx.issues.filter((i) => i.due_date && i.list === shownSide()).length);
@@ -631,7 +628,7 @@ function overview(): HTMLElement {
           + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). The filter does not change it. "
           + "Per approved card = this cost ÷ the candidates you approved in these weeks. "
           + "Set a weekly cap in Settings → Schedule. Click for the sweep history.",
-        () => void showSweepHistory(), wc?.paused ? "warn" : "", "History ↗"),
+        () => void showSweepHistory(), wc?.paused ? "warn" : "", "History ↗", { dialog: true }),
     ),
     currentSides().client_side ? balancePanel(data.issues, w) : "",
     currentSides().client_side ? clientsPanel(data.issues, w, data.slips) : "",
@@ -641,19 +638,6 @@ function overview(): HTMLElement {
     slipsPanel(data.slips),
     approvalPanel(a, data.approvalBefore[s], w),
   );
-}
-
-/** A stat tile; clicking it scrolls to the panel with the detail. The tooltip says how it's counted. */
-function tile(label: string, value: string | Node, sub: string, definition: string, target: string | (() => void), tone = "", actionHint = ""): HTMLElement {
-  const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  return h("button", {
-    type: "button", class: `tile ${tone}`, title: definition,
-    "aria-haspopup": typeof target === "function" ? "dialog" : null,
-    onclick: typeof target === "function" ? target
-      : () => document.getElementById(target)?.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }),
-  }, h("span", { class: "tile-label" }, h("span", {}, label), actionHint ? h("span", { class: "tile-act" }, actionHint) : ""),
-    h("b", { class: "tile-value" }, value),
-    sub ? h("span", { class: "tile-sub" }, sub) : "");
 }
 
 
@@ -825,9 +809,7 @@ function stepRange(d: -1 | 1) {
 /** The filter and the range, on the tab line of Overview. */
 function controls(): HTMLElement {
   const w = weeksOf(range, localToday());
-  const step = (d: -1 | 1) => h("button", { type: "button", class: "ghost small-btn range-step", disabled: d > 0 && range.back === 0,
-    "aria-label": d < 0 ? "Earlier" : "Later", title: d < 0 ? "Earlier ( [ )" : "Later ( ] )", "data-focus": `insights-step-${d}`,
-    onclick: () => stepRange(d) }, d < 0 ? "‹" : "›");
+  const step = (d: -1 | 1) => rangeStepButton(d, d > 0 && range.back === 0, `insights-step-${d}`, () => stepRange(d));
   const pick = (name: string, to: Range) => {
     const on = JSON.stringify(to) === JSON.stringify(range);
     return h("button", { type: "button", role: "menuitemradio", class: on ? "on" : "", "aria-checked": String(on), onclick: () => setRange(to) }, name);
@@ -876,7 +858,7 @@ export function insightsView(c: InsightsCtx): HTMLElement {
   return h("div", { class: "insights-wrap" },
     pageHead("Insights", { tabs, right: cur === "overview" ? controls() : cur === "time" ? timeControls(ctx.rerender) : "" }),
     cur === "digest" ? digestView()
-      : cur === "time" ? timeView({ rerender: ctx.rerender, hoursCtx: ctx.hoursCtx, toast: ctx.toast, fail: ctx.fail })
+      : cur === "time" ? timeView({ rerender: ctx.rerender, hoursCtx: ctx.hoursCtx })
       : overview());
 }
 

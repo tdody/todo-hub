@@ -1,6 +1,8 @@
-// Insights → Time: period arithmetic, aggregation by client/ticket/folder, lead sentence, and report copy,
-// without the DOM, so node --test can check it (app/test/hours-time.test.ts).
-import type { HoursReportRow } from "./api";
+// Insights → Time: period arithmetic, aggregation by client/ticket/folder, report cache state,
+// lead sentence, and report copy, without the DOM, so node --test can check it (app/test/hours-time.test.ts).
+import type { HoursReport, HoursReportRow } from "./api";
+import { count, groupRank, INTERNAL, NO_TICKET } from "./hours-rows.ts";
+import { addDays, monday } from "./insights-range.ts";
 
 export type TimeUnit = "week" | "month";
 
@@ -25,7 +27,6 @@ export interface WeekDay {
 }
 
 export interface TimeItem {
-  key: string;
   kind: "ticket" | "folder" | "answer";
   identifier: string;
   folder: string;
@@ -33,7 +34,6 @@ export interface TimeItem {
   hours: number;
   confirmed: number;
   measuredHours: number;
-  assumedHours: number;
   prompts: number;
   days: number;
 }
@@ -54,22 +54,24 @@ export interface TimeSummary {
   clientHours: number;
   clientCount: number;
   confirmedHours: number;
+  estimateOnlyHours: number;
+  ticketCount: number;
   noTicketHours: number;
   answeredDays: string[];
   activeDays: number;
 }
 
-export const INTERNAL = "Internal", NO_TICKET = "No ticket";
+export interface ReportCacheEntry {
+  at: number;
+  data?: HoursReport;
+  error?: string;
+}
 
-const atUTC = (day: string) => Date.parse(`${day}T00:00:00Z`);
-const addDays = (day: string, n: number) => new Date(atUTC(day) + n * 864e5).toISOString().slice(0, 10);
-const monday = (day: string) => addDays(day, -((new Date(atUTC(day)).getUTCDay() + 6) % 7));
 const isoUTC = (year: number, month0: number, day: number) => new Date(Date.UTC(year, month0, day)).toISOString().slice(0, 10);
 const shortDate = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const shortWeekday = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Format hours to one decimal place (e.g. "8.6", "0.0"). */
 export const hrs1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
@@ -125,8 +127,6 @@ export function weekDays(period: TimePeriod, today: string, rows: HoursReportRow
   return out;
 }
 
-const groupRank = (client: string) => [INTERNAL, NO_TICKET].indexOf(client);
-
 /** Aggregate report rows (which may span ``prevStart..fetchEnd``) into per-client totals and ticket/folder items. */
 export function aggregateTime(rows: HoursReportRow[], answered: string[], period: TimePeriod): TimeSummary {
   const currentRows = rows.filter((r) => r.day >= period.start && r.day <= period.end);
@@ -134,8 +134,8 @@ export function aggregateTime(rows: HoursReportRow[], answered: string[], period
   const answeredDays = [...new Set(answered.filter((d) => d >= period.start && d <= period.end))].sort();
 
   interface AccItem {
-    key: string; kind: "ticket" | "folder" | "answer"; identifier: string; folder: string; title: string;
-    hours: number; confirmed: number; measuredHours: number; assumedHours: number; prompts: number; days: Set<string>;
+    kind: "ticket" | "folder" | "answer"; identifier: string; folder: string; title: string;
+    hours: number; confirmed: number; measuredHours: number; prompts: number; days: Set<string>;
   }
   const byClient = new Map<string, Map<string, AccItem>>();
   const activeDaySet = new Set<string>(answeredDays);
@@ -149,8 +149,8 @@ export function aggregateTime(rows: HoursReportRow[], answered: string[], period
     let item = items.get(key);
     if (!item) {
       item = {
-        key, kind, identifier: r.identifier, folder: r.folder, title: r.title,
-        hours: 0, confirmed: 0, measuredHours: 0, assumedHours: 0, prompts: 0, days: new Set(),
+        kind, identifier: r.identifier, folder: r.folder, title: r.title,
+        hours: 0, confirmed: 0, measuredHours: 0, prompts: 0, days: new Set(),
       };
       items.set(key, item);
     }
@@ -158,7 +158,6 @@ export function aggregateTime(rows: HoursReportRow[], answered: string[], period
     item.hours += r.hours;
     if (r.confirmed) item.confirmed += r.hours;
     if (r.kind === "measured") item.measuredHours += r.hours;
-    else if (r.kind === "assumed") item.assumedHours += r.hours;
     item.prompts += r.prompts;
     item.days.add(r.day);
   }
@@ -188,6 +187,8 @@ export function aggregateTime(rows: HoursReportRow[], answered: string[], period
   const namedClients = groups.filter((g) => g.client !== INTERNAL && g.client !== NO_TICKET);
   const clientHours = namedClients.reduce((n, g) => n + g.hours, 0);
   const confirmedHours = groups.reduce((n, g) => n + g.confirmed, 0);
+  const estimateOnlyHours = Math.max(0, totalHours - confirmedHours);
+  const ticketCount = groups.reduce((n, g) => n + g.tickets, 0);
   const noTicketHours = groups.find((g) => g.client === NO_TICKET)?.hours ?? 0;
 
   return {
@@ -197,6 +198,8 @@ export function aggregateTime(rows: HoursReportRow[], answered: string[], period
     clientHours,
     clientCount: namedClients.length,
     confirmedHours,
+    estimateOnlyHours,
+    ticketCount,
     noTicketHours,
     answeredDays,
     activeDays: activeDaySet.size,
@@ -206,8 +209,7 @@ export function aggregateTime(rows: HoursReportRow[], answered: string[], period
 /** Where a ticket, folder, or answer-only row's hours come from. */
 export function itemSource(item: TimeItem): string {
   if (item.kind === "answer") return "No trace: you gave these hours in Wrap my day";
-  if (item.kind === "folder") return `${count(item.prompts, "prompt")} on ${count(item.days, "day")}`;
-  if (item.measuredHours <= 0) return "No trace: the default, 15 min";
+  if (item.kind === "ticket" && item.measuredHours <= 0) return "No trace: the default, 15 min";
   return `${count(item.prompts, "prompt")} on ${count(item.days, "day")}`;
 }
 
@@ -234,4 +236,76 @@ export function copyReportText(agg: TimeSummary, period: TimePeriod): { text: st
     .filter((g) => g.client !== NO_TICKET)
     .map((g) => `${g.client}: ${hrs1(g.hours)} h`);
   return { text: [`${period.name} (${period.label})`, ...rows].join("\n"), lines: rows.length };
+}
+
+/** DOM-free state store for the Time tab: period selection, 60 s TTL cache, stale-while-revalidate invalidation, and error retention. */
+export function createTimeStore(opts: {
+  fetchReport: (start: string, end: string) => Promise<HoursReport>;
+  onChange: () => void;
+  initialUnit?: TimeUnit;
+  ttlMs?: number;
+  now?: () => number;
+  formatError?: (e: unknown) => string;
+}) {
+  const ttlMs = opts.ttlMs ?? 60_000;
+  const now = opts.now ?? (() => Date.now());
+  const formatError = opts.formatError ?? ((e: unknown) => (e instanceof Error ? e.message : String(e)));
+  const reports = new Map<string, ReportCacheEntry>();
+  let unit: TimeUnit = opts.initialUnit ?? "week";
+  let back = 0;
+  let gen = 0;
+
+  const ensure = (key: string, start: string, end: string): boolean => {
+    const t = now();
+    if (t - (reports.get(key)?.at ?? 0) <= ttlMs) return false;
+    reports.set(key, { ...reports.get(key), at: t });
+    const g = gen;
+    void opts.fetchReport(start, end).then(
+      (data) => {
+        if (g !== gen) return;
+        reports.set(key, { at: now(), data });
+        opts.onChange();
+      },
+      (e) => {
+        if (g !== gen) return;
+        reports.set(key, { ...reports.get(key), at: now(), error: formatError(e) });
+        opts.onChange();
+      },
+    );
+    return true;
+  };
+
+  return {
+    unit: () => unit,
+    back: () => back,
+    entry: (key: string) => reports.get(key),
+    setUnit: (to: TimeUnit): boolean => {
+      if (unit === to) return false;
+      unit = to;
+      back = 0;
+      opts.onChange();
+      return true;
+    },
+    step: (delta: -1 | 1): boolean => {
+      if (back - delta < 0) return false;
+      back -= delta;
+      opts.onChange();
+      return true;
+    },
+    ensure,
+    retry: (key: string, start: string, end: string) => {
+      const prev = reports.get(key);
+      if (prev?.data) reports.set(key, { at: 0, data: prev.data });
+      else reports.delete(key);
+      ensure(key, start, end);
+      opts.onChange();
+    },
+    invalidate: () => {
+      gen += 1;
+      for (const [k, e] of reports) {
+        if (e.data) e.at = 0;
+        else reports.delete(k);
+      }
+    },
+  };
 }

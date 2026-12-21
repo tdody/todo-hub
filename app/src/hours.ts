@@ -16,9 +16,14 @@ export interface HoursCtx {
   fail: (e: unknown) => void;
 }
 
-/** Opens the step for ``day``. With ``wrap``, the day wraps when the step closes: saved, skipped or not read.
- *  ``onSaved`` runs after ``PUT /api/hours/day`` succeeds. */
-export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void, onSaved?: () => void) {
+export interface HoursStepOpts {
+  wrap?: () => void;                      // if set, the day wraps when the step closes (saved, skipped, or not read)
+  onSaved?: () => void;                   // runs after PUT /api/hours/day succeeds
+}
+
+/** Opens the step for ``day``. With ``opts.wrap``, the day wraps when the step closes: saved, skipped or not read. */
+export function hoursStep(day: string, ctx: HoursCtx, opts: HoursStepOpts = {}) {
+  const { wrap, onSaved } = opts;
   let fields = new Map<string, number>();             // client -> the hours in its field
   let estimated = new Set<string>();                  // clients present in d.rows (0 overrides their estimate)
   const body = h("div", { class: "hours-step" }, h("p", { class: "muted" }, "Reading your day…"));

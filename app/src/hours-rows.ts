@@ -5,9 +5,9 @@ import type { AgendaEvent, HoursDay, HoursRow } from "./api";
 export interface ClientHours { client: string; hours: number; rows: HoursRow[] }
 
 export const INTERNAL = "Internal", NO_TICKET = "No ticket";
-const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-const groupRank = (client: string) => [INTERNAL, NO_TICKET].indexOf(client);
+export const groupRank = (client: string) => [INTERNAL, NO_TICKET].indexOf(client);
 const sortGroups = (groups: ClientHours[]) =>
   groups.sort((a, b) => groupRank(a.client) - groupRank(b.client) || b.hours - a.hours);
 

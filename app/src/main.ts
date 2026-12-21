@@ -10,7 +10,7 @@ import {
   sortDirTooltip,
 } from "./display";
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
-import { insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
+import { insightsKey, insightsView, invalidateInsights, invalidateTime, showSweepHistory } from "./insights";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
 import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
@@ -3154,7 +3154,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
         claudeBy(w?.made_at ?? null, b.wrapup_run, w ? "Redo" : `Ask ${agentName()} to wrap up`, (btn) => void rewrap(btn)),
         h("span", { class: "spacer" }),
         wrapped && currentSides().hours ? h("button", { class: "td-redo", title: "The hours you gave for today, by client",
-          onclick: () => hoursStep(b.day, hoursCtx(), undefined, invalidateInsights) }, "Hours") : "",
+          onclick: () => hoursStep(b.day, hoursCtx(), { onSaved: invalidateTime }) }, "Hours") : "",
         b.checkin ? h("button", { class: "td-redo", title: `Your mission check-in for this week, drafted by ${agentName()}, to paste into /mission-checkin`,
           onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
       h("div", { class: "tmr" }, h("b", {}, weekday(tomorrow)),
@@ -3181,7 +3181,7 @@ const hoursCtx = (): HoursCtx => ({ clients: currentSides().client_side ? state.
 /** The Wrap my day button and w. With Hours on, the hours step comes first, and the day wraps when it closes. */
 function wrapMyDay(b: Brief) {
   const duskHeight = document.querySelector<HTMLElement>(".td-sky.dusk")?.offsetHeight ?? 0;
-  if (currentSides().hours) hoursStep(b.day, hoursCtx(), () => void wrapDay(b, duskHeight), invalidateInsights);
+  if (currentSides().hours) hoursStep(b.day, hoursCtx(), { wrap: () => void wrapDay(b, duskHeight), onSaved: invalidateTime });
   else void wrapDay(b, duskHeight);
 }
 
@@ -4790,7 +4790,7 @@ function render() {
       : state.tab === "settings" ? settingsView(settingsCtx)
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
-      : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, pickProject, issues: state.issues, hoursCtx, toast, fail })
+      : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, pickProject, issues: state.issues, hoursCtx })
       : state.tab === "dev" && state.pickedProject ? configuredListView("project", "dev", state.pickedProject)
       : configuredListView(state.tab as "client" | "dev", state.tab as "client" | "dev");
   const y = state.tab === renderedTab ? scrollY : 0;   // WebKit resets the window's scroll when main's children change
