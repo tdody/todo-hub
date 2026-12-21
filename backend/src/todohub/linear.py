@@ -24,7 +24,7 @@ ISSUE_FIELDS = """
     projectMilestone { id name }
     parent { id identifier title }
     team { id }
-    labels { nodes { id name parent { id name } } }
+    labels { nodes { id name color parent { id name } } }
 """
 
 
@@ -692,6 +692,11 @@ def list_of(client: str | None, settings: Settings) -> str:
 def shape_issue(issue: dict, settings: Settings) -> dict:
     """Flatten a Linear issue for the app, and say which list it belongs to."""
     client = client_label_of(issue, settings.client_label_group)
+    labels = [
+        {"name": l["name"], "color": l.get("color")}
+        for l in issue["labels"]["nodes"]
+        if (l.get("parent") or {}).get("name") != settings.client_label_group
+    ]
     return {
         "id": issue["id"],
         "identifier": issue["identifier"],
@@ -707,6 +712,7 @@ def shape_issue(issue: dict, settings: Settings) -> dict:
         "milestone": issue["projectMilestone"]["name"] if issue.get("projectMilestone") else None,
         "parent": issue.get("parent"),
         "client": client,
+        "labels": labels,
         "list": list_of(client, settings),
         "category": categorize(issue["title"], [l["name"] for l in issue["labels"]["nodes"]],
                                label_types=settings.label_types),

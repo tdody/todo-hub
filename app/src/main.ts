@@ -4,6 +4,12 @@ import { copyText, h, link, listWords, loadPref, modal, pageHead, savePref, svg 
 import type { Child } from "./dom";
 import { closeDisconnectedPicker, closePicker, picker } from "./picker";
 import { flatten, forest } from "./subtree";
+import {
+  cloneDisplay, compareIssues, displayDefaultKey, displayEquals, displayKey, DISPLAY_PROPS, displaySummary,
+  groupIssues, groupOptionsFor, parseDisplay, PRIORITY_GROUPS, resolveGroup, resolveSubGroup, SORT_OPTIONS,
+  sortDirTooltip,
+} from "./display";
+import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
 import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTab } from "./desktop";
@@ -97,12 +103,18 @@ const state = {
   slips: null as Slips | null,
   slipsAt: 0,
   briefAt: 0,
-  /** By client/project or by status, chosen separately for Client and Internal and remembered on this Mac. */
-  listLayout: {
-    client: layoutPref("todohub.clientView"),
-    dev: layoutPref("todohub.devView"),
-  } as Record<"client" | "dev", "group" | "status">,
-  showBacklog: false,
+  /** Per-section Display, Grouping, and Ordering settings, remembered on this Mac. */
+  display: {
+    client: parseDisplay(loadPref(displayKey("client")), "client", loadPref("todohub.clientView")),
+    dev: parseDisplay(loadPref(displayKey("dev")), "dev", loadPref("todohub.devView")),
+    project: parseDisplay(loadPref(displayKey("project")), "project", loadPref("todohub.devView")),
+  } as Record<DisplaySection, DisplayConfig>,
+  displayDefault: {
+    client: parseDisplay(loadPref(displayDefaultKey("client")), "client"),
+    dev: parseDisplay(loadPref(displayDefaultKey("dev")), "dev"),
+    project: parseDisplay(loadPref(displayDefaultKey("project")), "project"),
+  } as Record<DisplaySection, DisplayConfig>,
+  displayOpen: false,
   listSel: { client: null, dev: null, calendar: null } as Record<"client" | "dev" | "calendar", string | null>,   // the issue in the reading pane
   highlight: new Set<string>(),       // identifiers to pulse on the Client/Dev tab (goTab)
   highlightAt: 0,                     // when goTab set them (ms), so a re-render mid-way doesn't restart the pulse
@@ -132,12 +144,6 @@ const state = {
   pickedProject: null as string | null, // a project from the sidebar: its Client and Internal issues together
   folded: new Set((loadPref(FOLDED) ?? "").split(" ").filter(Boolean)),   // rows whose sub-issues are hidden
 };
-
-/** "board" is the old name for the by-status layout. */
-function layoutPref(key: string): "group" | "status" {
-  const v = loadPref(key);
-  return v === "status" || v === "board" ? "status" : "group";
-}
 
 const agentName = () => state.meta?.agent_short_name || activeAgentName();
 
@@ -1964,37 +1970,83 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
 /** One issue in the Client or Dev list: star, avatar, the full title, then one quiet line with
  *  status, ID, the other field (project on Client, client on Dev), priority, due date and slips.
  *  Click to read it in the pane; the star adds it to Today. */
+const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+
+function priorityBadge(p: number): HTMLElement | "" {
+  if (p <= 0) return "";
+  const label = p === 1 ? "Urgent" : p === 2 ? "High" : p === 3 ? "Medium" : "Low";
+  return h("span", { class: `pill ${PRIO_CLASS[p]}` }, label);
+}
+
 /** A row in Client, Dev and Calendar. ``depth``: how far under its parent row a sub-issue sits.
  *  ``due``: show the due date (Calendar shows it in the group heading instead).
- *  ``withMilestone``: name the issue's milestone (a project's page by status). */
+ *  ``display``: when set (Client, Internal, Project), row metadata obeys Display properties. */
 function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField: "client" | "project" | null,
-  depth = 0, due = true, withMilestone = false): HTMLElement {
+  depth = 0, due = true, withMilestone = false, display?: DisplayConfig): HTMLElement {
   const today = localToday();
   const on = state.listSel[kind] === i.id;
   const picked = state.today.some((t) => t.issue_id === i.id);
   const slip = state.slips?.slips[i.id];
-  const bits: (string | Node)[] = [
-    h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name), i.identifier];
-  // The field the list isn't grouped by; none in a project's view (grouped by client, one project).
-  // Calendar groups by day: the client, else the project.
-  const other = showGroupField === "client" ? i.project : showGroupField === "project" ? i.client
-    : kind === "calendar" ? i.client ?? i.project : null;
-  if (other) bits.push(other);
-  if (withMilestone && i.milestone) {
-    const m = milestonesOf(i.project).find((x) => x.name === i.milestone);
-    bits.push(h("span", { class: "ms-bit" }, diamond(m ? milestoneKind(m) : "open", 10), i.milestone));
+  const bits: (string | Node)[] = [];
+  let showAvatar = true;
+  let showEdge = i.priority === 1 || i.priority === 2;
+
+  if (display) {
+    const p = display.props;
+    showAvatar = p.avatar;
+    showEdge = p.priority && (i.priority === 1 || i.priority === 2);
+    if (p.status) bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name));
+    if (p.id) bits.push(h("span", { class: "ds-time" }, i.identifier));
+    if (p.client && i.client) bits.push(i.client);
+    if (p.project && i.project) bits.push(i.project);
+    if (p.milestone && i.milestone) {
+      const m = milestonesOf(i.project).find((x) => x.name === i.milestone);
+      bits.push(h("span", { class: "ms-bit" }, diamond(m ? milestoneKind(m) : "open", 10), i.milestone));
+    }
+    if (p.priority) {
+      const tag = priorityBadge(i.priority);
+      if (tag) bits.push(tag);
+    }
+    if (p.due && i.due_date && due) {
+      bits.push(i.due_date < today ? h("span", { class: "late" }, dueLabel(i.due_date, today).replace("overdue", "late"))
+        : i.due_date === today ? h("span", { class: "due-today" }, "due today") : `due ${shortDay(i.due_date)}`);
+    }
+    if (p.pushed && slip && slip.count) bits.push(slipTag(slip));
+    if (p.labels && i.labels?.length) {
+      for (const lbl of i.labels) {
+        const dot = h("i");
+        if (lbl.color && HEX_COLOR.test(lbl.color)) dot.style.backgroundColor = lbl.color;
+        bits.push(h("span", { class: "ds-lbl" }, dot, lbl.name));
+      }
+    }
+    if (p.updated && i.updated_at) bits.push(h("span", { class: "ds-time" }, `upd ${shortWhen(i.updated_at)}`));
+    if (p.created && i.created_at) bits.push(h("span", { class: "ds-time" }, `cr ${shortDay(i.created_at.slice(0, 10))}`));
+    if (i.parent && !depth) bits.push(`↳ ${i.parent.identifier} ${i.parent.title}`);
+  } else {
+    bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name), i.identifier);
+    // The field the list isn't grouped by; none in a project's view (grouped by client, one project).
+    // Calendar groups by day: the client, else the project.
+    const other = showGroupField === "client" ? i.project : showGroupField === "project" ? i.client
+      : kind === "calendar" ? i.client ?? i.project : null;
+    if (other) bits.push(other);
+    if (withMilestone && i.milestone) {
+      const m = milestonesOf(i.project).find((x) => x.name === i.milestone);
+      bits.push(h("span", { class: "ms-bit" }, diamond(m ? milestoneKind(m) : "open", 10), i.milestone));
+    }
+    const tag = priorityTag(i.priority);
+    if (tag) bits.push(tag);
+    if (i.due_date && due) bits.push(i.due_date < today ? h("span", { class: "late" }, dueLabel(i.due_date, today).replace("overdue", "late"))
+      : i.due_date === today ? h("span", { class: "due-today" }, "due today") : `due ${shortDay(i.due_date)}`);
+    if (slip && slip.count) bits.push(slipTag(slip));
+    // A sub-issue whose parent isn't shown above it says which issue it belongs to.
+    if (i.parent && !depth) bits.push(`↳ ${i.parent.identifier} ${i.parent.title}`);
   }
-  const tag = priorityTag(i.priority);
-  if (tag) bits.push(tag);
-  if (i.due_date && due) bits.push(i.due_date < today ? h("span", { class: "late" }, dueLabel(i.due_date, today).replace("overdue", "late"))
-    : i.due_date === today ? h("span", { class: "due-today" }, "due today") : `due ${shortDay(i.due_date)}`);
-  if (slip && slip.count) bits.push(slipTag(slip));
-  // A sub-issue whose parent isn't shown above it says which issue it belongs to.
-  if (i.parent && !depth) bits.push(`↳ ${i.parent.identifier} ${i.parent.title}`);
+
+  const shownBits = bits.filter((x) => x !== "");
   const meta = h("span", { class: "tl-meta" });
-  bits.filter((x) => x !== "").forEach((b, n) => { if (n) meta.append(" · "); meta.append(b); });
+  shownBits.forEach((b, n) => { if (n) meta.append(" · "); meta.append(b); });
   return h("div", {
-    class: `tl-item ll-item${on ? " sel" : ""}${depth ? " child" : ""}${i.priority === 1 || i.priority === 2 ? ` prio-${i.priority}` : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
+    class: `tl-item ll-item${on ? " sel" : ""}${depth ? " child" : ""}${showEdge ? ` prio-${i.priority}` : ""}${!showAvatar ? " ds-no-avatar" : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
     style: [depth > 1 ? `--depth: ${depth}` : "", state.highlight.has(i.identifier) ? `--elapsed: ${Date.now() - state.highlightAt}ms` : ""]
       .filter(Boolean).join("; ") || undefined,
     tabindex: on ? "0" : "-1", "data-id": i.id, "data-focus": `ll-${kind}-${i.id}`,
@@ -2013,14 +2065,14 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
       "aria-label": picked ? "Remove from Today" : "Add to Today", "aria-pressed": String(picked),
       onclick: () => void toggleToday(i.id),
     }, picked ? "★" : "☆"),
-    taskAvatar(i.client, i.category, "sm"),
-    h("div", { class: "tl-body" }, h("span", { class: "tl-title" }, i.title), meta));
+    showAvatar ? taskAvatar(i.client, i.category, "sm") : "",
+    h("div", { class: "tl-body" }, h("span", { class: "tl-title" }, i.title), shownBits.length ? meta : ""));
 }
 
 /** The list on the left and the selected issue in the reading pane, for Client and Dev (both
  *  groupings). ``order`` is the issues as shown, for j/k and for picking the first one. */
-function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: Issue[]): HTMLElement {
-  const view = `${kind}|${state.listLayout[kind]}|${state.showBacklog}|${state.pickedProject ?? ""}|${state.pickedClient ?? ""}|${state.filter}`;
+function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: Issue[], cfg?: DisplayConfig): HTMLElement {
+  const view = `${kind}|${cfg ? JSON.stringify(cfg) : ""}|${state.pickedProject ?? ""}|${state.pickedClient ?? ""}|${state.filter}`;
   // The selected issue left this list (moved, closed, deleted): select the one after it. In another
   // view (a project, a client, a filter) start from the top.
   if (!order.some((i) => i.id === state.listSel[kind])) {
@@ -2042,7 +2094,7 @@ function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: 
     });
   }
   return h("div", { class: "tl-grid ll-grid" },
-    h("div", { class: "tl-list ll-list", role: "listbox", "aria-label": kind === "client" ? "Client issues" : "Internal issues" }, ...groups),
+    h("div", { class: `tl-list ll-list${cfg?.compact ? " ds-compact" : ""}`, role: "listbox", "aria-label": kind === "client" ? "Client issues" : "Internal issues" }, ...groups),
     sel ? issuePane(sel) : h("section", { class: "tl-pane" }, h("p", { class: "muted" }, "Pick an issue to read it here.")));
 }
 
@@ -3809,15 +3861,198 @@ async function showSummary(client: string) {
   }
 }
 
-function sortIssues(a: Issue, b: Issue): number {
-  const pa = a.priority || 9;
-  const pb = b.priority || 9;
-  if (pa !== pb) return pa - pb;
-  if (a.due_date !== b.due_date) return (a.due_date ?? "9999") < (b.due_date ?? "9999") ? -1 : 1;
-  return b.updated_at.localeCompare(a.updated_at);
+function saveDisplay(section: DisplaySection) {
+  savePref(displayKey(section), JSON.stringify(state.display[section]));
 }
 
-function listView(kind: "client" | "dev"): HTMLElement {
+function saveDisplayDefault(section: DisplaySection) {
+  savePref(displayDefaultKey(section), JSON.stringify(state.displayDefault[section]));
+}
+
+function activeDisplaySection(): DisplaySection {
+  return state.tab === "dev" && state.pickedProject ? "project" : state.tab === "client" ? "client" : "dev";
+}
+
+function sectionLabel(section: DisplaySection): string {
+  return section === "project" ? "projects" : section === "client" ? "Client" : "Internal";
+}
+
+function displayIcon(paths: string[], size = 14): SVGElement {
+  return svg("svg", {
+    viewBox: "0 0 16 16", width: size, height: size, fill: "none", stroke: "currentColor",
+    "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+  }, ...paths.map((d) => svg("path", { d })));
+}
+
+function switchControl(checked: boolean, label: string, focusKey: string, onToggle: (next: boolean) => void): HTMLElement {
+  return h("button", {
+    type: "button", role: "switch", class: "ds-switch", "aria-checked": String(checked), "aria-label": label,
+    "data-focus": focusKey,
+    onclick: () => { onToggle(!checked); },
+  });
+}
+
+function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, backlogCount: number): HTMLElement {
+  const cfg = state.display[section];
+  const def = state.displayDefault[section];
+  const clientSide = currentSides().client_side;
+  const gOpts = groupOptionsFor(section, hasMilestones, clientSide);
+  const primary = resolveGroup(cfg.group, section, hasMilestones, clientSide);
+  const sub = resolveSubGroup(cfg.subGroup, primary, section, hasMilestones, clientSide);
+  const subOpts = gOpts.filter((o) => o.id === "none" || o.id !== primary);
+  const customized = !displayEquals(cfg, def);
+
+  const mutate = (fn: () => void) => { fn(); saveDisplay(section); render(); };
+
+  return h("div", { class: "ds-pop", role: "dialog", "aria-label": "Display options" },
+    h("div", { class: "ds-pop-sec" },
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, "Grouping"),
+        h("select", {
+          class: "ds-select", "aria-label": "Grouping", "data-focus": "ds-group", onkeydown: noTypeAhead,
+          onchange: (e: Event) => mutate(() => {
+            cfg.group = (e.target as HTMLSelectElement).value as GroupBy;
+            if (cfg.group === "none" || cfg.subGroup === cfg.group) cfg.subGroup = "none";
+          }),
+        }, ...gOpts.map((o) => h("option", { value: o.id, selected: primary === o.id }, o.label)))),
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, "Sub-grouping"),
+        h("select", {
+          class: "ds-select", "aria-label": "Sub-grouping", disabled: primary === "none", "data-focus": "ds-subgroup", onkeydown: noTypeAhead,
+          onchange: (e: Event) => mutate(() => { cfg.subGroup = (e.target as HTMLSelectElement).value as GroupBy; }),
+        }, ...subOpts.map((o) => h("option", { value: o.id, selected: sub === o.id }, o.label)))),
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, "Ordering"),
+        h("div", { class: "ds-row-ctrl" },
+          h("button", {
+            type: "button", class: "ds-dir-btn", "data-dir": cfg.sortDir, "data-focus": "ds-dir",
+            title: sortDirTooltip(cfg.sort, cfg.sortDir), "aria-label": sortDirTooltip(cfg.sort, cfg.sortDir),
+            onclick: () => mutate(() => { cfg.sortDir = cfg.sortDir === "asc" ? "desc" : "asc"; }),
+          }, displayIcon(["M8 12.5v-9", "M4.5 7 8 3.5 11.5 7"], 13)),
+          h("select", {
+            class: "ds-select", "aria-label": "Ordering", "data-focus": "ds-sort", onkeydown: noTypeAhead,
+            onchange: (e: Event) => mutate(() => { cfg.sort = (e.target as HTMLSelectElement).value as SortBy; cfg.sortDir = "asc"; }),
+          }, ...SORT_OPTIONS.map((o) => h("option", { value: o.id, selected: cfg.sort === o.id }, o.label)))))),
+    h("div", { class: "ds-pop-sec" },
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, `Show backlog${backlogCount ? ` (${backlogCount})` : ""}`),
+        switchControl(cfg.showBacklog, "Show backlog", "ds-backlog", (v) => mutate(() => { cfg.showBacklog = v; }))),
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, "Sub-issues"),
+        h("div", { class: "ds-seg3", role: "group", "aria-label": "Sub-issues" },
+          ...([["nested", "Nested"], ["flat", "Flat"], ["hidden", "Hide"]] as [SubIssuesMode, string][]).map(([v, lab]) =>
+            h("button", {
+              type: "button", "aria-pressed": String(cfg.subIssues === v), "data-focus": `ds-sub-${v}`,
+              onclick: () => mutate(() => { cfg.subIssues = v; }),
+            }, lab)))),
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, "Show empty groups"),
+        switchControl(cfg.showEmpty, "Show empty groups", "ds-empty", (v) => mutate(() => { cfg.showEmpty = v; }))),
+      h("div", { class: "ds-row" },
+        h("span", { class: "ds-row-label" }, "Compact rows"),
+        switchControl(cfg.compact, "Compact rows", "ds-compact", (v) => mutate(() => { cfg.compact = v; })))),
+    h("div", { class: "ds-pop-sec" },
+      h("div", { class: "ds-pop-head" }, "Display properties"),
+      h("div", { class: "ds-props", role: "group", "aria-label": "Display properties" },
+        ...DISPLAY_PROPS.map((p) => h("button", {
+          type: "button", class: "ds-prop", "aria-pressed": String(cfg.props[p.id]), "data-focus": `ds-prop-${p.id}`,
+          onclick: () => mutate(() => { cfg.props[p.id] = !cfg.props[p.id]; }),
+        }, p.label)))),
+    h("div", { class: "ds-pop-foot" },
+      h("button", {
+        type: "button", class: "link-btn quiet", disabled: !customized, "data-focus": "ds-reset",
+        onclick: () => {
+          const prev = cloneDisplay(cfg);
+          state.display[section] = cloneDisplay(def);
+          saveDisplay(section);
+          render();
+          offerUndo("Display reset to default", "display restored", async () => {
+            state.display[section] = prev;
+            saveDisplay(section);
+          });
+        },
+      }, "Reset"),
+      h("button", {
+        type: "button", class: "link-btn", disabled: !customized, "data-focus": "ds-save-default",
+        onclick: () => {
+          const prev = cloneDisplay(def);
+          state.displayDefault[section] = cloneDisplay(cfg);
+          saveDisplayDefault(section);
+          render();
+          offerUndo(`Saved as default for ${sectionLabel(section)}`, "previous default restored", async () => {
+            state.displayDefault[section] = prev;
+            saveDisplayDefault(section);
+          });
+        },
+      }, "Save as default")));
+}
+
+function displayTriggerWithFilter(section: DisplaySection, hasMilestones: boolean, backlogCount: number, filter: HTMLElement): DocumentFragment {
+  const cfg = state.display[section];
+  const def = state.displayDefault[section];
+  const customized = !displayEquals(cfg, def);
+  const sum = displaySummary(cfg, def);
+  const anchor = h("span", { class: "ds-anchor" },
+    h("button", {
+      type: "button", class: "ds-trigger", "aria-expanded": String(state.displayOpen), "aria-haspopup": "dialog",
+      "data-focus": "ds-trigger", title: "Display and sort options (d)",
+      onclick: () => { state.displayOpen = !state.displayOpen; render(); },
+    },
+      displayIcon(["M2.5 4.5h11", "M2.5 8h11", "M2.5 11.5h11", "M5.5 3v3", "M10.5 6.5v3", "M7 10v3"], 14),
+      h("span", {}, "Display"),
+      sum ? h("span", { class: "ds-sum" }, `· ${sum}`) : "",
+      customized ? h("span", { class: "ds-dot", title: "Customized from default" }) : "",
+      h("kbd", {}, "d")),
+    state.displayOpen ? renderDisplayPopover(section, hasMilestones, backlogCount) : "");
+  const frag = document.createDocumentFragment();
+  frag.append(anchor, filter);
+  return frag;
+}
+
+function buildRows(list: Issue[], cmp: (a: Issue, b: Issue) => number, subMode: SubIssuesMode): { item: Issue; depth: number; under: number }[] {
+  if (subMode === "hidden") return list.filter((i) => !i.parent).sort(cmp).map((item) => ({ item, depth: 0, under: 0 }));
+  if (subMode === "flat") return [...list].sort(cmp).map((item) => ({ item, depth: 0, under: 0 }));
+  const { top, kids } = forest(list);
+  return flatten(top, kids, cmp, state.folded);
+}
+
+function bucketHeading(group: GroupBy, b: GroupBucket, inBacklog: number): HTMLElement {
+  if (group === "milestone") return milestoneHead(b.milestone ?? null, b.items, inBacklog);
+  let lead: Node | "" = "";
+  if (group === "status" && b.state) lead = h("span", { class: `sdot ll-dot ${statusClass(b.state)}` });
+  else if (group === "priority" && b.priority !== undefined) {
+    const dot = PRIORITY_GROUPS.find((p) => p.value === b.priority)?.dot ?? "p0";
+    lead = h("span", { class: `ds-prio-dot ${dot}` });
+  } else if (group === "client") {
+    lead = groupMark(b.client ? { kind: "client", name: b.client } : null);
+  } else if (group === "project") {
+    lead = groupMark(b.project ? { kind: "project", name: b.project } : null);
+  } else if (group === "due") {
+    const cls = b.dueBucket === "Late" ? "late" : b.dueBucket === "Due today" ? "today" : b.dueBucket === "This week" ? "week" : "";
+    lead = h("span", { class: `ds-due-lead ${cls}` },
+      displayIcon(["M2.5 4h11v9.5h-11z", "M2.5 7h11", "M5.5 2.5v2.5", "M10.5 2.5v2.5"], 14));
+  }
+  const action = group === "client" && b.client
+    ? h("button", { class: "link-btn group-action", onclick: () => void showSummary(b.client!) }, "Weekly summary")
+    : "";
+  return groupHead(b.label, lead, b.items, action);
+}
+
+function subGroupHead(subGroup: GroupBy, sb: GroupBucket): HTMLElement {
+  let lead: Node | "" = "";
+  if (subGroup === "status" && sb.state) lead = h("span", { class: `sdot ${statusClass(sb.state)}` });
+  else if (subGroup === "priority" && sb.priority !== undefined) {
+    const dot = PRIORITY_GROUPS.find((p) => p.value === sb.priority)?.dot ?? "p0";
+    lead = h("span", { class: `ds-prio-dot ${dot}`, style: "margin:0" });
+  } else if (subGroup === "milestone") {
+    lead = diamond(milestoneKind(sb.milestone ?? null), 12);
+  }
+  return h("div", { class: "ll-subhead" },
+    lead, h("span", {}, sb.label), h("span", { class: "ll-subcount" }, String(sb.items.length)),
+    h("span", { class: "ll-subrule", "aria-hidden": "true" }));
+}
+
+function configuredListView(section: DisplaySection, kind: "client" | "dev", projectName?: string): HTMLElement {
   if (!state.issuesLoaded) {
     if (state.issuesError) {
       return h("div", { class: "banner error", role: "alert" },
@@ -3827,57 +4062,125 @@ function listView(kind: "client" | "dev"): HTMLElement {
     }
     return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
   }
-  const items = state.issues.filter((i) => i.list === kind && matches(i));
-  if (!items.length) return h("div", { class: "empty" }, h("p", {}, state.filter ? "No issues match the filter." : "No open issues."));
-  // Sub-issues sit under their parent when the parent is in this list too, at every depth.
-  const { top, kids } = forest(items);
-  const groups = new Map<string, Issue[]>();
-  for (const i of top) {
-    const key = (kind === "client" ? i.client : i.project) ?? "No project";
-    groups.set(key, [...(groups.get(key) ?? []), i]);
+  const allMatching = state.issues.filter((i) =>
+    (projectName ? i.project === projectName && isOpen(i) : i.list === kind) && matches(i));
+  if (!allMatching.length) {
+    return h("div", { class: "empty" }, h("p", {}, state.filter ? "No issues match the filter." : "No open issues."));
   }
-  const names = [...groups.keys()].sort((a, b) =>
-    a === "No project" ? 1 : b === "No project" ? -1 : a.localeCompare(b));
-  const field = kind === "client" ? "client" : "project";
-  const order: Issue[] = [];
-  const sections = names.map((name) => {
-    const list = groups.get(name)!;
-    const all = flatten(list, kids, sortIssues, new Set()).map((r) => r.item);
-    const rows = flatten(list, kids, sortIssues, state.folded);
-    order.push(...rows.map((r) => r.item));
-    const lead = groupMark(name === "No project" ? null : { kind: kind === "client" ? "client" : "project", name });
-    return h("section", { class: "ll-group" },
-      groupHead(name, lead, all,
-        kind === "client" && name !== "No project"
-          ? h("button", { class: "link-btn group-action", onclick: () => void showSummary(name) }, "Weekly summary") : ""),
-      ...rows.map((r) => {
-        const row = listItem(kind, r.item, field, r.depth);
-        if (r.under) { row.classList.add("has-fold"); row.append(foldButton(r.item, r.under)); }
-        return row;
-      }),
-    );
+  const cfg = state.display[section];
+  const backlogCount = allMatching.filter((i) => i.state.type === "backlog").length;
+  const shown = allMatching.filter((i) => cfg.showBacklog || i.state.type !== "backlog");
+  const milestones = projectName ? milestonesOf(projectName) : [];
+  const clientSide = currentSides().client_side;
+  const primary = resolveGroup(cfg.group, section, milestones.length > 0, clientSide);
+  const sub = resolveSubGroup(cfg.subGroup, primary, section, milestones.length > 0, clientSide);
+
+  if (!shown.length && !(primary === "milestone" && cfg.showEmpty && !state.filter)) {
+    return h("div", { class: "empty" },
+      h("p", {}, "No open issues outside Backlog."),
+      backlogCount > 0 ? h("button", {
+        type: "button", class: "ghost small-btn",
+        onclick: () => { cfg.showBacklog = true; saveDisplay(section); render(); },
+      }, `Show backlog (${backlogCount})`) : "");
+  }
+
+  const states = statusOrder(allMatching);
+  const rankMap = new Map(states.map((s, idx) => [s.id, idx]));
+  const cmp = (a: Issue, b: Issue) => compareIssues(a, b, {
+    sort: cfg.sort,
+    dir: cfg.sortDir,
+    stateRank: (s) => rankMap.get(s.id) ?? 99,
+    slips: state.slips?.slips,
   });
-  return listWithPane(kind, sections, order);
+
+  const groupCtx = {
+    today: localToday(),
+    states,
+    milestones,
+    showBacklog: cfg.showBacklog,
+    showEmpty: cfg.showEmpty,
+    filtered: !!state.filter,
+  };
+  const buckets = groupIssues(shown, primary, groupCtx);
+  const order: Issue[] = [];
+
+  const renderRows = (list: Issue[]): HTMLElement[] => {
+    const rows = buildRows(list, cmp, cfg.subIssues);
+    order.push(...rows.map((r) => r.item));
+    return rows.map((r) => {
+      const row = listItem(kind, r.item, null, r.depth, true, false, cfg);
+      if (r.under) { row.classList.add("has-fold"); row.append(foldButton(r.item, r.under)); }
+      return row;
+    });
+  };
+
+  const sections = buckets.map((b) => {
+    if (primary === "none") {
+      return h("section", { class: "ll-group" }, ...renderRows(b.items));
+    }
+    const isQuietMilestone = primary === "milestone" && b.items.length === 0;
+    const isEmptyOther = primary !== "milestone" && b.items.length === 0;
+    const inBacklog = primary === "milestone" && b.milestone
+      ? allMatching.filter((i) => i.milestone === b.milestone!.name && i.state.type === "backlog").length : 0;
+    const cls = `ll-group${primary === "milestone" ? " ms-group" : ""}${primary === "status" && b.state ? ` st-group st-${b.state.type}` : ""}${isQuietMilestone ? " ms-quiet" : ""}${isEmptyOther ? " ds-empty-group" : ""}`;
+    const children: (Node | string)[] = [bucketHeading(primary, b, inBacklog)];
+    if (b.items.length > 0) {
+      if (sub !== "none") {
+        const subBuckets = groupIssues(b.items, sub, { ...groupCtx, showEmpty: false });
+        for (const sb of subBuckets) {
+          children.push(h("div", { class: "ll-subgroup" }, subGroupHead(sub, sb), ...renderRows(sb.items)));
+        }
+      } else {
+        children.push(...renderRows(b.items));
+      }
+    }
+    return h("section", { class: cls }, ...children);
+  });
+
+  return listWithPane(kind, sections, order, cfg);
 }
 
 // ---- one project, from the sidebar ----------------------------------------------------------------
-/** A project's header; with milestones, By milestone · By status tabs, which share Internal's choice. */
+function quickGroupTabs(section: DisplaySection, hasMilestones: boolean): { id: string; label: string; on: boolean; select: () => void }[] {
+  const cfg = state.display[section];
+  const clientSide = currentSides().client_side;
+  const primary = resolveGroup(cfg.group, section, hasMilestones, clientSide);
+  const firstId: GroupBy = section === "project" ? (hasMilestones ? "milestone" : "status")
+    : section === "client" ? "client" : "project";
+  const firstLabel = firstId === "milestone" ? "By milestone" : firstId === "client" ? "By client"
+    : firstId === "project" ? "By project" : "By status";
+  const setGroup = (g: GroupBy) => () => {
+    cfg.group = g;
+    if (cfg.group === "none" || cfg.subGroup === cfg.group) cfg.subGroup = "none";
+    saveDisplay(section);
+    render();
+  };
+  const tabs: { id: string; label: string; on: boolean; select: () => void }[] = [
+    { id: firstId, label: firstLabel, on: primary === firstId, select: setGroup(firstId) },
+  ];
+  if (firstId !== "status") {
+    tabs.push({ id: "status", label: "By status", on: primary === "status", select: setGroup("status") });
+  }
+  if (!tabs.some((t) => t.id === primary)) {
+    const label = primary === "none" ? "Flat list"
+      : `By ${(groupOptionsFor(section, hasMilestones, clientSide).find((o) => o.id === primary)?.label ?? primary).toLowerCase()}`;
+    tabs.push({ id: primary, label, on: true, select: setGroup(primary) });
+  }
+  return tabs;
+}
+
+/** A project's header: quick grouping tabs + Display popover button + Filter. */
 function projectHead(name: string, filter: HTMLElement): HTMLElement {
   const issues = state.issues.filter((i) => i.project === name && isOpen(i));
   const client = issues.filter((i) => i.list === "client").length;
-  const tab = (id: "group" | "status", label: string) => ({ id, label, on: state.listLayout.dev === id, select: () => setLayout("dev", id) });
+  const backlog = issues.filter((i) => i.state.type === "backlog" && matches(i)).length;
+  const hasMilestones = milestonesOf(name).length > 0;
   return pageHead(name, {
     sub: state.issuesLoaded ? `${issues.length} open${client ? ` · ${client} client, ${issues.length - client} internal` : ""}` : "",
-    ...(milestonesOf(name).length ? { label: "Group by", tabs: [tab("group", "By milestone"), tab("status", "By status")] } : {}),
-    right: filter });
-}
-
-/** Every issue in one project, Client and Dev together, by milestone when the project has some, else
- *  grouped by status like the By status view; each row names its client. */
-function projectView(name: string): HTMLElement {
-  const milestones = milestonesOf(name);
-  return milestones.length && state.listLayout.dev === "group" ? milestoneView(name, milestones)
-    : statusView("dev", (i) => i.project === name);
+    label: "Group by",
+    tabs: quickGroupTabs("project", hasMilestones),
+    right: displayTriggerWithFilter("project", hasMilestones, backlog, filter),
+  });
 }
 
 // ---- milestones -----------------------------------------------------------------------------
@@ -3938,28 +4241,6 @@ function milestoneHead(m: Milestone | null, list: Issue[], inBacklog: number): H
         `${m.progress}%`, h("span", { class: "td-meter", "aria-hidden": "true" }, h("i", { style: `width: ${m.progress}%` }))));
 }
 
-/** One project by milestone: a group per milestone in Linear's order, then No milestone. A milestone
- *  that is done or holds none of your open issues is one quiet line, so the whole path stays in view. */
-function milestoneView(project: string, milestones: Milestone[]): HTMLElement {
-  if (!state.issuesLoaded) return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
-  const items = state.issues.filter((i) => i.project === project && isOpen(i) && matches(i));
-  if (!items.length) return h("div", { class: "empty" }, h("p", {}, state.filter ? "No issues match the filter." : "No open issues."));
-  const shown = items.filter((i) => state.showBacklog || i.state.type !== "backlog");
-  const known = new Set(milestones.map((m) => m.name));
-  const inBacklog = (m: Milestone) => items.filter((i) => i.milestone === m.name).length - shown.filter((i) => i.milestone === m.name).length;
-  const groups = [
-    ...milestones.map((m) => ({ m, list: shown.filter((i) => i.milestone === m.name) })),
-    // shortcut: an issue in a milestone newer than the loaded list shows here until the list reloads.
-    { m: null, list: shown.filter((i) => !i.milestone || !known.has(i.milestone)) },
-  ].filter((g) => g.list.length || (g.m && !state.filter));      // a filter hides the quiet lines
-  groups.forEach((g) => g.list.sort(sortIssues));
-  return listWithPane("dev", [
-    ...groups.map(({ m, list }) => h("section", { class: `ll-group ms-group${list.length ? "" : " ms-quiet"}` },
-      milestoneHead(m, list, m ? inBacklog(m) : 0), ...list.map((i) => listItem("dev", i, "project")))),
-    backlogToggle(items.length - shown.length),
-  ], groups.flatMap((g) => g.list));
-}
-
 /** The project's milestones that are not done, then No milestone. A done one is listed only as the value. */
 function milestoneSelect(project: string | null, value: string | null, onChange: (v: string | null) => void, focusKey: string) {
   const listed = milestonesOf(project).filter((m) => !m.done || m.name === value);
@@ -3996,61 +4277,24 @@ function statusOrder(items: Issue[]): Issue["state"][] {
     .map((x) => x.s);
 }
 
-/** Client or Dev issues as one table per open Linear status, in the same rows as the grouped
- *  view. Change a row's status with its status menu and it moves to that group. */
-function statusView(kind: "client" | "dev", only?: (i: Issue) => boolean): HTMLElement {
-  if (!state.issuesLoaded) return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
-  const items = state.issues.filter((i) => (only ? only(i) : i.list === kind) && matches(i));
-  if (!items.length) return h("div", { class: "empty" }, h("p", {}, state.filter ? "No issues match the filter." : "No open issues."));
-  const order = statusOrder(items);
-  const backlog = items.filter((i) => i.state.type === "backlog");
-  // The row shows the other field: the client on Client, the project on Dev, the client in a project.
-  const other = kind === "client" && !only ? "project" : "client";
-  const groups = order
-    .filter((s) => s.type !== "backlog" || state.showBacklog)
-    .map((s) => ({ s, list: items.filter((i) => i.state.id === s.id).sort(sortIssues) }))
-    .filter((g) => g.list.length);
-  const field = other === "project" ? "client" : "project";      // listItem shows the other one
-  const shown = groups.flatMap((g) => g.list);
-  return listWithPane(kind, [
-    ...groups.map(({ s, list }) => h("section", { class: `ll-group st-group st-${s.type}` },
-      groupHead(s.name, h("span", { class: `sdot ll-dot ${statusClass(s)}` }), list),
-      ...list.map((i) => listItem(kind, i, field, 0, true, !!only)),     // only: a project's page
-    )),
-    backlogToggle(backlog.length),
-  ], shown);
-}
-
-function backlogToggle(backlog: number): HTMLElement | "" {
-  return backlog > 0 ? h("button", {
-    class: "ghost small-btn backlog-toggle", "aria-pressed": String(state.showBacklog),
-    onclick: () => { state.showBacklog = !state.showBacklog; render(); },
-  }, state.showBacklog ? "Hide backlog" : `Show backlog (${backlog})`) : "";
-}
-
-function setLayout(kind: "client" | "dev", layout: "group" | "status") {
-  state.listLayout[kind] = layout;
-  savePref(kind === "client" ? "todohub.clientView" : "todohub.devView", layout);
-  render();
-}
-
-/** Client / Dev header: the title with its open count, then By client (or project) · By status
- *  as tabs (v switches), with the filter on the tab line. */
+/** Client / Dev header: the title with its open count, quick grouping tabs (v switches),
+ *  and the Display popover button + filter on the right. */
 function listHead(kind: "client" | "dev", filter: HTMLElement): HTMLElement {
-  const current = state.listLayout[kind];
-  const by = kind === "client" ? "client" : "project";
-  const open = state.issues.filter((i) => i.list === kind && isOpen(i)).length;
-  const tab = (id: "group" | "status", label: string) => ({ id, label, on: current === id, select: () => setLayout(kind, id) });
+  const issues = state.issues.filter((i) => i.list === kind && isOpen(i));
+  const backlog = issues.filter((i) => i.state.type === "backlog" && matches(i)).length;
   return pageHead(kind === "client" ? "Client" : "Internal", {
-    sub: state.issuesLoaded ? `${open} open` : "", label: "Group by",
-    tabs: [tab("group", `By ${by}`), tab("status", "By status")], right: filter });
+    sub: state.issuesLoaded ? `${issues.length} open` : "",
+    label: "Group by",
+    tabs: quickGroupTabs(kind, false),
+    right: displayTriggerWithFilter(kind, false, backlog, filter),
+  });
 }
 
 function matches(x: Candidate | Issue): boolean {
   if (!state.filter) return true;
   const q = state.filter.toLowerCase();
   const hay = "identifier" in x
-    ? [x.identifier, x.title, x.client, x.project]
+    ? [x.identifier, x.title, x.client, x.project, x.milestone, ...(x.labels?.map((l) => l.name) ?? [])]
     : [x.title, x.client_label, x.new_client_label, x.who, x.excerpt];
   return hay.some((s) => s?.toLowerCase().includes(q));
 }
@@ -4093,13 +4337,17 @@ function goTab(id: Tab, highlight: string[] = []) {
   if (state.pickedProject) state.filter = "";
   state.pickedClient = null;
   state.pickedProject = null;
+  state.displayOpen = false;
   forgetStart();
   state.tab = id;
   state.highlight = new Set(highlight);
   state.highlightAt = Date.now();
   if (highlight.length) {
     state.filter = "";        // a filter could hide them
-    if (state.issues.some((i) => state.highlight.has(i.identifier) && i.state.type === "backlog")) state.showBacklog = true;
+    if ((id === "client" || id === "dev") && state.issues.some((i) => state.highlight.has(i.identifier) && i.state.type === "backlog")) {
+      state.display[id].showBacklog = true;
+      saveDisplay(id);
+    }
   }
   if ((id === "client" || id === "dev") && highlight.length) {
     const first = state.issues.find((i) => i.list === id && state.highlight.has(i.identifier));
@@ -4121,6 +4369,7 @@ function goTab(id: Tab, highlight: string[] = []) {
 
 function pickClient(name: string) {
   forgetStart();
+  state.displayOpen = false;
   state.tab = "client";
   state.filter = name;
   state.pickedClient = name;
@@ -4130,9 +4379,10 @@ function pickClient(name: string) {
 }
 
 /** One project from the sidebar: every open issue in it, Client and Dev together (a client issue
- *  can belong to a project too), grouped by status. The filter then searches within it. */
+ *  can belong to a project too). The filter then searches within it. */
 function pickProject(name: string) {
   forgetStart();
+  state.displayOpen = false;
   state.tab = "dev";
   state.filter = "";
   state.pickedClient = name;
@@ -4532,7 +4782,6 @@ function render() {
     : state.tab === "dev" && state.pickedProject ? projectHead(state.pickedProject, filter)
     : state.tab === "client" || state.tab === "dev" ? listHead(state.tab, filter)
     : state.tab === "calendar" ? calendarHead(filter) : "";
-  const byStatus = (state.tab === "client" || state.tab === "dev") && state.listLayout[state.tab] === "status";
   const view = () =>
     state.tab === "inbox" ? inboxView()
       : state.tab === "today" ? todayView()
@@ -4540,9 +4789,8 @@ function render() {
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
       : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, pickProject, issues: state.issues })
-      : state.tab === "dev" && state.pickedProject ? projectView(state.pickedProject)
-      : byStatus ? statusView(state.tab as "client" | "dev")
-      : listView(state.tab as "client" | "dev");
+      : state.tab === "dev" && state.pickedProject ? configuredListView("project", "dev", state.pickedProject)
+      : configuredListView(state.tab as "client" | "dev", state.tab as "client" | "dev");
   const y = state.tab === renderedTab ? scrollY : 0;   // WebKit resets the window's scroll when main's children change
   rebuildKeepingPane(() => {
     main.replaceChildren(
@@ -4669,7 +4917,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["⇧L · ⇧P", "Pick client · pick project"],
       ["↵ · esc", "Open focused sub-issue · back to parent"],
       ["→ / ←", "Expand / collapse sub-issues (← on sub-issue selects parent)"],
-      ["v", "Switch grouping (client/project ↔ status)"],
+      ["d", "Display and sort options"],
+      ["v", "Switch grouping (default ↔ status)"],
       ["p", "Start the Sweep agent on the issue in periscope", () => !!state.meta?.periscope],
     ],
   },
@@ -4773,6 +5022,11 @@ document.addEventListener("pointerdown", (e) => {
     document.querySelector(".bal-pop")?.remove();
     document.querySelector(".bal-anchor > button")?.setAttribute("aria-expanded", "false");
   }
+  if (state.displayOpen && !(e.target as Element).closest?.(".ds-anchor")) {
+    state.displayOpen = false;
+    document.querySelector(".ds-pop")?.remove();
+    document.querySelector(".ds-anchor > button")?.setAttribute("aria-expanded", "false");
+  }
   document.querySelectorAll<HTMLDetailsElement>("details.drop-menu[open]").forEach((d) => {
     if (!d.contains(e.target as Node)) d.open = false;
   });
@@ -4857,6 +5111,12 @@ document.addEventListener("keydown", (e) => {
     }
   }
   if (e.key === "Escape" && state.balanceOpen) { state.balanceOpen = false; render(); return; }
+  if (e.key === "Escape" && state.displayOpen) {
+    state.displayOpen = false;
+    render();
+    document.querySelector<HTMLElement>('[data-focus="ds-trigger"]')?.focus({ preventScroll: true });
+    return;
+  }
   // The start popover takes the keys: Esc closes it, its own keydown handles ↵, and no key acts
   // on the issue behind it. The ⌘ keys above still work.
   if (isStartOpen()) {
@@ -4928,7 +5188,15 @@ document.addEventListener("keydown", (e) => {
     case "r": state.sourcesOpen = !state.sourcesOpen; renderHeader(); break;
     case "v":
       if (state.tab === "client" || state.tab === "dev") {
-        setLayout(state.tab, state.listLayout[state.tab] === "status" ? "group" : "status");
+        const sec = activeDisplaySection();
+        const cfg = state.display[sec];
+        const hasMs = sec === "project" && milestonesOf(state.pickedProject).length > 0;
+        const primary = resolveGroup(cfg.group, sec, hasMs, currentSides().client_side);
+        const first: GroupBy = sec === "project" ? (hasMs ? "milestone" : "status") : sec === "client" ? "client" : "project";
+        cfg.group = primary === "status" ? first : "status";
+        if (cfg.subGroup === cfg.group) cfg.subGroup = "none";
+        saveDisplay(sec);
+        render();
       } else if (state.tab === "today") {
         const at = TODAY_SORTS.findIndex(([id]) => id === state.todaySort);
         setTodaySort(TODAY_SORTS[(at + 1) % TODAY_SORTS.length][0]);
@@ -4949,7 +5217,13 @@ document.addEventListener("keydown", (e) => {
     case "R": if (e.shiftKey && c && makesNewIssue(c)) void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
     case "d":
-      if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
+      if (issueList) {
+        e.preventDefault();
+        state.displayOpen = !state.displayOpen;
+        render();
+        if (state.displayOpen) document.querySelector<HTMLElement>('[data-focus="ds-group"]')?.focus({ preventScroll: true });
+        else document.querySelector<HTMLElement>('[data-focus="ds-trigger"]')?.focus({ preventScroll: true });
+      } else if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
       else if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.drop-menu:not(.snooze-menu)"); if (m) m.open = true; }
       break;
     case "s": if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.snooze-menu"); if (m) m.open = true; } break;

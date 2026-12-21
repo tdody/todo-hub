@@ -139,9 +139,13 @@ def test_missing_team():
 
 def test_shape_issue_buckets():
     settings = Settings()
-    assert shape_issue(make_issue("ENG-1", "a", client="Globex"), settings)["list"] == "client"
+    client_issue = shape_issue(make_issue("ENG-1", "a", client="Globex"), settings)
+    assert client_issue["list"] == "client"
+    assert client_issue["created_at"] == "2026-10-20T12:00:00Z"
+    assert client_issue["labels"] == [{"name": "Bug", "color": None}]
     shaped = shape_issue(make_issue("ENG-2", "b"), settings)
     assert shaped["list"] == "dev" and shaped["client"] is None
+    assert shaped["labels"] == [{"name": "Bug", "color": None}]
 
 
 def test_team_meta_and_team_states_order_states_like_linear():
