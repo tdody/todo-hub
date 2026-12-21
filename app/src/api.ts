@@ -544,8 +544,9 @@ export interface PeriscopeClaude {
 }
 
 export interface PeriscopeStart {
-  mode: "spawned" | "existing" | "resumed";     // existing: a Claude was already on the branch; resumed: the issue's session
+  mode: "spawned" | "existing" | "resumed";     // existing: the agent was already on the branch; resumed: the issue's session
   pid: string;                                  // periscope always gives the pane's id
+  agent?: "claude" | "antigravity";             // the pane's agent; an older periscope sends none, as it starts only Claude
   warnings: string[];                           // periscope's warning, and why the session comment was not added; usually empty
 }
 

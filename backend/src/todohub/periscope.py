@@ -54,18 +54,20 @@ class Periscope:
         return self._call("GET", "/api/open/catalog")
 
     def start(self, *, repo: str, prompt: str, name: str, ticket: str = "", title: str = "", branch: str = "",
-              pr: int | None = None) -> dict:
-        """Start Claude on ``branch``, or on pull request ``pr``, which periscope checks out as ``pr-<N>``. The card
-        shows ``ticket`` and its ``title``. With no ticket, an older periscope answers 422.
-        {mode: "spawned", pid, path, reused, session_id, email}, or {mode: "existing", pid} when a Claude is
-        already on the branch. Periscope gives a spawned Claude ``name`` on its rail and pins it. ``email`` is None
-        when periscope finds no email for the account, and an older periscope sends neither field. A spawned start
-        also has ``warning`` when a worktree problem did not stop it, for example a PR worktree that stays behind
-        the PR."""
+              pr: int | None = None, agent: str = "claude") -> dict:
+        """Start ``agent`` (claude or antigravity) on ``branch``, or on pull request ``pr``, which periscope checks
+        out as ``pr-<N>``. The card shows ``ticket`` and its ``title``. With no ticket, an older periscope answers 422.
+        {mode: "spawned", pid, path, reused, agent, session_id, email}, or {mode: "existing", pid, agent} when that
+        agent is already on the branch. An older periscope starts Claude whatever ``agent`` says, and answers no
+        ``agent``. An Antigravity ``session_id`` is None when periscope found no conversation in time. Periscope gives
+        a spawned agent ``name`` on its rail and pins it. ``email`` is None when periscope finds no email for the
+        account, and an older periscope sends neither field. A spawned start also has ``warning`` when a worktree
+        problem did not stop it, for example a PR worktree that stays behind the PR."""
         target = {"pr": pr} if pr is not None else {"branch": branch}
         linked = {"ticket": ticket, "title": title} if ticket else {}
         return self._call("POST", "/api/linear/start",
-                          {"repo": repo, **target, **linked, "prompt": prompt, "name": name}, START_SECONDS)
+                          {"repo": repo, **target, **linked, "prompt": prompt, "name": name, "agent": agent},
+                          START_SECONDS)
 
     def resume(self, *, session_id: str, ticket: str, title: str) -> dict:
         """Open Claude session ``session_id`` again, in the folder where it started, and show ``ticket`` and its

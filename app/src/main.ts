@@ -4658,7 +4658,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["↵ · esc", "Open focused sub-issue · back to parent"],
       ["→ / ←", "Expand / collapse sub-issues (← on sub-issue selects parent)"],
       ["v", "Switch grouping (client/project ↔ status)"],
-      ["p", "Start issue in periscope (Claude Code)", () => !!state.meta?.periscope],
+      ["p", "Start the Sweep agent on the issue in periscope", () => !!state.meta?.periscope],
     ],
   },
   {
@@ -4676,7 +4676,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["1 – 5", "Switch view segment", () => currentSides().dev_tools],
       ["Space · o · l", "Expand row · open in GitHub · open Linear issue", () => currentSides().dev_tools],
       ["g · x", "Group by client/project · hide PR locally", () => currentSides().dev_tools],
-      ["p", "Open or start Claude Code in periscope", () => !!state.meta?.periscope || reviewTargets(state.meta).length > 0],
+      ["p", "Open or start the Sweep agent in periscope", () => !!state.meta?.periscope || reviewTargets(state.meta).length > 0],
     ],
   },
 ];
