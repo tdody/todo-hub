@@ -350,7 +350,7 @@ def test_drop_reason_and_stats(env):
     restored = client.post(f"/api/candidates/{a}/restore").json()
     assert restored["status"] == "pending" and restored["drop_reason"] is None and restored["decided_at"] is None
     client.post(f"/api/candidates/{a}/drop")      # no body: reason "other"
-    week = client.get("/api/stats/approval?weeks=1").json()
+    week = client.get("/api/stats/approval?weeks=1").json()["all"]
     assert week["weeks"][0]["sources"]["all"] == {"approved": 1, "dropped": 1, "rate": 0.5}
     assert week["drop_reasons"] == {"other": 1}
 
@@ -565,14 +565,66 @@ def test_issue_stats(env):
     from datetime import datetime, timezone
     client, _, fake, _ = env
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    globex = {"nodes": [{"name": "Globex", "parent": {"name": "client"}}]}
     fake.issue_dates = [
-        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}},
-        {"createdAt": now, "completedAt": now, "canceledAt": None, "state": {"type": "completed"}},
+        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": globex, "project": {"name": "Rollout"}, "dueDate": None},
+        {"createdAt": now, "completedAt": now, "canceledAt": None, "state": {"type": "completed"}, "labels": {"nodes": []}, "project": {"name": "Platform"}, "dueDate": now[:10]},
+        {"createdAt": now, "completedAt": None, "canceledAt": None, "state": {"type": "unstarted"}, "labels": {"nodes": []}, "project": None, "dueDate": None},
     ]
-    rows = client.get("/api/stats/issues?weeks=4").json()["weeks"]
+    body = client.get("/api/stats/issues?weeks=4").json()
+    rows = body["all"]["weeks"]
     assert len(rows) == 4
-    assert rows[-1]["opened"] == 2 and rows[-1]["still_open"] == 1
+    assert rows[-1]["opened"] == 3 and rows[-1]["still_open"] == 2
+    assert rows[-1]["close_days"] == [0.0] and (body["dev"]["weeks"][-1]["due_closed"], body["dev"]["weeks"][-1]["on_time"]) == (1, 1)
+    assert body["client"]["weeks"][-1]["still_open"] == 1 and body["dev"]["weeks"][-1]["still_open"] == 1
+    assert [(c["client"], c["weeks"][-1]["opened"], c["weeks"][-1]["closed"]) for c in body["clients"]] == [("Globex", 1, 0), (None, 2, 1)]
+    # the Internal issues by project; a client issue's project is not one of them
+    assert [(p["project"], p["weeks"][-1]["opened"], p["weeks"][-1]["closed"]) for p in body["projects"]] == [("Platform", 1, 1), (None, 1, 0)]
     assert fake.issue_dates_since[:10] == rows[0]["week"]          # the first week's Monday, 00:00 in New York
+
+
+def test_stats_take_the_end_of_the_range(env):
+    client, db, fake, _ = env
+    issues = client.get("/api/stats/issues?weeks=2&end=2026-11-04").json()
+    assert [w["week"] for w in issues["all"]["weeks"]] == ["2026-10-26", "2026-11-02"]
+    assert (fake.issue_dates_since[:10], fake.issue_dates_before[:10]) == ("2026-10-26", "2026-11-09")
+    client.post(f"/api/candidates/{seed(db)}/drop", json={"reason": "noise"})          # decided now, after the range
+    approval = client.get("/api/stats/approval?weeks=2&end=2026-11-04").json()["all"]
+    assert approval["drop_reasons"] == {} and approval["weeks"][1]["week"] == "2026-11-02"
+    assert client.get("/api/stats/issues?end=soon").status_code == 422
+
+
+def test_approval_stats_for_each_list(env):
+    client, db, *_ = env
+    a, b = seed(db), seed(db, title="Something else", client_label=None)
+    client.post(f"/api/candidates/{a}/approve")
+    client.post(f"/api/candidates/{b}/drop", json={"reason": "noise"})
+    body = client.get("/api/stats/approval?weeks=1").json()
+    assert body["client"]["weeks"][0]["sources"]["all"] == {"approved": 1, "dropped": 0, "rate": 1.0}
+    assert body["dev"]["drop_reasons"] == {"noise": 1} and body["all"]["weeks"][0]["sources"]["all"]["rate"] == 0.5
+
+
+def run_at(db, at, usd):
+    run = db.start_run("schedule", at)
+    db.finish_run(run, "ok", cost_usd=usd)
+    with db.connect() as c:
+        c.execute("UPDATE runs SET started_at = ? WHERE id = ?", (at, run))
+
+
+def test_cost_of_a_range(env):
+    client, db, *_ = env
+    assert client.get("/api/stats/cost?weeks=1").json() == {"usd": 0, "first_run": None}
+    for at, usd in (("2026-10-20T15:00:00+00:00", 2.0), ("2026-11-03T15:00:00+00:00", 1.5), ("2026-11-10T15:00:00+00:00", 4.0)):
+        run_at(db, at, usd)
+    assert client.get("/api/stats/cost?weeks=1&end=2026-11-04").json() == {"usd": 1.5, "first_run": "2026-10-20"}
+    assert client.get("/api/stats/cost?weeks=3&end=2026-11-04").json()["usd"] == 3.5
+
+
+def test_digest_counts_the_runs_of_an_old_week(env):
+    from datetime import datetime, timedelta, timezone
+    client, db, *_ = env
+    run_at(db, (datetime.now(timezone.utc) - timedelta(weeks=9)).replace(microsecond=0).isoformat(), 0.5)
+    assert client.get("/api/digest?week=9").json()["sweeps"] == {"runs": 1, "cost_usd": 0.5}
 
 
 def test_today_stats(env, monkeypatch):

@@ -148,16 +148,18 @@ def remember_repo(db: DB, issue: dict, repo: str) -> None:
     db.set_meta(LAST_REPO_KEY, repo)
 
 
-def session_comment(email: str | None, session_id: str, now: datetime) -> str:
-    """The comment that records a new Claude session on an issue. ``latest_session`` reads it back."""
-    return (f"- Started: {now.replace(microsecond=0).isoformat()}\n"
-            f"- Claude account: {email or 'unknown'}\n"
-            f"- Claude session: `{session_id}`")
+def session_comment(agent: str, email: str | None, session_id: str, now: datetime) -> str:
+    """The comment that records a new session of ``agent`` on an issue. ``latest_session`` reads back a Claude one:
+    periscope resumes only Claude."""
+    started = f"- Started: {now.replace(microsecond=0).isoformat()}\n"
+    if agent == "antigravity":
+        return started + f"- Antigravity session: `{session_id}`"
+    return started + f"- Claude account: {email or 'unknown'}\n- Claude session: `{session_id}`"
 
 
 def latest_session(comments: list[dict]) -> dict | None:
-    """{id, created, email} of the newest comment that ``session_comment`` wrote, or None. ``comments`` are Linear's
-    {body, createdAt}. ``email`` is None when the comment says ``unknown``."""
+    """{id, created, email} of the newest Claude session comment that ``session_comment`` wrote, or None.
+    ``comments`` are Linear's {body, createdAt}. ``email`` is None when the comment says ``unknown``."""
     found = None
     for c in comments:
         if (m := _SESSION.search(c["body"])) and (found is None or c["createdAt"] > found["created"]):

@@ -3,7 +3,7 @@
 
 /** A row of the estimate (backend hours.py): a ticket, a folder with prompts on no ticket, or hours you gave. */
 export interface HoursRow {
-  ticket: string;                 // "" for a folder
+  identifier: string;             // "" for a folder
   folder: string;                 // "" for a ticket
   title: string;
   client: string;                 // a client label, "Internal" or "No ticket"
@@ -37,7 +37,7 @@ export const startHours = (estimate: number) => (estimate > 0 ? Math.max(0.25, M
 export function sources(g: ClientHours): string {
   const prompts = g.rows.reduce((n, r) => n + r.prompts, 0), folders = g.rows.filter((r) => r.folder);
   if (g.client === NO_TICKET) return `${count(prompts, "prompt")} in ${folders.length === 1 ? folders[0].folder : count(folders.length, "folder")}`;
-  const tickets = g.rows.filter((r) => r.ticket).length, quiet = g.rows.filter((r) => r.kind === "assumed").length;
+  const tickets = g.rows.filter((r) => r.identifier).length, quiet = g.rows.filter((r) => r.kind === "assumed").length;
   return [tickets && count(tickets, "ticket"), prompts && count(prompts, "prompt"), quiet && `${quiet} with no trace`].filter(Boolean).join(" · ");
 }
 

@@ -422,7 +422,10 @@ async function startReview() {
     `#${pull.number}`, () => (target === "claude-code" ? api.reviewInClaudeCode(pull, body)
       : api.reviewInPeriscope(pull, { ...body, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",
           branch: mineStart?.branch ?? "" })));
-  if (mineStart && started && "pid" in started) mineStart.started(started.pid);
+  // Mine's chip opens a Claude: an Antigravity pane does not go into it.
+  if (mineStart && started && "pid" in started && (started.agent ?? "claude") === "claude") {
+    mineStart.started(started.pid);
+  }
 }
 
 /** The PR that Review's popover is open for. */

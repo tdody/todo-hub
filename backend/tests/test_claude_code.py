@@ -516,7 +516,7 @@ def test_a_comment_that_fails_is_a_warning_not_an_error(env):
     env.linear.create_comment = refuse
     r = env.client.post("/api/issues/id-ENG-1/claude-code", json=env.start)
     assert r.status_code == 200
-    assert r.json()["warnings"] == ["The Claude session was not added to ENG-1: Can't reach Linear"]
+    assert r.json()["warnings"] == ["The session was not added to ENG-1: Can't reach Linear"]
 
 
 def test_a_repo_not_on_the_settings_list_is_a_400(env):

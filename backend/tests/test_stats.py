@@ -39,21 +39,35 @@ def test_balance_client_share():
 
 
 def test_issue_counts():
-    def issue(created, state="unstarted", completed=None, canceled=None):
-        return {"createdAt": created, "completedAt": completed, "canceledAt": canceled, "state": {"type": state}}
+    def issue(created, state="unstarted", completed=None, canceled=None, due=None):
+        return {"createdAt": created, "completedAt": completed, "canceledAt": canceled, "state": {"type": state}, "dueDate": due}
     issues = [
         issue("2026-09-01T12:00:00Z"),                                                       # opened before, still open
-        issue("2026-10-27T12:00:00Z", "completed", completed="2026-11-02T03:30:00Z"),        # Sunday night in New York
-        issue("2026-10-28T12:00:00Z", "completed", completed="2026-11-02T05:30:00Z"),        # Monday, half past midnight
+        issue("2026-10-27T12:00:00Z", "completed", completed="2026-11-02T03:30:00Z", due="2026-11-01"),   # Sunday night in New York: on its due date
+        issue("2026-10-28T12:00:00Z", "completed", completed="2026-11-02T05:30:00Z", due="2026-11-01"),   # Monday, half past midnight: one day late
         issue("2026-10-29T12:00:00Z", "canceled", canceled="2026-11-03T12:00:00Z"),          # not opened, open until canceled
         issue("2026-11-02T04:30:00Z", "duplicate", canceled="2026-11-03T12:00:00Z"),         # created on Sunday night
         issue("2026-11-02T05:30:00Z", "backlog"),                                            # created on Monday
     ]
     assert stats.issue_counts(issues, weeks=3, today=date(2026, 11, 4)) == {"weeks": [
-        {"week": "2026-10-19", "opened": 0, "still_open": 1},
-        {"week": "2026-10-26", "opened": 2, "still_open": 4},
-        {"week": "2026-11-02", "opened": 1, "still_open": 2},
+        {"week": "2026-10-19", "opened": 0, "closed": 0, "still_open": 1, "close_days": [], "due_closed": 0, "on_time": 0},
+        {"week": "2026-10-26", "opened": 2, "closed": 1, "still_open": 4, "close_days": [5.6], "due_closed": 1, "on_time": 1},
+        {"week": "2026-11-02", "opened": 1, "closed": 1, "still_open": 2, "close_days": [4.7], "due_closed": 1, "on_time": 0},
     ]}
+
+
+def test_by_list_counts_all_and_each_list():
+    items = [{"list": "client"}, {"list": "dev"}, {"list": "dev"}]
+    assert stats.by_list(items, len) == {"all": 3, "client": 1, "dev": 2}
+
+
+def test_approval_rate_leaves_out_decisions_after_the_last_week():
+    decisions = [
+        {"source": "slack", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-27T15:00:00+00:00"},
+        {"source": "gmail", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-11-03T15:00:00+00:00"},
+    ]
+    out = stats.approval_rate(decisions, weeks=1, today=date(2026, 10, 28))
+    assert out["drop_reasons"] == {"noise": 1} and set(out["weeks"][0]["sources"]) == {"slack", "all"}
 
 
 def test_drop_reasons_feed_the_prompt():

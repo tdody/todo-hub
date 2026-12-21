@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from todohub.config import Settings
-from todohub.linear import Linear, LinearAuthError, LinearError, client_labels_of, matching_client_labels, shape_issue
+from todohub.linear import ISSUE_FIELDS, Linear, LinearAuthError, LinearError, client_labels_of, matching_client_labels, shape_issue
 from conftest import make_issue
 
 
@@ -324,12 +324,12 @@ def test_my_issue_dates_asks_for_open_issues_and_the_ones_closed_since():
         return httpx.Response(200, json={"data": {"viewer": {"assignedIssues": {
             "nodes": [{"id": "i1"}], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}})
 
-    assert Linear("lin_key", transport=transport(handler)).my_issue_dates("2026-10-05T04:00:00+00:00") == [{"id": "i1"}]
-    assert calls[0]["variables"] == {"since": "2026-10-05T04:00:00+00:00", "after": None}
+    assert Linear("lin_key", transport=transport(handler)).my_issue_dates("2026-10-05T04:00:00+00:00", "2026-11-02T05:00:00+00:00") == [{"id": "i1"}]
+    assert calls[0]["variables"] == {"since": "2026-10-05T04:00:00+00:00", "before": "2026-11-02T05:00:00+00:00", "after": None}
     query = " ".join(calls[0]["query"].split())
-    assert ('or: [ { completedAt: { gte: $since } }, { canceledAt: { gte: $since } }, '
+    assert ('createdAt: { lt: $before }, or: [ { completedAt: { gte: $since } }, { canceledAt: { gte: $since } }, '
             '{ state: { type: { nin: ["completed", "canceled", "duplicate"] } } } ]') in query
-    assert "createdAt completedAt canceledAt state { type }" in query
+    assert "createdAt completedAt canceledAt dueDate state { type } project { name } labels { nodes { name parent { name } } }" in query
 
 
 def test_touches_asks_for_open_issues_with_my_history_and_comments():
@@ -447,3 +447,28 @@ def test_viewer_name():
         return httpx.Response(200, json={"data": {"viewer": {"name": "Ada Lovelace"}}})
 
     assert Linear("k", transport=transport(ok)).viewer_name() == "Ada Lovelace"
+
+
+def test_issues_numbered_queries_and_paginates():
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append((body["query"], body["variables"]))
+        if body["variables"]["after"] is None:
+            return httpx.Response(200, json={"data": {"issues": {
+                "nodes": [{"id": "i1", "identifier": "ENG-7", "title": "First"}],
+                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+            }}})
+        return httpx.Response(200, json={"data": {"issues": {
+            "nodes": [{"id": "i2", "identifier": "ENG-12", "title": "Second"}],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+        }}})
+
+    got = Linear("k", transport=transport(handler)).issues_numbered("ENG", [7, 12])
+    assert [i["identifier"] for i in got] == ["ENG-7", "ENG-12"]
+    assert len(calls) == 2
+    assert "issues(first: 100, after: $after, filter: $filter)" in calls[0][0]
+    assert ISSUE_FIELDS in calls[0][0]
+    assert calls[0][1] == {"filter": {"team": {"key": {"eq": "ENG"}}, "number": {"in": [7, 12]}}, "after": None}
+    assert calls[1][1] == {"filter": {"team": {"key": {"eq": "ENG"}}, "number": {"in": [7, 12]}}, "after": "c1"}

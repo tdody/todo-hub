@@ -91,7 +91,7 @@ The prototype (`.impeccable/mocks/time/`, look Now) shows the step and the tab. 
 ## Backend
 
 - `hours.py` (new): the prompts of a day, the claim, the ticket of a prompt, the estimate of a day, and the answer applied to an estimate. The functions take the lines of the session files and shaped issues, so the tests need no file and no network.
-- `db.py`: `work_hours` (a day's estimate: day, ticket or folder, client, project, title, measured or assumed, hours, prompts), `work_days` (when each day was last estimated) and `hours_answers` (day, client, hours). The folder choices go in `meta`.
+- `db.py`: `work_hours` (a day's estimate: day, identifier or folder, client, project, title, measured or assumed, hours, prompts), `work_days` (when each day was last estimated) and `hours_answers` (day, client, hours). The folder choices go in `meta`.
 - `linear.py`: one read of issues by number for your team keys. The other reads exist.
 - `config.py`: `hours = false` under Settings → You.
 - Routes:
@@ -113,7 +113,7 @@ With the switch off, the routes answer 404 and TodoHub reads no session file.
 - A prompt measures attention in Claude Code. Calls, email, Slack and reading leave no trace. The step is where you add them.
 - The two 15-minute values come from one dry run on one person's 8 weeks. With a 5-minute claim, the weeks came to about 30 hours; with 15 minutes, to 40 to 60.
 - In that dry run, 83% of the measured hours got a ticket, and most closed tickets had no prompt.
-- The fields of a session file (`timestamp`, `gitBranch`, `cwd`, `entrypoint`, `sessionId`, `isSidechain`, `isMeta`) are not a documented format. TodoHub skips a line that lacks them.
+- The fields of a session file (`timestamp`, `gitBranch`, `cwd`, `entrypoint`, `sessionId`, `isSidechain`, `isMeta`) are not a documented format. TodoHub skips a line without a timezone-aware `timestamp`, `cwd`, or `sessionId`; optional fields (`gitBranch`, `entrypoint`, `isSidechain`, `isMeta`) default to empty/false.
 - `entrypoint: sdk-cli` marks the sessions that TodoHub starts. This was checked on one Mac.
 - Claude Code deletes session files after 30 days by default. This was not checked: one Mac still had files from two months before.
 - A person who does not use Claude Code gets the defaults and their answers only.

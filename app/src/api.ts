@@ -124,6 +124,7 @@ export interface Issue {
   url: string;
   priority: number;
   due_date: string | null;
+  created_at: string;
   updated_at: string;
   state: State;
   project: string | null;
@@ -146,7 +147,6 @@ export interface Handled {
 
 export interface IssuePreview extends Issue {
   assignee: string | null;
-  created_at: string | null;
   description: string;
   description_truncated: boolean;
   comment_count: number;
@@ -258,9 +258,9 @@ export interface Slips {
 /** Per week, Monday to Sunday: your pull requests merged, and others' you reviewed. Lines added
  *  and removed by the ones merged this week and last week. */
 export interface PullWeeks {
-  weeks: { week: string; merged: number; reviewed: number }[];
-  lines: { additions: number; deletions: number } | null;
-  last_lines: { additions: number; deletions: number } | null;
+  /** ``merge_hours``: the hours from creation to merge of each pull request merged that week. ``lines``: added and
+   *  deleted by them, for each repository. */
+  weeks: { week: string; merged: number; reviewed: number; merge_hours: number[]; lines: { repo: string; additions: number; deletions: number }[] }[];
   error: string | null;
 }
 
@@ -554,8 +554,9 @@ export interface PeriscopeClaude {
 }
 
 export interface PeriscopeStart {
-  mode: "spawned" | "existing" | "resumed";     // existing: a Claude was already on the branch; resumed: the issue's session
+  mode: "spawned" | "existing" | "resumed";     // existing: the agent was already on the branch; resumed: the issue's session
   pid: string;                                  // periscope always gives the pane's id
+  agent?: "claude" | "antigravity";             // the pane's agent; an older periscope sends none, as it starts only Claude
   warnings: string[];                           // periscope's warning, and why the session comment was not added; usually empty
 }
 
@@ -642,7 +643,24 @@ export interface Star {
 }
 
 export interface IssueWeeks {
-  weeks: { week: string; opened: number; still_open: number }[];
+  /** ``close_days``: the days from creation to completion of each issue completed that week. ``due_closed``: the ones
+   *  completed that week that had a due date; ``on_time``: the ones of them completed on or before it. */
+  weeks: { week: string; opened: number; closed: number; still_open: number; close_days: number[]; due_closed: number; on_time: number }[];
+}
+
+export type ByList<T> = { all: T; client: T; dev: T };
+
+/** My issues per week: all of them, the ones of each list, the ones of each client (null: no client), and the
+ *  Internal ones of each project (null: no project). */
+export type IssueStats = ByList<IssueWeeks> & {
+  clients: ({ client: string | null } & IssueWeeks)[];
+  projects: ({ project: string | null } & IssueWeeks)[];
+};
+
+/** What every run in a range of weeks cost. ``first_run``: the day of the first recorded run. */
+export interface RangeCost {
+  usd: number;
+  first_run: string | null;
 }
 
 export interface CandidateEdit {
@@ -916,7 +934,7 @@ export const api = {
     call<PeriscopeStart>("POST", `/api/pulls/${p.repo}/${p.number}/periscope`, body),
   reviewInClaudeCode: (p: PullRequest, body: { repo: string; prompt: string; title: string }) =>
     call<ClaudeCodeStart>("POST", `/api/pulls/${p.repo}/${p.number}/claude-code`, body),
-  pullWeeks: () => call<PullWeeks>("GET", "/api/pulls/weekly"),
+  pullWeeks: (weeks: number, end: string) => call<PullWeeks>("GET", `/api/pulls/weekly?weeks=${weeks}&end=${end}`),
   editIssue: (id: string, edit: IssueEdit) => call<Issue>("PATCH", `/api/issues/${encodeURIComponent(id)}`, edit),
   /** Move an issue to Linear's trash (restorable there for 30 days); it also leaves Today. */
   deleteIssue: (id: string) =>
@@ -935,12 +953,13 @@ export const api = {
   logos: (clients: string[]) =>
     call<Record<string, string | null>>("GET", `/api/logos?clients=${encodeURIComponent(clients.join("|"))}`),
   balance: (weeks: number) => call<BalanceStats>("GET", `/api/stats/balance?weeks=${weeks}`),
-  issueWeeks: (weeks: number) => call<IssueWeeks>("GET", `/api/stats/issues?weeks=${weeks}`),
+  issueWeeks: (weeks: number, end: string) => call<IssueStats>("GET", `/api/stats/issues?weeks=${weeks}&end=${end}`),
+  rangeCost: (weeks: number, end: string) => call<RangeCost>("GET", `/api/stats/cost?weeks=${weeks}&end=${end}`),
   todayStats: () => call<TodayStats>("GET", "/api/stats/today"),
   hoursDay: (day: string) => call<HoursDay>("GET", `/api/hours/day?day=${day}`),
   /** Your hours for a day, by client; they replace the day's earlier answers. */
   setHoursDay: (day: string, hours: Record<string, number>) => call<{ answers: Record<string, number> }>("PUT", "/api/hours/day", { day, hours }),
-  approval: (weeks: number) => call<ApprovalStats>("GET", `/api/stats/approval?weeks=${weeks}`),
+  approval: (weeks: number, end: string) => call<ByList<ApprovalStats>>("GET", `/api/stats/approval?weeks=${weeks}&end=${end}`),
   digest: (week = 0) => call<Digest>("GET", `/api/digest?week=${week}`),
   runs: (limit: number) => call<Run[]>("GET", `/api/runs?limit=${limit}`),
   runLog: (id: number) => call<{ text: string; truncated?: boolean; missing: boolean }>("GET", `/api/runs/${id}/log`),

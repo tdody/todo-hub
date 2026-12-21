@@ -74,7 +74,7 @@ def make_issue(identifier, title, client=None, state="Todo", due=None, priority=
         "id": f"id-{identifier}", "identifier": identifier, "title": title,
         "url": f"https://linear.app/x/issue/{identifier}", "branchName": f"me/{identifier.lower()}",
         "priority": priority, "dueDate": due,
-        "updatedAt": "2026-11-03T12:00:00Z", "completedAt": completed,
+        "createdAt": "2026-10-20T12:00:00Z", "updatedAt": "2026-11-03T12:00:00Z", "completedAt": completed,
         "state": {"id": f"s-{state}", "name": state, "type": "unstarted"},
         "project": None, "parent": None, "labels": {"nodes": labels},
     }
@@ -163,8 +163,11 @@ class FakeLinear:
         return self.issues
 
     def issues_numbered(self, team_key, numbers):
-        self.numbered_asked = (team_key, sorted(numbers))
-        return [i for i in getattr(self, "numbered", []) if int(i["identifier"].split("-")[1]) in numbers]
+        call = (team_key, sorted(numbers))
+        self.numbered_asked = call
+        self.numbered_calls = [*getattr(self, "numbered_calls", []), call]
+        return [i for i in getattr(self, "numbered", [])
+                if i["identifier"].split("-")[0] == team_key and int(i["identifier"].split("-")[1]) in numbers]
 
     def my_completed_issues(self, since_iso):
         self.completed_since = since_iso
@@ -173,8 +176,8 @@ class FakeLinear:
     def my_closed_issues(self, since_iso):
         return getattr(self, "closed", [])
 
-    def my_issue_dates(self, since_iso):
-        self.issue_dates_since = since_iso
+    def my_issue_dates(self, since_iso, before_iso):
+        self.issue_dates_since, self.issue_dates_before = since_iso, before_iso
         return getattr(self, "issue_dates", [])
 
     def touches(self, ids):

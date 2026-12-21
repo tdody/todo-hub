@@ -422,29 +422,29 @@ class Linear:
             {"since": since_iso},
         )
 
-    def my_issue_dates(self, since_iso: str) -> list[dict]:
-        """The dates and status type of my issues that are open or were closed (completed, canceled
-        or duplicate) since ``since_iso``."""
+    def my_issue_dates(self, since_iso: str, before_iso: str) -> list[dict]:
+        """The dates, due date, status type, project and labels of my issues created before ``before_iso`` that are open or were
+        closed (completed, canceled or duplicate) since ``since_iso``."""
         # Open by status type: in an ``or``, a null completedAt also returns issues closed before ``since_iso``.
         return self._paginate(
             """
-            query($after: String, $since: DateTimeOrDuration!) {
+            query($after: String, $since: DateTimeOrDuration!, $before: DateTimeOrDuration!) {
               viewer {
                 assignedIssues(
                   first: 100, after: $after,
-                  filter: { or: [
+                  filter: { createdAt: { lt: $before }, or: [
                     { completedAt: { gte: $since } }, { canceledAt: { gte: $since } },
                     { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }
                   ] }
                 ) {
-                  nodes { createdAt completedAt canceledAt state { type } }
+                  nodes { createdAt completedAt canceledAt dueDate state { type } project { name } labels { nodes { name parent { name } } } }
                   pageInfo { hasNextPage endCursor }
                 }
               }
             }
             """,
             ["viewer", "assignedIssues"],
-            {"since": since_iso},
+            {"since": since_iso, "before": before_iso},
         )
 
     # ---- writes -----------------------------------------------------------------------
@@ -684,6 +684,11 @@ def matching_client_labels(name: str, labels: list[str]) -> list[str]:
     return same if len(same) == 1 else found
 
 
+def list_of(client: str | None, settings: Settings) -> str:
+    """The list of an issue or card with this client label: "client", or "dev" (the Internal list)."""
+    return "client" if client and settings.client_side else "dev"
+
+
 def shape_issue(issue: dict, settings: Settings) -> dict:
     """Flatten a Linear issue for the app, and say which list it belongs to."""
     client = client_label_of(issue, settings.client_label_group)
@@ -694,6 +699,7 @@ def shape_issue(issue: dict, settings: Settings) -> dict:
         "url": issue["url"],
         "priority": issue["priority"],
         "due_date": issue["dueDate"],
+        "created_at": issue["createdAt"],
         "updated_at": issue["updatedAt"],
         "completed_at": issue.get("completedAt"),
         "state": issue["state"],
@@ -701,7 +707,7 @@ def shape_issue(issue: dict, settings: Settings) -> dict:
         "milestone": issue["projectMilestone"]["name"] if issue.get("projectMilestone") else None,
         "parent": issue.get("parent"),
         "client": client,
-        "list": "client" if client and settings.client_side else "dev",     # "dev": the Internal list
+        "list": list_of(client, settings),
         "category": categorize(issue["title"], [l["name"] for l in issue["labels"]["nodes"]],
                                label_types=settings.label_types),
     }

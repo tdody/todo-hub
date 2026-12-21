@@ -4,7 +4,7 @@ import { copyText, h, link, listWords, loadPref, modal, pageHead, savePref, svg 
 import type { Child } from "./dom";
 import { closeDisconnectedPicker, closePicker, picker } from "./picker";
 import { flatten, forest } from "./subtree";
-import { insightsView, invalidateInsights, showSweepHistory } from "./insights";
+import { insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
 import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
@@ -4539,7 +4539,7 @@ function render() {
       : state.tab === "settings" ? settingsView(settingsCtx)
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
-      : state.tab === "insights" ? insightsView(() => { if (state.tab === "insights") render(); }, (t, ids) => goTab(t, ids))
+      : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, pickProject, issues: state.issues })
       : state.tab === "dev" && state.pickedProject ? projectView(state.pickedProject)
       : byStatus ? statusView(state.tab as "client" | "dev")
       : listView(state.tab as "client" | "dev");
@@ -4670,7 +4670,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["↵ · esc", "Open focused sub-issue · back to parent"],
       ["→ / ←", "Expand / collapse sub-issues (← on sub-issue selects parent)"],
       ["v", "Switch grouping (client/project ↔ status)"],
-      ["p", "Start issue in periscope (Claude Code)", () => !!state.meta?.periscope],
+      ["p", "Start the Sweep agent on the issue in periscope", () => !!state.meta?.periscope],
     ],
   },
   {
@@ -4688,7 +4688,15 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["1 – 5", "Switch view segment", () => currentSides().dev_tools],
       ["Space · o · l", "Expand row · open in GitHub · open Linear issue", () => currentSides().dev_tools],
       ["g · x", "Group by client/project · hide PR locally", () => currentSides().dev_tools],
-      ["p", "Open or start Claude Code in periscope", () => !!state.meta?.periscope || reviewTargets(state.meta).length > 0],
+      ["p", "Open or start the Sweep agent in periscope", () => !!state.meta?.periscope || reviewTargets(state.meta).length > 0],
+    ],
+  },
+  {
+    id: "insights", title: "Insights",
+    items: [
+      ["1 – 3", "All · Client · Internal", () => currentSides().client_side],
+      ["[ ]", "Earlier · later range"],
+      ["← → · enter", "On a chart week: other weeks · its digest"],
     ],
   },
 ];
@@ -4868,6 +4876,7 @@ document.addEventListener("keydown", (e) => {
   if (state.tab === "today" && !document.querySelector(".overlay") && todayKey(e)) return;
   if (state.tab === "pulls" && !document.querySelector(".overlay") && pullsKey(e)) return;
   if (state.tab === "calendar" && !document.querySelector(".overlay") && calendarKey(e)) return;
+  if (state.tab === "insights" && !document.querySelector(".overlay") && insightsKey(e)) return;
   const issueList = (state.tab === "client" || state.tab === "dev") && !document.querySelector(".overlay");
   if (issueList && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault();

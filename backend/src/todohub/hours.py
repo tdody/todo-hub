@@ -26,7 +26,7 @@ NOT_TYPED = ("<", "Caveat:", "[Request interrupted")     # how the text of a com
 def issue_ids(settings: Settings) -> re.Pattern | None:
     """Matches an issue ID of one of your teams; None when no team is set."""
     keys = [k for k in (settings.team_key, *settings.other_team_keys) if k]
-    return re.compile(rf"\b(?:{'|'.join(map(re.escape, keys))})-\d+\b", re.I) if keys else None
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{'|'.join(map(re.escape, keys))})-[1-9]\d{{0,6}}(?![A-Za-z0-9])", re.I) if keys else None
 
 
 def _typed(line: dict) -> str | None:
@@ -45,8 +45,10 @@ def _typed(line: dict) -> str | None:
 
 
 def prompts(lines: Iterable[str], ids: re.Pattern | None) -> list[dict]:
-    """The prompts you typed, from the lines of one session file: when, the branch, the folder, the session and the last
-    issue ID in the text. The format is not documented: a line that does not have these parts is skipped."""
+    """The prompts you typed, from the lines of one session file: when (with time zone), the branch, the folder, the
+    session and the last issue ID in the text. The format is not documented: a line without a timezone-aware timestamp,
+    a folder, or a session is skipped; optional fields (``gitBranch``, ``entrypoint``, ``isSidechain``, ``isMeta``)
+    default to empty/false."""
     out = []
     for raw in lines:
         if '"user"' not in raw:          # most lines are Claude's: skip them before the parse
@@ -57,11 +59,13 @@ def prompts(lines: Iterable[str], ids: re.Pattern | None) -> list[dict]:
             at = datetime.fromisoformat(line["timestamp"])
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-        if text is None:
+        folder, session = line.get("cwd"), line.get("sessionId")
+        if text is None or at.tzinfo is None or not isinstance(folder, str) or not folder or not isinstance(session, str) or not session:
             continue
+        branch = line.get("gitBranch")
         named = [m.group(0).upper() for m in ids.finditer(text)] if ids else []
-        out.append({"at": at, "branch": line.get("gitBranch") or "", "folder": line.get("cwd") or "",
-                    "session": line.get("sessionId") or "", "named": named[-1] if named else None})
+        out.append({"at": at, "branch": branch if isinstance(branch, str) else "", "folder": folder,
+                    "session": session, "named": named[-1] if named else None})
     return out
 
 
@@ -69,18 +73,27 @@ def claims(typed: list[dict], ids: re.Pattern | None) -> list[dict]:
     """What each prompt claims. Its hours: the time to your next prompt in any session, ``CLAIM`` at most. Its ticket:
     the ID in the branch name; else the last ID you named in its session before it; else the first one after it."""
     typed = sorted(typed, key=lambda p: p["at"])
-    named = defaultdict(list)
+    first_named: dict[str, str] = {}
     for p in typed:
-        if p["named"]:
-            named[p["session"]].append(p)
-    out = []
-    for p, nxt in zip(typed, [*typed[1:], None]):
+        if p["session"] and p["named"] and p["session"] not in first_named:
+            first_named[p["session"]] = p["named"]
+    last_named: dict[str, str] = {}
+    out, j, n = [], 0, len(typed)
+    for i, p in enumerate(typed):
+        while j < n and typed[j]["at"] <= p["at"]:
+            if typed[j]["session"] and typed[j]["named"]:
+                last_named[typed[j]["session"]] = typed[j]["named"]
+            j += 1
         in_branch = ids.search(p["branch"]) if ids else None
-        said = named[p["session"]]
-        before = [n for n in said if n["at"] <= p["at"]]
-        ticket = in_branch.group(0).upper() if in_branch else (before[-1] if before else said[0])["named"] if said else None
+        if in_branch:
+            identifier = in_branch.group(0).upper()
+        elif p["session"]:
+            identifier = last_named.get(p["session"]) or first_named.get(p["session"])
+        else:
+            identifier = None
+        nxt = typed[i + 1] if i + 1 < n else None
         claim = min(CLAIM, nxt["at"] - p["at"]) if nxt else CLAIM
-        out.append({"at": p["at"], "ticket": ticket, "folder": p["folder"], "hours": claim.total_seconds() / 3600})
+        out.append({"at": p["at"], "identifier": identifier, "folder": p["folder"], "hours": claim.total_seconds() / 3600})
     return out
 
 
@@ -90,22 +103,50 @@ def day_rows(day_claims: list[dict], closed: list[dict], issues: dict[str, dict]
     holds each ticket that Linear knows, shaped; a prompt with another ID counts for its folder."""
     rows: dict[tuple[str, str], dict] = {}
     for c in day_claims:
-        issue = issues.get(c["ticket"])
+        issue = issues.get(c["identifier"])
         key = (issue["identifier"], "") if issue else ("", tilde(c["folder"]))
         row = rows.setdefault(key, _row(issue, key[1], "measured"))
         row["hours"] += c["hours"]
         row["prompts"] += 1
+    rows = {k: r for k, r in rows.items() if r["hours"] > 0}
     for issue in closed:
         if (issue["identifier"], "") not in rows and issue["identifier"] not in measured:
             rows[issue["identifier"], ""] = {**_row(issue, "", "assumed"), "hours": DEFAULT_HOURS}
-    return [r for r in rows.values() if r["hours"] > 0]
+    return list(rows.values())
 
 
 def _row(issue: dict | None, folder: str, kind: str) -> dict:
-    """A folder's row has no client: ``stored`` gives it the one you chose for the folder."""
-    return {"ticket": issue["identifier"] if issue else "", "folder": folder, "title": issue["title"] if issue else "",
-            "client": (issue["client"] if issue["list"] == "client" else INTERNAL) if issue else "",
+    """A folder's row has no client: ``stored`` gives it the one you chose for the folder. Always stores the raw client
+    label so toggling ``settings.client_side`` stays reversible at read time."""
+    return {"identifier": issue["identifier"] if issue else "", "folder": folder, "title": issue["title"] if issue else "",
+            "client": (issue["client"] or INTERNAL) if issue else "",
             "project": issue["project"] if issue else None, "kind": kind, "hours": 0.0, "prompts": 0}
+
+
+def pending_days(db: DB, first: date, last: date, now: datetime | None = None) -> list[date]:
+    """Days from ``first`` to ``last`` (up to today) that are not final yet."""
+    now = now or datetime.now(timezone.utc)
+    last = min(last, now.astimezone(stats.local_tz()).date())
+    stamped = db.work_days(first.isoformat(), last.isoformat())
+    return [d for d in (first + timedelta(days=i) for i in range((last - first).days + 1))
+            if d.isoformat() not in stamped or stats.local_date(stamped[d.isoformat()]) <= d]
+
+
+def _session_files() -> list[Path]:
+    """All session JSONL files under ``SESSIONS``; raises ``OSError`` if a directory cannot be read."""
+    if not SESSIONS.exists():
+        return []
+    files = []
+    for folder in SESSIONS.iterdir():
+        if not folder.is_dir():
+            continue
+        try:
+            for path in folder.iterdir():
+                if path.suffix == ".jsonl":
+                    files.append(path)
+        except FileNotFoundError:
+            continue
+    return files
 
 
 def bring_up_to_date(db: DB, settings: Settings, linear: Linear, first: date, last: date, now: datetime | None = None) -> None:
@@ -113,43 +154,46 @@ def bring_up_to_date(db: DB, settings: Settings, linear: Linear, first: date, la
     after it was over: Claude Code deletes old session files, so a stored day is not read again."""
     now = now or datetime.now(timezone.utc)
     tz = stats.local_tz()
-    last = min(last, now.astimezone(tz).date())
-    stamped = db.work_days(first.isoformat(), last.isoformat())
-    days = [d for d in (first + timedelta(days=i) for i in range((last - first).days + 1))
-            if d.isoformat() not in stamped or stats.local_date(stamped[d.isoformat()]) <= d]
+    days = pending_days(db, first, last, now)
     if not days:
         return
     since, ids = stats.midnight(days[0]), issue_ids(settings)
     typed = []
-    for path in SESSIONS.glob("*/*.jsonl"):
-        if path.stat().st_mtime >= since.timestamp():     # the whole file: an ID named on an earlier day still counts
-            with path.open(errors="ignore") as lines:
-                typed += prompts(lines, ids)
+    for path in _session_files():
+        try:
+            if path.stat().st_mtime >= since.timestamp():     # the whole file: an ID named on an earlier day still counts
+                with path.open(errors="ignore") as lines:
+                    typed += prompts(lines, ids)
+        except FileNotFoundError:
+            continue
     by_day = defaultdict(list)
     for c in claims(typed, ids):
         by_day[c["at"].astimezone(tz).date()].append(c)
     closed = [shape_issue(i, settings) for i in linear.my_completed_issues(since.astimezone(timezone.utc).isoformat())]
     issues = {i["identifier"]: i for i in closed}
     numbers = defaultdict(list)
-    for ticket in {c["ticket"] for d in days for c in by_day[d] if c["ticket"]} - set(issues):
-        key, number = ticket.split("-")
+    for identifier in {c["identifier"] for d in days for c in by_day[d] if c["identifier"]} - set(issues):
+        key, number = identifier.split("-")
         numbers[key].append(int(number))
     for key, wanted in numbers.items():
         issues |= {i["identifier"]: shape_issue(i, settings) for i in linear.issues_numbered(key, wanted)}
-    measured = db.measured_tickets()
+    measured = db.measured_identifiers()
     for d in days:
         rows = day_rows(by_day[d], [i for i in closed if stats.local_date(i["completed_at"]) == d], issues, measured)
         db.set_work_day(d.isoformat(), rows, now.isoformat())
-        measured |= {r["ticket"] for r in rows if r["kind"] == "measured"}
+        measured |= {r["identifier"] for r in rows if r["kind"] == "measured" and r["identifier"]}
 
 
-def stored(db: DB, first: date, last: date) -> dict[str, list[dict]]:
+def stored(db: DB, first: date, last: date, client_side: bool = True) -> dict[str, list[dict]]:
     """The stored estimate of each day from ``first`` to ``last``. A folder's client is the one you chose for it, else
-    ``NO_TICKET``."""
+    ``NO_TICKET``. When ``client_side`` is off, every non-``NO_TICKET`` client projects to ``INTERNAL``."""
     folders = db.get_meta("work_folders", {})
     by_day = defaultdict(list)
     for r in db.work_hours(first.isoformat(), last.isoformat()):
-        by_day[r.pop("day")].append({**r, "client": r["client"] or folders.get(r["folder"], NO_TICKET)})
+        client = r["client"] or folders.get(r["folder"], NO_TICKET)
+        if not client_side and client != NO_TICKET:
+            client = INTERNAL
+        by_day[r.pop("day")].append({**r, "client": client})
     return by_day
 
 
@@ -161,12 +205,12 @@ def answered(rows: list[dict], answers: dict[str, float]) -> list[dict]:
         total[r["client"]] += r["hours"]
     out = [{**r, "hours": r["hours"] * answers[r["client"]] / total[r["client"]] if r["client"] in answers else r["hours"],
             "confirmed": r["client"] in answers} for r in rows]
-    out += [{"ticket": "", "folder": "", "title": "", "client": client, "project": None, "kind": "answer", "hours": hours,
+    out += [{"identifier": "", "folder": "", "title": "", "client": client, "project": None, "kind": "answer", "hours": hours,
              "prompts": 0, "confirmed": True} for client, hours in answers.items() if not total[client]]
     return [r for r in out if r["hours"] > 0]
 
 
-def report(db: DB, first: date, last: date) -> list[dict]:
+def report(db: DB, first: date, last: date, client_side: bool = True) -> list[dict]:
     """Every row from ``first`` to ``last`` with its day, your answers applied."""
-    rows, answers = stored(db, first, last), db.hours_answers(first.isoformat(), last.isoformat())
+    rows, answers = stored(db, first, last, client_side=client_side), db.hours_answers(first.isoformat(), last.isoformat())
     return [{"day": day, **r} for day in sorted({*rows, *answers}) for r in answered(rows.get(day, []), answers.get(day, {}))]

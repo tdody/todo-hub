@@ -63,7 +63,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
             tally();
           } }))),
       ...(isOpen ? g.rows.map((r) => h("tr", { class: "hours-sub" },
-        h("td", { title: r.title }, h("b", {}, r.ticket || r.folder), r.title), h("td", { class: "hours-from" }, source(r)),
+        h("td", { title: r.title }, h("b", {}, r.identifier || r.folder), r.title), h("td", { class: "hours-from" }, source(r)),
         h("td", { class: "num" }, hrs(r.hours)))) : [])];
     };
     /** Draws the step again; the focus goes to ``what`` in the row of ``client`` (WebKit does not focus a clicked button). */
