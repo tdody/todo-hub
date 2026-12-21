@@ -1493,6 +1493,29 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
   .td-fold > summary::after, .side-edge::after, .card, .qdate input.date,
   .pill-menu.quiet-empty:not([open]) > summary, :is(select, .pick-face).quiet-empty { transition: none !important; }
 }
+/* Insights → Time: your hours by client for a week or a month (insights.ts). */
+.time-period { min-width: 124px; text-align: center; font-size: 13px; font-weight: 600; }
+.time-days { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 10px; }
+.time-days .link-btn { color: var(--muted); }
+.time-days .link-btn.on { color: var(--ink); font-weight: 600; }
+.time-days .link-btn:disabled { opacity: .5; cursor: default; }
+table.time { table-layout: fixed; }
+table.time th:first-child { width: 30%; }
+table.time th.num { width: 70px; text-align: right; }
+table.time th.num:nth-child(5) { width: 104px; }
+table.time th.num:nth-child(4) { width: 88px; }
+table.time tr.time-client { cursor: pointer; }
+table.time tr.time-client:hover td { background: var(--surface-2); }
+table.time tr.time-client .link-btn { font-size: 13px; font-weight: 600; color: var(--ink); }
+table.time tr.sub td { color: var(--muted); font-size: 12px; }
+table.time tr.sub td:first-child { padding-left: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.time tr.sub b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+.time-bar { display: block; height: 8px; min-width: 2px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
+.time-bar i { display: block; height: 100%; background: var(--accent); }
+select.time-belongs { margin-left: 10px; max-width: 170px; }
+.time-rules { margin: 0; padding-left: 20px; font-size: 13px; }
+.time-rules li { margin: 2px 0; }
+
 /* The hours step: how you spent a day, by client (hours.ts). */
 .dialog.hours-dialog { width: min(700px, 100%); }
 .hours-step { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
@@ -1504,7 +1527,7 @@ table.hours th:first-child { width: 36%; }
 table.hours th.num { width: 84px; text-align: right; }
 table.hours .hours-row td:first-child { font-weight: 600; }
 table.hours .hours-row .link-btn { font: inherit; color: var(--ink); }
-table.hours .hours-caret { display: inline-block; width: 14px; color: var(--muted); font-size: 10px; }
+table.hours .hours-caret, table.time .hours-caret { display: inline-block; width: 14px; color: var(--muted); font-size: 10px; }
 table.hours .hours-added { padding-left: 14px; }
 table.hours td.hours-from, table.hours .hours-sub td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.hours .hours-sub td { color: var(--muted); font-size: 12px; }

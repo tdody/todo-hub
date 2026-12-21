@@ -1508,14 +1508,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/hours", dependencies=hours_auth)
     def hours_report(start: date, end: date) -> dict:
-        """For Insights → Time: every row from ``start`` to ``end`` with your answers applied, and the days you
-        answered. 100 days at most."""
+        """For Insights → Time: every row from ``start`` to ``end`` with your answers applied, the days you
+        answered, and the client you chose for each folder. 100 days at most."""
         if not start <= end <= start + timedelta(days=99):
             raise HTTPException(422, "The period is 1 to 100 days.")
         error = estimate_error(start, end)
         return {"rows": hours.report(db, start, end, client_side=settings.client_side),
                 "answered": sorted(db.hours_answers(start.isoformat(), end.isoformat())),
-                "error": error}
+                "folders": db.get_meta("work_folders", {}), "error": error}
 
     @app.put("/api/hours/folder", dependencies=hours_auth)
     def set_work_folder(body: WorkFolderIn) -> dict:

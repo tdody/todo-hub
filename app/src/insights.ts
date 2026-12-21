@@ -1,18 +1,22 @@
 // Insights tab. Overview: stat tiles over the panels (client vs internal, by client, issues, pull requests,
 // slipped due dates, approval rate), for one list and a range of weeks. Weekly digest: one week written
-// out (backend digest.py).
+// out (backend digest.py). Time, with Hours on: your hours by client for a week or a month (backend hours.py).
 import { api, ApiError } from "./api";
-import type { ApprovalStats, ByList, Digest, Issue, IssueStats, IssueWeeks, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
-import { h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
-import { addDays, monday, weeksBetween, weeksOf } from "./insights-range";
+import type { ApprovalStats, ByList, Digest, HoursReport, Issue, IssueStats, IssueWeeks, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
+import { copyText, h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
+import { hoursStep } from "./hours";
+import type { HoursCtx } from "./hours";
+import { INTERNAL, itemSource, NO_TICKET, reportByClient, reportLead, tenths } from "./hours-rows";
+import { addDays, monday, periodOf, weeksBetween, weeksOf } from "./insights-range";
 import { linesByRepo, scaleTop } from "./insights-lines";
-import type { Range, Weeks } from "./insights-range";
+import type { Period, Range, Weeks } from "./insights-range";
 import { localToday } from "./issues";
 import { currentSides } from "./settings";
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
-/** How Insights redraws and opens the rest of the app, and your open issues. */
-export type InsightsCtx = { rerender: () => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[] };
+/** How Insights redraws and opens the rest of the app, your open issues, and what the hours step needs. */
+export type InsightsCtx = { rerender: () => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[];
+  hours: HoursCtx };
 type Side = "all" | "client" | "dev";
 
 const SIDES: [Side, string][] = [["all", "All"], ["client", "Client"], ["dev", "Internal"]];
@@ -20,7 +24,10 @@ const LENGTHS = [4, 8, 13];                  // "Last N weeks" in the range menu
 const DIGEST_WEEKS = 26;                     // how far back /api/digest goes
 
 let ctx: InsightsCtx;
-let mode: "overview" | "digest" = loadPref("todohub.insightsView") === "digest" ? "digest" : "overview";
+const MODES = ["overview", "digest", "time"] as const;
+let mode = MODES.find((id) => id === loadPref("todohub.insightsView")) ?? "overview";
+/** Time shows only with Hours on (Settings → You). */
+const shownMode = () => (mode === "time" && !currentSides().hours ? "overview" : mode);
 let side: Side = SIDES.find(([id]) => id === loadPref("todohub.insightsSide"))?.[0] ?? "all";
 let range: Range = { kind: "last", weeks: LENGTHS.find((n) => String(n) === loadPref("todohub.insightsWeeks")) ?? 8, back: 0 };
 const ISSUE_VIEWS = ["opened", "still_open", "close_days"] as const;
@@ -784,6 +791,157 @@ export async function showSweepHistory() {
 
 /** Details under a panel, folded by default; stays open across refreshes once opened. */
 const opened = new Set<string>();
+// ---- time -----------------------------------------------------------------------------------------
+let timeSpan: "week" | "month" = loadPref("todohub.insightsTime") === "month" ? "month" : "week";
+let timeBack = 0;                            // 0 = this week or month
+const timeOpen = new Set<string>();          // the clients whose tickets and folders show
+const timeAll = new Set<string>();           // the clients that show every ticket and folder, not the first eight
+const reports = new Map<string, { at: number; data?: HoursReport; error?: string }>();      // by the first and last day read
+
+async function loadReport(key: string, first: string, last: string) {
+  try {
+    reports.set(key, { at: Date.now(), data: await api.hours(first, last) });
+  } catch (e) {
+    reports.set(key, { ...reports.get(key), at: Date.now(), error: e instanceof ApiError ? e.message : String(e) });
+  }
+  ctx.rerender();
+}
+
+/** Reads the report again; the page keeps what it shows until the answer comes. */
+function reloadTime() {
+  for (const r of reports.values()) r.at = 0;
+  ctx.rerender();
+}
+
+function setSpan(to: typeof timeSpan) {
+  timeSpan = to;
+  timeBack = 0;
+  savePref("todohub.insightsTime", to);
+  ctx.rerender();
+}
+
+/** One week or month earlier (-1) or later (1). */
+function stepTime(d: -1 | 1) {
+  if (timeBack - d < 0) return;
+  timeBack -= d;
+  ctx.rerender();
+}
+
+const periodName = (p: Period) => (timeSpan === "week" ? `${day(p.start)} – ${day(p.end)}` : day(p.start, { month: "long", year: "numeric" }));
+
+/** Week or month, and the arrows, on the tab line of Time. */
+function timeControls(): HTMLElement {
+  const step = (d: -1 | 1) => h("button", { type: "button", class: "ghost small-btn range-step", disabled: d > 0 && timeBack === 0,
+    "aria-label": d < 0 ? "Earlier" : "Later", title: d < 0 ? "Earlier ( [ )" : "Later ( ] )", "data-focus": `time-step-${d}`,
+    onclick: () => stepTime(d) }, d < 0 ? "‹" : "›");
+  return h("span", { class: "insights-controls" },
+    h("span", { class: "segmented", role: "group", "aria-label": "Period" },
+      ...(["week", "month"] as const).map((id) => h("button", { type: "button", class: `seg${timeSpan === id ? " on" : ""}`, "aria-pressed": String(timeSpan === id),
+        "data-focus": `time-span-${id}`, onclick: () => setSpan(id) }, id === "week" ? "Week" : "Month"))),
+    h("span", { class: "range-pick" }, step(-1), h("b", { class: "time-period" }, periodName(periodOf(timeSpan, timeBack, localToday()))), step(1)));
+}
+
+function timeView(): HTMLElement {
+  const today = localToday(), p = periodOf(timeSpan, timeBack, today), last = p.end < today ? p.end : today;
+  const key = `${p.before}:${last}`;
+  if (Date.now() - (reports.get(key)?.at ?? 0) > 60_000) {
+    reports.set(key, { ...reports.get(key), at: Date.now() });   // avoid a burst of loads while this one runs
+    void loadReport(key, p.before, last);                        // with the period before, for the Hours tile
+  }
+  const { data, error } = reports.get(key)!;
+  if (!data) {
+    if (error) {
+      return h("div", { class: "banner error", role: "alert" }, `Couldn't load your hours: ${error} `,
+        h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+          onclick: () => { reports.delete(key); ctx.rerender(); } }, "Try again"));
+    }
+    return h("div", { class: "empty" }, h("p", { class: "muted" }, "Reading your prompts and your closed tickets…"),
+      h("p", { class: "muted small" }, `The first read of a ${timeSpan} can take some seconds.`));
+  }
+  const rows = data.rows.filter((r) => r.day >= p.start), groups = reportByClient(rows);
+  const total = sum(groups, (g) => g.hours), confirmed = sum(groups, (g) => g.confirmed), most = Math.max(0, ...groups.map((g) => g.hours));
+  const clients = groups.filter((g) => g.client !== INTERNAL && g.client !== NO_TICKET), loose = groups.find((g) => g.client === NO_TICKET);
+  const answered = data.answered.filter((d) => d >= p.start), worked = new Set([...rows.map((r) => r.day), ...answered]);
+  const share = (hours: number) => (total ? `${Math.round((100 * hours) / total)}% of the hours` : "");
+  const when = timeBack > 1 ? `in ${timeSpan === "week" ? `the week of ${day(p.start)}` : periodName(p)}` : `${timeBack ? "last" : "this"} ${timeSpan}`;
+  const up = (folder: string) => folder.slice(0, Math.max(0, folder.lastIndexOf("/")));
+  /** The client of a folder's prompts: for the folder, or for the nearest folder around it that has a choice, else the one above. */
+  const belongs = (folder: string) => {
+    let around = up(folder);
+    while (around && !(around in data.folders)) around = up(around);
+    const outer = around || up(folder), names = [INTERNAL, ...ctx.hours.clients];
+    const now = folder in data.folders ? ["folder", data.folders[folder]] : around ? ["outer", data.folders[around]] : ["folder", ""];
+    const option = (scope: string, client: string, label = client) =>
+      h("option", { value: JSON.stringify([scope, client]), selected: scope === now[0] && client === now[1] }, label);
+    return h("select", { class: "hours-add time-belongs", "aria-label": `The client of the prompts in ${folder}`, title: "Belongs to…", "data-focus": `time-folder-${folder}`,
+      onchange: (e: Event) => {
+        const [scope, client] = JSON.parse((e.target as HTMLSelectElement).value) as [string, string];
+        api.setWorkFolder(scope === "folder" ? folder : outer, client || null).then(reloadTime, (err) => { ctx.hours.fail(err); ctx.rerender(); });
+      } },
+      h("optgroup", { label: "This folder belongs to" }, around ? "" : option("folder", "", NO_TICKET), ...names.map((n) => option("folder", n))),
+      outer && outer !== "~" ? h("optgroup", { label: `Every folder in ${outer} belongs to` },
+        around ? option("outer", "", NO_TICKET) : "", ...names.map((n) => option("outer", n))) : "");
+  };
+  const toggle = (set: Set<string>, client: string) => { if (!set.delete(client)) set.add(client); ctx.rerender(); };
+  const copy = [periodName(p), ...groups.map((g) => `${g.client}: ${tenths(g.hours)} h`), `Total: ${tenths(total)} h`].join("\n");
+  return h("div", { class: "insights" },
+    data.error ? h("div", { class: "banner warn" }, `Couldn't bring the estimate up to date: ${data.error} The hours below are the stored ones.`) : "",
+    h("div", { class: "tiles" },
+      tile("Hours", tenths(total), `${tenths(sum(data.rows.filter((r) => r.day < p.start), (r) => r.hours))} the ${timeSpan} before`,
+        "Your hours in the period: your answers in Wrap my day, and the estimate for the rest.", "panel-time"),
+      tile("Client work", tenths(sum(clients, (g) => g.hours)), share(sum(clients, (g) => g.hours)), "The hours on the tickets and the folders of a client.", "panel-time"),
+      tile("Confirmed", tenths(confirmed), share(confirmed),
+        "The hours of the clients and days that you answered in Wrap my day. The rest is the estimate only.", "panel-time"),
+      tile("No ticket", tenths(loose?.hours ?? 0), loose ? `in ${count(loose.items.length, "folder")}` : "",
+        "Prompts typed on no ticket, in a folder with no client. Belongs to… gives a folder to a client.", "panel-time")),
+    h("section", { class: "panel", id: "panel-time" },
+      panelHead("By client", [], h("button", { type: "button", class: "ghost small-btn", disabled: !groups.length, "data-focus": "time-copy",
+        title: "Copies one line for each client: \"Globex: 8.6 h\"",
+        onclick: async () => ctx.hours.toast((await copyText(copy)) ? "Copied." : "Couldn't copy.") }, "Copy for the report")),
+      h("p", { class: "lead" }, reportLead(groups, when, answered.length, worked.size)),
+      timeSpan === "week" ? h("p", { class: "time-days" }, ...[0, 1, 2, 3, 4, 5, 6].map((n) => {
+        const d = addDays(p.start, n), done = answered.includes(d), name = day(d, { weekday: "long", month: "short", day: "numeric" });
+        return h("button", { type: "button", class: `link-btn${done ? " on" : ""}`, disabled: d > today, "data-focus": `time-day-${d}`,
+          "aria-label": `${name}: ${done ? "answered" : "no answer"}`, title: d > today ? "This day has not come yet" : `Open the hours step for ${name}`,
+          onclick: () => hoursStep(d, { ...ctx.hours, saved: reloadTime }) }, `${day(d, { weekday: "short" })} ${done ? "✓" : "–"}`);
+      })) : "",
+      groups.length ? h("div", { class: "tbl-wrap" }, h("table", { class: "stats time" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Client"), h("th", { class: "num" }, "Hours"), h("th", { "aria-label": "Confirmed and estimate only" }),
+          ...["Confirmed", "Estimate only", "Tickets"].map((t) => h("th", { class: "num" }, t)))),
+        h("tbody", {},
+          ...groups.flatMap((g) => {
+            const open = timeOpen.has(g.client), rest = g.hours - g.confirmed;
+            return [h("tr", { class: "time-client", onclick: () => toggle(timeOpen, g.client) },
+              h("td", {}, h("button", { type: "button", class: "link-btn", "aria-expanded": String(open), "data-focus": `time-client-${g.client}` },
+                h("span", { class: "hours-caret", "aria-hidden": "true" }, open ? "▾" : "▸"), g.client)),
+              h("td", { class: "num" }, tenths(g.hours)),
+              h("td", {}, h("span", { class: "time-bar", style: `width:${most ? (100 * g.hours) / most : 0}%`,
+                title: `${tenths(g.confirmed)} confirmed, ${tenths(rest)} estimate only` }, h("i", { style: `width:${g.hours ? (100 * g.confirmed) / g.hours : 0}%` }))),
+              h("td", { class: "num" }, g.confirmed ? tenths(g.confirmed) : "–"), h("td", { class: "num" }, rest > 0.049 ? tenths(rest) : "–"),
+              h("td", { class: "num" }, String(g.tickets))),
+            ...(open ? [...(timeAll.has(g.client) ? g.items : g.items.slice(0, 8)).map((i) => h("tr", { class: "sub" },
+              h("td", { title: i.identifier ? i.title : i.folder }, i.identifier ? h("b", {}, i.identifier) : "", i.identifier ? i.title : i.folder || "Hours you gave"),
+              h("td", { class: "num" }, tenths(i.hours)),
+              h("td", { colSpan: 4 }, itemSource(i), i.folder ? belongs(i.folder) : ""))),
+            g.items.length > 8 ? h("tr", { class: "sub" }, h("td", { colSpan: 6 }, h("button", { type: "button", class: "link-btn",
+              "data-focus": `time-all-${g.client}`, onclick: () => toggle(timeAll, g.client) },
+              timeAll.has(g.client) ? "Show fewer" : `+ ${g.items.length - 8} more`))) : ""] : [])];
+          }),
+          h("tr", { class: "total" }, h("td", {}, "All"), h("td", { class: "num" }, tenths(total)), h("td", {}),
+            h("td", { class: "num" }, tenths(confirmed)), h("td", { class: "num" }, tenths(total - confirmed)),
+            h("td", { class: "num" }, String(sum(groups, (g) => g.tickets))))))) : "",
+      h("p", { class: "muted small" }, "Click a client to see its tickets and folders. Confirmed = the days that you answered in Wrap my day. "
+        + "Estimate only = the other days. In a folder's menu, Belongs to… gives its prompts on no ticket to a client.")),
+    h("section", { class: "panel" },
+      panelHead("How the hours are estimated"),
+      h("ol", { class: "time-rules" },
+        h("li", {}, "A prompt that you typed in Claude Code counts until your next prompt, 15 minutes at most."),
+        h("li", {}, "Its ticket is the issue ID in the branch name, else the last ID named in the session."),
+        h("li", {}, "A ticket that you closed with no prompt counts 15 minutes."),
+        h("li", {}, "Prompts on no ticket count for their folder, and for the client that the folder belongs to."),
+        h("li", {}, "Your answer in Wrap my day replaces the estimate of that client for that day. Its tickets keep their shares."))));
+}
+
 function more(id: string, label: string, ...children: (Node | "")[]): HTMLElement {
   return h("details", { class: "more", open: opened.has(id),
     ontoggle: (e: Event) => { if ((e.currentTarget as HTMLDetailsElement).open) opened.add(id); else opened.delete(id); } },
@@ -835,9 +993,16 @@ function controls(): HTMLElement {
       step(1)));
 }
 
-/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest. */
+/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest.
+ *  Time's keys: [ and ] step the week or month. */
 export function insightsKey(e: KeyboardEvent): boolean {
-  if (mode !== "overview" || e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (shownMode() === "digest" || e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (shownMode() === "time") {
+    if (e.key !== "[" && e.key !== "]") return false;
+    stepTime(e.key === "[" ? -1 : 1);
+    e.preventDefault();
+    return true;
+  }
   const at = ["1", "2", "3"].indexOf(e.key);
   const week = document.activeElement?.closest(".chart .drill");
   const next = e.key === "ArrowLeft" ? week?.previousElementSibling : e.key === "ArrowRight" ? week?.nextElementSibling : null;
@@ -853,13 +1018,15 @@ export function insightsKey(e: KeyboardEvent): boolean {
 
 export function insightsView(c: InsightsCtx): HTMLElement {
   ctx = c;
-  const tab = (id: "overview" | "digest", label: string) => ({ id, label, on: mode === id, select: () => setMode(id) });
+  const shown = shownMode();
+  const tab = (id: typeof mode, label: string) => ({ id, label, on: shown === id, select: () => setMode(id) });
   return h("div", { class: "insights-wrap" },
-    pageHead("Insights", { tabs: [tab("overview", "Overview"), tab("digest", "Weekly digest")], right: mode === "overview" ? controls() : "" }),
-    mode === "digest" ? digestView() : overview());
+    pageHead("Insights", { tabs: [tab("overview", "Overview"), tab("digest", "Weekly digest"), ...(currentSides().hours ? [tab("time", "Time")] : [])],
+      right: shown === "overview" ? controls() : shown === "time" ? timeControls() : "" }),
+    shown === "digest" ? digestView() : shown === "time" ? timeView() : overview());
 }
 
 export function invalidateInsights() {
-  for (const loaded of loads.values()) loaded.at = 0;
+  for (const loaded of [...loads.values(), ...reports.values()]) loaded.at = 0;
   digests.clear();
 }

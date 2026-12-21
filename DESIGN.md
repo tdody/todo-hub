@@ -651,6 +651,8 @@ One row that wraps (each at least 150px wide): an 11px uppercase label, a 24px t
 
 The filter and the range sit at the right of the tab line of Overview, and go under the tabs when the page is too narrow. The filter is a segmented control (All · Client · Internal). The range is a menu button (the name in Ink at 600, the dates in Pencil, 12px tabular) between two ghost arrow buttons; its menu opens under it. Next to a panel's heading, an 11px pill names what the panel shows: the list in the accent when the filter is on, and in Pencil what the filter or the range does not change ("All work", "Open issues now").
 
+The Time tab has its own controls in the same place: a segmented control (Week · Month), then the period in Ink at 600 between the two ghost arrow buttons. Its table bar is 8px high with 4px corners: the confirmed part in the accent, the estimate-only part in the accent at 28%.
+
 ### Insights charts
 
 Each chart sits in a panel (Paper, Hairline border, 8px corners): a 14px heading, one sentence with the figures, the legend, the chart, and the definition in Pencil. The charts share one frame, so the weeks line up down the page. The week that is not over is drawn at half strength with a dashed Pencil outline, and the legend names it "So far". A week is a click target: hover tints its column with 7% accent.

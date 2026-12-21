@@ -3,6 +3,7 @@
 import { api } from "./api";
 import type { HoursDay } from "./api";
 import { h, modal } from "./dom";
+import { localToday } from "./issues";
 import { byClient, INTERNAL, meetingMinutes, source, sources, startHours } from "./hours-rows";
 import type { ClientHours } from "./hours-rows";
 
@@ -10,6 +11,7 @@ export interface HoursCtx {
   clients: string[];                      // your client labels, for "Add a client…"
   toast: (message: string) => void;
   fail: (e: unknown) => void;
+  saved?: () => void;                     // after a save
 }
 
 const hrs = (n: number) => String(Math.round(n * 100) / 100);
@@ -24,6 +26,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
     try {
       await api.setHoursDay(day, Object.fromEntries(fields));
       if (!wrap) ctx.toast("Hours saved.");
+      ctx.saved?.();
       close();
     } catch (e) {
       save.disabled = false;
@@ -34,7 +37,8 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
   body.onkeydown = (e) => {
     if (e.key === "Enter" && e.target instanceof HTMLInputElement && !save.disabled) { e.preventDefault(); void send(); }
   };
-  const close = modal("How did you spend today?", body, [
+  const date = new Date(`${day}T00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+  const close = modal(`How did you spend ${day === localToday() ? "today" : date}?`, body, [
     h("span", { class: "muted small" }, wrap ? "A day you skip keeps the estimate." : "A client you set to 0 leaves the day."),
     h("span", { class: "spacer" }), ...(wrap ? [h("button", { class: "ghost", onclick: () => close() }, "Skip")] : []), save],
     "hours-dialog", wrap);
@@ -70,7 +74,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
     const draw = (client?: string, what = "input") => {
       const missing = [...ctx.clients, INTERNAL].filter((c) => !fields.has(c));
       body.replaceChildren(
-        h("p", {}, `${new Date(`${day}T00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}. `
+        h("p", {}, `${date}. `
           + (d.rows.length ? `The estimate is ${hrs(estimate)} hours, from your prompts and the tickets you closed. Change the hours that are wrong.`
             : `${d.error ? "" : "TodoHub found no trace of your work for this day. "}Add your clients and their hours.`)),
         d.error ? h("p", { class: "hours-err" }, `Couldn't estimate the day: ${d.error}`) : "",

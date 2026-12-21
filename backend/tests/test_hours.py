@@ -348,6 +348,17 @@ def test_a_folder_gets_a_client(env):
     rows = client.get(f"/api/hours/day?day={today}").json()["rows"]
     assert {(r["identifier"] or r["folder"], r["client"]) for r in rows} == {("/work/notes", "No ticket"), ("ENG-7", "Globex")}
 
+    # A choice for a folder covers the folders in it; the nearest choice wins. The report returns the choices.
+    client.put("/api/hours/folder", json={"folder": "/work", "client": "Globex"})
+    report = client.get(f"/api/hours?start={today}&end={today}").json()
+    assert report["folders"] == {"/work": "Globex"}
+    assert {(r["identifier"] or r["folder"], r["client"]) for r in report["rows"]} == {("/work/notes", "Globex"), ("ENG-7", "Globex")}
+    client.put("/api/hours/folder", json={"folder": "/work/notes", "client": "Internal"})
+    rows = client.get(f"/api/hours/day?day={today}").json()["rows"]
+    assert {(r["identifier"] or r["folder"], r["client"]) for r in rows} == {("/work/notes", "Internal"), ("ENG-7", "Globex")}
+    for folder in ("/work", "/work/notes"):
+        client.put("/api/hours/folder", json={"folder": folder, "client": None})
+
     # Home-directory paths are normalized with tilde() to match stored work_hours.folder values.
     home_folder = f"{Path.home()}/dev/notes"
     assert client.put("/api/hours/folder", json={"folder": home_folder, "client": "Globex"}).json() == {"folders": {"~/dev/notes": "Globex"}}

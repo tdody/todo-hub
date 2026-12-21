@@ -47,7 +47,7 @@ A day is a day in the Mac's time zone, as in `stats.py`.
 
 TodoHub stores each day because Claude Code deletes old session files. A day is read again on each request until one read happens after the day is over. After that, the stored day does not change.
 
-You can give a folder a client once ("Belongs to…"). From then on, each estimate puts that folder's hours on that client, as **Other work**. Stored days change too.
+You can give a folder a client once ("Belongs to…"). The choice also covers the folders in it, and the nearest choice wins; so one choice for a worktrees folder covers each worktree. From then on, each estimate puts those hours on that client. Stored days change too.
 
 ## Your answer
 
@@ -81,7 +81,7 @@ A third tab of Insights, after Weekly digest, when the switch is on.
 - Tiles: **Hours** (and the period before), **Client work** (and its share), **Confirmed** (and its share), **No ticket**.
 - A lead sentence: "About 41.2 hours this week: 14.5 for 4 clients. Globex has the most: 8.6. You answered 4 of 5 days in Wrap my day."
 - **By client**: a row for each client, then Internal, then No ticket, with Hours, a bar (confirmed, estimate only), Confirmed, Estimate only and Tickets.
-- A click on a row shows its tickets: the ID, the title, the hours and the source ("29 prompts on 2 days", "No trace: the default, 15 min"). A No ticket row shows its folders, each with **Belongs to…**.
+- A click on a row shows its tickets: the ID, the title, the hours and the source ("29 prompts on 2 days", "No trace: the default, 15 min"). A No ticket row shows its folders, each with **Belongs to…**: for this folder, or for every folder in the folder around it. A client shows its first eight tickets and folders, then "+ N more".
 - In the week view, a line of days ("Mon ✓ · Tue ✓ · Wed – · Thu ✓ · Fri ✓") shows which days have an answer. A click on a day opens the hours step for that day.
 - **Copy for the report** copies one line for each client: "Globex: 8.6 h".
 - A panel, **How the hours are estimated**, gives the rules of this document in five lines.
@@ -98,7 +98,7 @@ The prototype (`.impeccable/mocks/time/`, look Now) shows the step and the tab. 
   - `GET /api/hours/day?day=`: the step's rows for one day, its outside meetings, and its answers.
   - `PUT /api/hours/day`: the answers of one day.
   - `GET /api/hours?start=&end=`: the days of a period, by client and ticket, with the answers applied. It estimates each day of the period that is not final. A day with no session file gets only the defaults of its closed tickets.
-  - `PUT /api/hours/folder`: the client of a folder.
+  - `PUT /api/hours/folder`: the client of a folder and the folders in it. `GET /api/hours` returns these choices.
 
 With the switch off, the routes answer 404 and TodoHub reads no session file.
 
