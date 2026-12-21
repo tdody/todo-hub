@@ -364,6 +364,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     agent_status_cache: dict = {"statuses": None, "at": 0.0, "gen": 0}
     agent_status_lock = threading.Lock()
     create_lock = threading.Lock()   # one check-and-create of a client label or project at a time
+    hours_lock = threading.Lock()    # one hours estimation pass at a time so concurrent reads share results
 
     def check_token(request: Request) -> None:
         # Only loopback names: blocks DNS-rebinding pages that point a hostname at 127.0.0.1.
@@ -374,15 +375,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(401, "Bad or missing token")
 
     def linear_call(fn: Callable[[Linear], object]):
-        client = linear_factory()
+        client = None
         try:
+            client = linear_factory()
             return fn(client)
         except LinearError as exc:
             raise HTTPException(502, str(exc))
-        except RuntimeError as exc:   # missing API key
+        except (RuntimeError, KeyringError) as exc:   # missing API key or Keychain refused
             raise HTTPException(503, str(exc))
         finally:
-            client.close()
+            if client is not None:
+                client.close()
 
     def periscope_call(fn: Callable[[Periscope], object]):
         client = periscope_factory()
@@ -1437,11 +1440,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     hours_auth = [*auth, Depends(require_hours)]
 
     def estimate_error(first: date, last: date) -> str | None:
-        """Bring the stored estimate up to date. When Linear cannot be read, say why; what is stored stays."""
-        try:
-            linear_call(lambda l: hours.bring_up_to_date(db, settings, l, first, last))
-        except HTTPException as exc:
-            return exc.detail
+        """Bring the stored estimate up to date. When Linear or the session files cannot be read, say why; what is stored stays."""
+        with hours_lock:
+            if not hours.pending_days(db, first, last):
+                return None
+            try:
+                linear_call(lambda l: hours.bring_up_to_date(db, settings, l, first, last))
+            except HTTPException as exc:
+                return exc.detail
+            except OSError as exc:
+                return str(exc)
+        return None
 
     def require_clients(names: set[str]) -> None:
         if names - set(db.get_meta("client_labels", [])):
@@ -1455,7 +1464,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         with people from outside (the agenda keeps the latest few days only)."""
         error, iso = estimate_error(day, day), day.isoformat()
         agenda = (db.get_meta("agendas", {}) or {}).get(iso) or []
-        return {"rows": hours.stored(db, day, day).get(iso, []), "answers": db.hours_answers(iso, iso).get(iso, {}),
+        return {"rows": hours.stored(db, day, day, client_side=settings.client_side).get(iso, []),
+                "answers": db.hours_answers(iso, iso).get(iso, {}),
                 "meetings": [e for e in agenda if e["external"]], "error": error}
 
     @app.put("/api/hours/day", dependencies=hours_auth)
@@ -1463,29 +1473,36 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Your hours for one day replace its earlier answers. A client you leave out keeps its estimate."""
         if body.day > date.fromisoformat(today_str()):
             raise HTTPException(422, "That day has not come yet.")
-        require_clients(set(body.hours) - {hours.INTERNAL, hours.NO_TICKET})
-        db.set_hours_answers(body.day.isoformat(), body.hours)
+        iso = body.day.isoformat()
+        existing = ({r["client"] for r in hours.stored(db, body.day, body.day, client_side=settings.client_side).get(iso, [])}
+                    | set(db.hours_answers(iso, iso).get(iso, {})))
+        require_clients(set(body.hours) - {hours.INTERNAL, hours.NO_TICKET} - existing)
+        db.set_hours_answers(iso, body.hours)
         return {"answers": body.hours}
 
     @app.get("/api/hours", dependencies=hours_auth)
     def hours_report(start: date, end: date) -> dict:
         """For Insights → Time: every row from ``start`` to ``end`` with your answers applied, and the days you
         answered. 100 days at most."""
-        if not start <= end <= start + timedelta(days=100):
+        if not start <= end <= start + timedelta(days=99):
             raise HTTPException(422, "The period is 1 to 100 days.")
         error = estimate_error(start, end)
-        return {"rows": hours.report(db, start, end), "answered": sorted(db.hours_answers(start.isoformat(), end.isoformat())),
+        return {"rows": hours.report(db, start, end, client_side=settings.client_side),
+                "answered": sorted(db.hours_answers(start.isoformat(), end.isoformat())),
                 "error": error}
 
     @app.put("/api/hours/folder", dependencies=hours_auth)
     def set_work_folder(body: WorkFolderIn) -> dict:
         """The client of the prompts typed in a folder on no ticket, on every day."""
+        folder = claude_code.tilde(body.folder.strip())
+        if not folder:
+            raise HTTPException(422, "Folder is required.")
         folders = db.get_meta("work_folders", {})
         if body.client is None:
-            folders.pop(body.folder, None)
+            folders.pop(folder, None)
         else:
             require_clients({body.client} - {hours.INTERNAL})
-            folders[body.folder] = body.client
+            folders[folder] = body.client
         db.set_meta("work_folders", folders)
         return {"folders": folders}
 

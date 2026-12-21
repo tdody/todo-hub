@@ -163,8 +163,11 @@ class FakeLinear:
         return self.issues
 
     def issues_numbered(self, team_key, numbers):
-        self.numbered_asked = (team_key, sorted(numbers))
-        return [i for i in getattr(self, "numbered", []) if int(i["identifier"].split("-")[1]) in numbers]
+        call = (team_key, sorted(numbers))
+        self.numbered_asked = call
+        self.numbered_calls = [*getattr(self, "numbered_calls", []), call]
+        return [i for i in getattr(self, "numbered", [])
+                if i["identifier"].split("-")[0] == team_key and int(i["identifier"].split("-")[1]) in numbers]
 
     def my_completed_issues(self, since_iso):
         self.completed_since = since_iso

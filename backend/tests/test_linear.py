@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from todohub.config import Settings
-from todohub.linear import Linear, LinearAuthError, LinearError, client_labels_of, matching_client_labels, shape_issue
+from todohub.linear import ISSUE_FIELDS, Linear, LinearAuthError, LinearError, client_labels_of, matching_client_labels, shape_issue
 from conftest import make_issue
 
 
@@ -447,3 +447,28 @@ def test_viewer_name():
         return httpx.Response(200, json={"data": {"viewer": {"name": "Ada Lovelace"}}})
 
     assert Linear("k", transport=transport(ok)).viewer_name() == "Ada Lovelace"
+
+
+def test_issues_numbered_queries_and_paginates():
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append((body["query"], body["variables"]))
+        if body["variables"]["after"] is None:
+            return httpx.Response(200, json={"data": {"issues": {
+                "nodes": [{"id": "i1", "identifier": "ENG-7", "title": "First"}],
+                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+            }}})
+        return httpx.Response(200, json={"data": {"issues": {
+            "nodes": [{"id": "i2", "identifier": "ENG-12", "title": "Second"}],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+        }}})
+
+    got = Linear("k", transport=transport(handler)).issues_numbered("ENG", [7, 12])
+    assert [i["identifier"] for i in got] == ["ENG-7", "ENG-12"]
+    assert len(calls) == 2
+    assert "issues(first: 100, after: $after, filter: $filter)" in calls[0][0]
+    assert ISSUE_FIELDS in calls[0][0]
+    assert calls[0][1] == {"filter": {"team": {"key": {"eq": "ENG"}}, "number": {"in": [7, 12]}}, "after": None}
+    assert calls[1][1] == {"filter": {"team": {"key": {"eq": "ENG"}}, "number": {"in": [7, 12]}}, "after": "c1"}

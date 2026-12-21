@@ -103,16 +103,16 @@ CREATE TABLE IF NOT EXISTS hidden_pulls (        -- pull requests that Mine and 
 );
 
 CREATE TABLE IF NOT EXISTS work_hours (           -- a day's estimate of your hours: a row for each ticket or folder
-    day      TEXT NOT NULL,                      -- YYYY-MM-DD, the Mac's time zone
-    ticket   TEXT NOT NULL,                      -- issue identifier; '' for prompts on no ticket
-    folder   TEXT NOT NULL,                      -- where those prompts were typed; '' for a ticket
-    title    TEXT NOT NULL,
-    client   TEXT NOT NULL,                      -- the ticket's client label, or 'Internal'; '' for a folder
-    project  TEXT,
-    kind     TEXT NOT NULL,                      -- measured | assumed
-    hours    REAL NOT NULL,
-    prompts  INTEGER NOT NULL,
-    PRIMARY KEY (day, ticket, folder)
+    day        TEXT NOT NULL,                    -- YYYY-MM-DD, the Mac's time zone
+    identifier TEXT NOT NULL,                    -- issue identifier; '' for prompts on no ticket
+    folder     TEXT NOT NULL,                    -- where those prompts were typed; '' for a ticket
+    title      TEXT NOT NULL,
+    client     TEXT NOT NULL,                    -- the ticket's client label, or 'Internal'; '' for a folder
+    project    TEXT,
+    kind       TEXT NOT NULL,                    -- measured | assumed
+    hours      REAL NOT NULL,
+    prompts    INTEGER NOT NULL,
+    PRIMARY KEY (day, identifier, folder)
 );
 
 CREATE TABLE IF NOT EXISTS work_days (            -- when each day was last estimated
@@ -148,7 +148,7 @@ CANDIDATE_FIELDS = (
 EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "steps", "subtasks", "comment", "project", "milestone",
                    "category", "reply_draft")
 JSON_FIELDS = ("links", "steps", "subtasks")
-HOURS_FIELDS = ("day", "ticket", "folder", "title", "client", "project", "kind", "hours", "prompts")
+HOURS_FIELDS = ("day", "identifier", "folder", "title", "client", "project", "kind", "hours", "prompts")
 # Columns added after the first release, so an existing queue is upgraded in place.
 MIGRATIONS = {
     "links": "ALTER TABLE candidates ADD COLUMN links TEXT NOT NULL DEFAULT '[]'",
@@ -602,9 +602,9 @@ class DB:
             return {r["day"]: r["estimated_at"] for r in
                     c.execute("SELECT day, estimated_at FROM work_days WHERE day BETWEEN ? AND ?", (first, last))}
 
-    def measured_tickets(self) -> set[str]:
+    def measured_identifiers(self) -> set[str]:
         with self.connect() as c:
-            return {r["ticket"] for r in c.execute("SELECT DISTINCT ticket FROM work_hours WHERE kind = 'measured'")}
+            return {r["identifier"] for r in c.execute("SELECT DISTINCT identifier FROM work_hours WHERE kind = 'measured' AND identifier != ''")}
 
     def hours_answers(self, first: str, last: str) -> dict[str, dict[str, float]]:
         """day -> client -> the hours you gave."""
