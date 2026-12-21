@@ -1,6 +1,5 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
-import type { HoursRow } from "./hours-rows";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
@@ -460,6 +459,18 @@ export interface WeekCost {
   week_usd: number;
   weekly_cap: number | null;      // null = no cap
   paused: string | null;          // why sweeps don't run, once the cost reaches the cap
+}
+
+/** A row of the estimate (backend hours.py): a ticket, a folder with prompts on no ticket, or hours you gave. */
+export interface HoursRow {
+  identifier: string;             // "" for a folder
+  folder: string;                 // "" for a ticket
+  title: string;
+  client: string;                 // a client label, "Internal" or "No ticket"
+  project: string | null;
+  kind: "measured" | "assumed" | "answer";
+  hours: number;
+  prompts: number;
 }
 
 /** For the hours step: a day's estimate, the hours you gave for it, and its meetings with people from outside. */

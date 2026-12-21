@@ -53,7 +53,7 @@ Everything is in `~/Library/Application Support/TodoHub`:
 - `logos/`: the client logos.
 - `config.toml`, `settings.json` and `client_domains.json`: your settings.
 
-With **Hours** on (Settings → You), TodoHub also reads Claude Code's session files in `~/.claude/projects`. It takes the time, the folder and the branch of each prompt you typed, and the issue IDs in the text. It stores hours for each ticket and folder in `todohub.db`. It does not store the text of a prompt, and nothing from these files leaves your Mac.
+With **Hours** on (Settings → You), TodoHub also reads Claude Code's session files in `~/.claude/projects`. It takes the time, the folder and the branch of each prompt you typed, and the issue IDs in the text. Matched Linear issue IDs (for your configured teams) are sent to Linear to look up each ticket's client, project and title. It stores hours for each ticket and folder in `todohub.db`; prompt text, folders, branch names, timestamps and hours stay on your Mac.
 
 The Linear key is in your macOS Keychain. It goes only to Linear.
 

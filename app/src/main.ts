@@ -3176,20 +3176,22 @@ function wrapTime(b: Brief): string | null {
   return at?.startsWith(`${b.day}T`) ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
 }
 
-const hoursCtx = (): HoursCtx => ({ clients: state.meta?.client_labels ?? [], toast, fail });
+const hoursCtx = (): HoursCtx => ({ clients: currentSides().client_side ? state.meta?.client_labels ?? [] : [], toast, fail });
 
 /** The Wrap my day button and w. With Hours on, the hours step comes first, and the day wraps when it closes. */
 function wrapMyDay(b: Brief) {
-  if (currentSides().hours) hoursStep(b.day, hoursCtx(), () => void wrapDay(b));
-  else void wrapDay(b);
+  const duskHeight = document.querySelector<HTMLElement>(".td-sky.dusk")?.offsetHeight ?? 0;
+  if (currentSides().hours) hoursStep(b.day, hoursCtx(), () => void wrapDay(b, duskHeight));
+  else void wrapDay(b, duskHeight);
 }
 
 /** Wrap my day: the rows with no step taken go on the next working day's Today list (due dates do not change),
  *  and the sun sets on the day's numbers. ⌘Z puts it all back. */
-async function wrapDay(b: Brief) {
+async function wrapDay(b: Brief, duskHeight = 0) {
+  if (wrapTime(b)) return;
   const ids = wrapRows(todayCtx(b)).map((i) => i.id);
   const unwrap = () => { savePref(WRAPPED, ""); state.nightAt = 0; };
-  state.nightFrom = document.querySelector<HTMLElement>(".td-sky.dusk")!.offsetHeight;   // w and the button live in it
+  state.nightFrom = document.querySelector<HTMLElement>(".td-sky.dusk")?.offsetHeight ?? duskHeight;   // may be unmounted if tab switched while modal was open
   state.wrapMoved = ids.length;
   savePref(WRAPPED, `${b.day}T${nowHM()}`);
   state.nightAt = Date.now();           // the CSS skips the sunset when macOS's Reduce motion is on
