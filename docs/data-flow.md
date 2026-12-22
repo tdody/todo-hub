@@ -16,7 +16,7 @@ This page tells what TodoHub reads, what it keeps, and where each piece goes. It
 | Gmail | Emails that a person wrote to you, your sent emails, and Google Docs emails that assign you an action item or mention you | Same as Slack | Same as Slack |
 | Grain | The action items and notes of the meetings that you attended | Same as Slack | Same as Slack |
 | Google Calendar | Your events today and on the next workday | Today's agenda, and a prep card for each meeting with people outside your company | The prep task and its steps |
-| HubSpot | Tickets assigned to you, and notes that name you | Same as Slack | Same as Slack |
+| HubSpot | Tickets assigned to you, notes that name you, open deals closing or renewing in the next 30 days, and open tasks you own | Same as Slack | Same as Slack |
 | Linear | Your open issues, the client labels, projects, milestones and statuses, and the @-mentions on your issues | A copy of them | Your edits, status changes and decisions. **Start** adds a comment to the issue |
 | GitHub (`gh`) | Review requests, and your open pull requests | A copy of them | A review task, only when you approve its card |
 | A note that you type | Your text | The card | Same as Slack |
