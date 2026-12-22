@@ -849,12 +849,12 @@ function timeView(): HTMLElement {
     void loadReport(key, p.before, last);                        // with the period before, for the Hours tile
   }
   const { data, error } = reports.get(key)!;
+  const errorBanner = (prefix: string, onRetry: () => void) =>
+    h("div", { class: "banner error", role: "alert" }, `${prefix}: ${error} `,
+      h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+        onclick: onRetry }, "Try again"));
   if (!data) {
-    if (error) {
-      return h("div", { class: "banner error", role: "alert" }, `Couldn't load your hours: ${error} `,
-        h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
-          onclick: () => { reports.delete(key); ctx.rerender(); } }, "Try again"));
-    }
+    if (error) return errorBanner("Couldn't load your hours", () => { reports.delete(key); ctx.rerender(); });
     return h("div", { class: "empty" }, h("p", { class: "muted" }, "Reading your prompts and your closed tickets…"),
       h("p", { class: "muted small" }, `The first read of a ${timeSpan} can take some seconds.`));
   }
@@ -885,6 +885,7 @@ function timeView(): HTMLElement {
   const toggle = (set: Set<string>, client: string) => { if (!set.delete(client)) set.add(client); ctx.rerender(); };
   const copy = [periodName(p), ...groups.map((g) => `${g.client}: ${tenths(g.hours)} h`), `Total: ${tenths(total)} h`].join("\n");
   return h("div", { class: "insights" },
+    error ? errorBanner("Couldn't refresh your hours", () => { reports.set(key, { at: 0, data }); ctx.rerender(); }) : "",
     data.error ? h("div", { class: "banner warn" }, `Couldn't bring the estimate up to date: ${data.error} The hours below are the stored ones.`) : "",
     h("div", { class: "tiles" },
       tile("Hours", tenths(total), `${tenths(sum(data.rows.filter((r) => r.day < p.start), (r) => r.hours))} the ${timeSpan} before`,
