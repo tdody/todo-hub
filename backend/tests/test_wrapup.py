@@ -52,12 +52,42 @@ def test_report_wrapup_saves_day_and_week(db):
            dict(items=[{"identifier": "ENG-1", "action": "move", "move_to": "2026-11-06", "why": ""}]),
            dict(items=[{"identifier": "ENG-1", "action": "ask", "why": ""}]),
            dict(start_with={"identifier": "nope"}),
+           dict(checkin="not-a-dict"),
            dict(checkin={"health": [{"mission": "X", "status": "great", "why": ""}]})]
     for kw in bad:
         with pytest.raises(tools.ToolError):
             tools.report_wrapup(db, 9, day="2026-11-06", summary="", **kw)
     with pytest.raises(tools.ToolError):
         tools.report_wrapup(db, None, day="2026-11-06", summary="")
+
+    # Calling report_wrapup with checkin=None (weekly check-in off) leaves existing checkins untouched
+    r_off = tools.report_wrapup(db, 10, day="2026-11-06", summary="Short day.", items=[], checkin=None)
+    assert r_off == {"status": "recorded", "items": 0, "work_groups": 0}
+    assert db.get_meta("checkins")["2026-11-02"]["work"][0]["items"] == ["Shipped calibration diagnostics (ENG-5)"]
+
+    # On a fresh DB, checkin=None never creates a checkins entry
+    db.set_meta("checkins", None)
+    assert tools.report_wrapup(db, 11, day="2026-11-06", summary="Fresh day.", items=[], checkin=None)["work_groups"] == 0
+    assert db.get_meta("checkins") is None
+
+
+def test_mcp_report_wrapup_enforces_weekly_checkin_off(db, monkeypatch):
+    monkeypatch.setenv("TODOHUB_RUN_ID", "7")
+    monkeypatch.setattr(mcp_server, "_db", db)
+    # Default settings have weekly_checkin=False: even if the model sends notes and Checkin() / drafted checkin, drop them
+    res = mcp_server.report_wrapup(
+        day="2026-11-06", summary="Quiet day.", items=[],
+        notes=["Should be ignored (ENG-1)"],
+        checkin=mcp_server.Checkin(work=[mcp_server.CheckinGroup(mission="Other", items=["Hallucinated (ENG-1)"])]),
+    )
+    assert res == {"status": "recorded", "items": 0, "work_groups": 0}
+    assert db.get_meta("wrapups")["2026-11-06"]["notes"] == []
+    assert db.get_meta("checkins") is None
+
+    # Empty Checkin() is also dropped when weekly_checkin=False and preserves any saved check-in
+    db.set_meta("checkins", {"2026-11-02": {"week": "2026-11-02", "work": [{"mission": "Keep", "items": ["Done (ENG-1)"]}]}})
+    mcp_server.report_wrapup(day="2026-11-06", summary="Quiet.", items=[], checkin=mcp_server.Checkin())
+    assert db.get_meta("checkins")["2026-11-02"]["work"][0]["mission"] == "Keep"
 
 
 def test_report_wrapup_keeps_a_next_step_for_carry_and_move(db):
@@ -111,10 +141,11 @@ def test_section_lists_the_day_and_the_week():
         "upcoming": [_shaped("ENG-2", "Export pagination", due="2026-11-12")],
         "slips": {"id-ENG-1": {"count": 3}}, "waiting_state": s.waiting_state,
         "agenda_today": [{"start": "14:00", "end": "14:45", "title": "Globex review", "external": True}],
-        "agenda_next": None, "initiative": "Q4 Missions",
+        "agenda_next": None, "initiative": "2027 Goals",
         "missions": [{"name": "Improve our scoring models", "mine": True, "status": "In Progress"},
                      {"name": "Pixel", "mine": False, "status": ""}],
-        "notes": [("2026-11-04", ["Sent Riley the file (ENG-3)"])], "client_done": 1, "done": 3, "client_side": True,
+        "notes": [("2026-11-04", ["Sent Riley the file (ENG-3)"])], "client_done": 1, "done": 3,
+        "client_side": True, "dev_tools": True, "weekly_checkin": True,
     }
     text = wrapup.section(ctx, "Ada")
     assert "### Wrap up the day (Friday 2026-11-06)" in text
@@ -125,15 +156,101 @@ def test_section_lists_the_day_and_the_week():
     assert "(Ada leads it: give its health)" in text and "  - Pixel\n" in text + "\n"
     assert "last working day of the week" in text and "`checkin`" in text and "`close`" in text
     assert "also give `next`: the first concrete step" in text
-    assert "isn't technical" in text and "no pull request numbers or links" in text
-    assert "Leave out meetings, calls" in text and "Never a pull request" in text
-    assert "**Client results**" in text and "This week so far: 1 of the 3 issues" in text
-    off = wrapup.section({**ctx, "client_side": False}, "Ada")
-    assert "**Client results**" not in off and "This week so far" not in off and "Leave out meetings, calls" in off
-    ctx["missions"], ctx["today"] = [], date(2026, 11, 5)
-    text = wrapup.section(ctx, "Ada")
-    assert "couldn't be read from Linear" in text and "the week so far" in text
+    assert "no pull request numbers or links" in text and "Never a pull request" in text
+    assert "**Shipped work**" in text and "**Client outcomes**" in text and "**Internal outcomes**" in text
+    assert "This week so far: 1 of the 3 issues" in text
+
+    # Client off, Dev tools on: no client outcomes, keeps shipped work
+    dev_only = wrapup.section({**ctx, "client_side": False, "dev_tools": True}, "Ada")
+    assert "**Client outcomes**" not in dev_only and "This week so far" not in dev_only and "**Shipped work**" in dev_only
+
+    # Dev tools off, Client on (e.g. account manager): client + key outcomes, no code/PR jargon
+    am = wrapup.section({**ctx, "client_side": True, "dev_tools": False}, "Ada")
+    assert "**Client outcomes**" in am and "**Key outcomes**" in am and "**Shipped work**" not in am
+    assert "no pull request numbers" not in am and "Never a pull request" not in am
+
+    # Dev tools off, Client off (e.g. executive/ops): key outcomes only, no code/client framing
+    cxo = wrapup.section({**ctx, "client_side": False, "dev_tools": False}, "Ada")
+    assert "**Key outcomes**" in cxo and "**Shipped work**" not in cxo and "**Client outcomes**" not in cxo
+
+    # Weekly check-in off: omits checkin spec and weekly-only data blocks
+    no_ck = wrapup.section({**ctx, "weekly_checkin": False}, "Ada")
+    assert "Weekly check-in is off: omit `notes` and `checkin`" in no_ck
+    assert "Closed this week:" not in no_ck and "Notes from earlier wrap-ups" not in no_ck and "2027 Goals" not in no_ck
+
+    # Missing initiative projects vs blank initiative
+    text_missing = wrapup.section({**ctx, "missions": [], "today": date(2026, 11, 5)}, "Ada")
+    assert "couldn't be read from Linear" in text_missing and "the week so far" in text_missing
+    text_blank = wrapup.section({**ctx, "missions": [], "initiative": ""}, "Ada")
+    assert "No initiative is selected." in text_blank and "couldn't be read" not in text_blank
     assert not re.search(r"(^|[.!?] )the user", wrapup.section(ctx, sweep.UNNAMED), re.M)          # no name saved yet
+
+
+def test_gather_skips_initiatives_when_weekly_checkin_is_off(db, monkeypatch):
+    fake = FakeLinear()
+    monkeypatch.setattr(wrapup, "Linear", lambda key: fake)
+    db.set_meta("wrapups", {"2026-11-04": {"notes": ["Earlier note (ENG-1)"]}})
+    s = load_settings()
+    s.weekly_checkin = False
+    s.client_side = False
+    s.dev_tools = False
+    s.missions_initiative = "init-1"
+    ctx = wrapup.gather(s, db, datetime(2026, 11, 6, 16, 0, tzinfo=stats.local_tz()))
+    assert ctx["weekly_checkin"] is False and ctx["dev_tools"] is False
+    assert ctx["missions"] == [] and ctx["upcoming"] == [] and ctx["notes"] == [] and ctx["done_week"] == []
+    # When both weekly_checkin and client_side are off, only today's completed issues are queried
+    assert fake.completed_since.startswith("2026-11-06")
+    assert not getattr(fake, "initiative_asked", [])
+
+    # When weekly_checkin is on but missions_initiative is blank, skip Linear initiative lookup
+    s.weekly_checkin = True
+    s.missions_initiative = ""
+    ctx_blank = wrapup.gather(s, db, datetime(2026, 11, 6, 16, 0, tzinfo=stats.local_tz()))
+    assert ctx_blank["weekly_checkin"] is True and ctx_blank["missions"] == [] and ctx_blank["notes"] == [("2026-11-04", ["Earlier note (ENG-1)"])]
+    assert not getattr(fake, "initiative_asked", [])
+
+    # When configured by initiative ID, gather resolves its human-readable name for the prompt
+    s.missions_initiative = "init-1"
+    fake.missions = [{"name": "Improve our scoring models", "mine": True, "status": "In Progress"}]
+    ctx_on = wrapup.gather(s, db, datetime(2026, 11, 6, 16, 0, tzinfo=stats.local_tz()))
+    assert ctx_on["weekly_checkin"] is True and ctx_on["missions"] == fake.missions
+    assert ctx_on["initiative"] == "2027 Goals"
+    assert fake.initiative_asked == ["init-1"]
+
+
+def test_linear_initiatives_lists_active_and_planned():
+    pages = [
+        {"nodes": [
+            {"id": "i-done", "name": "Old Goals", "status": "completed"},
+            {"id": "i-null", "name": "No Status", "status": None},
+            {"id": "i-blank", "name": "", "status": "Active"},
+            {"id": "i-act2", "name": "Zeta", "status": "Active"},
+        ], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}},
+        {"nodes": [
+            {"id": "i-plan", "name": "Alpha Plan", "status": "Planned"},
+            {"id": "i-act1", "name": "Beta", "status": "active"},
+        ], "pageInfo": {"hasNextPage": False, "endCursor": None}},
+    ]
+    seen_after = []
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        seen_after.append(body["variables"].get("after"))
+        return httpx.Response(200, json={"data": {"initiatives": pages[len(seen_after) - 1]}})
+
+    got = Linear("k", transport=httpx.MockTransport(handler)).initiatives()
+    assert seen_after == [None, "c1"]
+    assert got == [
+        {"id": "i-act1", "name": "Beta", "status": "active"},
+        {"id": "i-act2", "name": "Zeta", "status": "Active"},
+        {"id": "i-plan", "name": "Alpha Plan", "status": "Planned"},
+        {"id": "i-null", "name": "No Status", "status": ""},
+    ]
+
+    # Null initiatives connection (e.g. plan without Initiatives) returns [] instead of raising TypeError
+    null_got = Linear("k", transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"data": {"initiatives": None}}))).initiatives()
+    assert null_got == []
 
 
 def test_plan_sees_yesterdays_start_with(db, monkeypatch):
@@ -152,17 +269,23 @@ def test_initiative_projects_falls_back_to_the_name():
         calls.append(body["query"])
         if "initiative(id:" in body["query"]:
             return httpx.Response(200, json={"errors": [{"message": "Entity not found"}]})
-        return httpx.Response(200, json={"data": {"initiatives": {"nodes": [{"projects": {"nodes": [
-            {"name": "Improve our scoring models", "lead": {"isMe": True}, "status": {"type": "started", "name": "In Progress"}},
-            {"name": "Pixel", "lead": {"isMe": False}, "status": {"type": "started", "name": "In Progress"}},
-            {"name": "Old one", "lead": None, "status": {"type": "canceled", "name": "Canceled"}}]}}]}}})
+        return httpx.Response(200, json={"data": {"initiatives": {"nodes": [
+            {"name": "2027 Goals", "status": "Completed", "projects": {"nodes": [
+                {"name": "Stale completed project", "lead": None, "status": {"type": "started", "name": "In Progress"}}]}},
+            {"name": "2027 Goals", "status": "Active", "projects": {"nodes": [
+                {"name": "Improve our scoring models", "lead": {"isMe": True}, "status": {"type": "started", "name": "In Progress"}},
+                {"name": "Improve our scoring models", "lead": {"isMe": True}, "status": {"type": "started", "name": "In Progress"}},
+                {"name": "Pixel", "lead": {"isMe": False}, "status": {"type": "started", "name": "In Progress"}},
+                {"name": "Old one", "lead": None, "status": {"type": "canceled", "name": "Canceled"}}]}},
+        ]}}})
 
-    got = Linear("k", transport=httpx.MockTransport(handler)).initiative_projects("Q4 Missions")
+    name, got = Linear("k", transport=httpx.MockTransport(handler)).initiative_with_projects("2027 Goals")
+    assert name == "2027 Goals"
     assert got == [{"name": "Improve our scoring models", "mine": True, "status": "In Progress"},
                    {"name": "Pixel", "mine": False, "status": "In Progress"}]
     assert len(calls) == 2
     nothing = Linear("k", transport=httpx.MockTransport(
-        lambda r: httpx.Response(200, json={"errors": [{"message": "no"}]}))).initiative_projects("Q4 Missions")
+        lambda r: httpx.Response(200, json={"errors": [{"message": "no"}]}))).initiative_projects("2027 Goals")
     assert nothing == []
 
 
@@ -221,7 +344,18 @@ def test_run_wrapup(tmp_path, monkeypatch):
     prompt = argv[argv.index("-p") + 1]
     assert prompt.startswith("You are wrapping up the day for Ada Lovelace, a staff engineer, who asked")
     assert "### Wrap up the day" in prompt and "$" not in prompt
+    assert "Weekly check-in is off: omit `notes` and `checkin`" in prompt
     assert "mcp__todo-db__report_wrapup" in argv[argv.index("--allowedTools") + 1].split(",")
+
+    # Turning weekly_checkin on includes check-in instructions, initiative projects, and side-shaped rules
+    s.weekly_checkin = True
+    s.dev_tools = False
+    s.missions_initiative = "init-1"
+    run_on = sweep.run_wrapup(s)
+    assert run_on["status"] == "ok"
+    prompt_on = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
+    assert "Weekly check-in is off" not in prompt_on
+    assert "**Client outcomes**" in prompt_on and "**Key outcomes**" in prompt_on and "**Shipped work**" not in prompt_on
 
 
 def test_run_wrapup_without_saving_is_an_error(tmp_path, monkeypatch):

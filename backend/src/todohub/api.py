@@ -186,6 +186,8 @@ class SidesIn(BaseModel):
     client_side: bool = True
     dev_tools: bool = True
     hours: bool = False
+    weekly_checkin: bool = False
+    missions_initiative: str = Field(default="", max_length=120)
     client_target: int = Field(default=0, ge=0, le=99)       # % of closed issues; 0 = no target
 
 
@@ -692,6 +694,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "meeting_prep": settings.meeting_prep,
             "client_logos": settings.client_logos,
             "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools, "hours": settings.hours,
+                      "weekly_checkin": settings.weekly_checkin, "missions_initiative": settings.missions_initiative,
                       "client_target": settings.client_target},
             "notifications": {
                 "mode": settings.notify_mode,
@@ -837,6 +840,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """The Linear teams you can see, for Settings → Linear. It works when the saved team is gone."""
         return linear_call(lambda l: l.teams())
 
+    @app.get("/api/initiatives", dependencies=auth)
+    def linear_initiatives() -> list[dict]:
+        """Active and planned Linear initiatives, for Settings → You → Weekly check-in."""
+        return linear_call(lambda l: l.initiatives())
+
     @app.put("/api/settings/linear", dependencies=auth)
     def set_linear(body: LinearIn) -> dict:
         """Where an approved task goes (your team, your other teams) and what it shows (the quote, a due date)."""
@@ -954,9 +962,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/sides", dependencies=auth)
     def set_sides(body: SidesIn) -> dict:
-        """Which sides of the work you have: Client (tab, balance, meeting prep) and Dev tools (Pull requests, review
-        cards, coding agents). Internal is always on, and every issue shows there when Client is off."""
-        save_override(sides=body.model_dump(include=body.model_fields_set))
+        """Which sides of the work you have: Client (tab, balance, meeting prep), Dev tools (Pull requests, review
+        cards, coding agents), Hours, and Weekly check-in. Internal is always on, and every issue shows there when
+        Client is off."""
+        changes = body.model_dump(include=body.model_fields_set)
+        if "missions_initiative" in changes:
+            changes["missions_initiative"] = changes["missions_initiative"].strip()
+        save_override(sides=changes)
         return settings_body()
 
     @app.put("/api/settings/notifications", dependencies=auth)
@@ -2425,7 +2437,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "note_run": todays_run("note"),
             "wrapup": (db.get_meta("wrapups", {}) or {}).get(day),
             "wrapup_run": todays_run("wrapup"),
-            "checkin": (db.get_meta("checkins", {}) or {}).get(stats.week_start(date.fromisoformat(day)).isoformat()),
+            "checkin": ((db.get_meta("checkins", {}) or {}).get(stats.week_start(date.fromisoformat(day)).isoformat())
+                        if settings.weekly_checkin else None),
         }
 
     @app.get("/api/yesterday", dependencies=auth)

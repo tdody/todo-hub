@@ -195,7 +195,7 @@ export interface Brief {
   note_run: RunState | null;
   /** The next working day's Today list (issue ids, in order): what the wrap-up moved there. */
   next_today: string[];
-  /** This week's mission check-in draft, rebuilt by each wrap-up; null until the first one. */
+  /** This week's weekly check-in draft, rebuilt by each wrap-up when enabled; null otherwise. */
   checkin: Checkin | null;
 }
 
@@ -511,11 +511,19 @@ export interface HoursDay {
   error: string | null;                // why the day could not be estimated now; the rows are the stored ones
 }
 
+export interface Initiative {
+  id: string;
+  name: string;
+  status: string;
+}
+
 /** Settings → You → Your work. Internal (the issues with no client label) is always on. */
 export interface Sides {
   client_side: boolean;           // the Client tab, the client balance and meeting prep; off, every issue is Internal
   dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor
   hours: boolean;                 // an estimate of your hours by client, and the hours step in Wrap my day
+  weekly_checkin: boolean;        // draft a weekly check-in during the afternoon wrap-up (off by default)
+  missions_initiative: string;    // Linear initiative name or id to group weekly check-in work by; "" = by project
   client_target: number;          // the % of closed issues that should be client work; 0 = no target
 }
 
@@ -975,6 +983,8 @@ export const api = {
   setLinear: (change: Partial<LinearSettings>) => call<AppSettings>("PUT", "/api/settings/linear", change),
   /** The Linear teams you can see; it works when the saved team is gone. */
   teams: () => call<Team[]>("GET", "/api/teams"),
+  /** Active and planned Linear initiatives, for Settings → You → Weekly check-in. */
+  initiatives: () => call<Initiative[]>("GET", "/api/initiatives"),
   setup: () => call<SetupState>("GET", "/api/setup"),
   saveLinearKey: (key: string) => call<SetupState>("PUT", "/api/setup/linear-key", { key }),
   claudeLogin: () => call<{ ok: boolean }>("POST", "/api/setup/claude-login"),

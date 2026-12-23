@@ -2801,11 +2801,11 @@ async function rewrap(btn?: HTMLButtonElement) {
   render();
 }
 
-// ---- the weekly mission check-in ---------------------------------------------------------------
-// Each wrap-up rebuilds the week's check-in draft. The dialog shows it as text to edit, with four
-// short fields only the user can answer (how the week went, help, highlights, shoutouts). Copy puts it
-// all on the clipboard, in the order /mission-checkin asks; empty fields are left out. Edits stay
-// in this browser for the week, until Claude writes a newer draft (the four answers are kept).
+// ---- the weekly check-in -----------------------------------------------------------------------
+// Each wrap-up rebuilds the week's check-in draft when Weekly check-in is on (Settings → You). The
+// dialog shows it as text to edit, with four short fields only the user can answer (how the week
+// went, help, highlights, shoutouts). Copy puts it all on the clipboard; empty fields are left out.
+// Edits stay in this browser for the week, until a newer draft arrives (the four answers are kept).
 const CHECKIN_PREF = "todohub.checkin";
 const HEALTH_WORD = { on_track: "on track", at_risk: "at risk", off_track: "off track" } as const;
 type CheckinDraft = { week: string; base: string; text: string; how: string; help: string; highlights: string; shoutouts: string };
@@ -2813,10 +2813,10 @@ type CheckinDraft = { week: string; base: string; text: string; how: string; hel
 function checkinText(c: Checkin): string {
   const list = (xs: string[]) => xs.map((x) => `- ${x}`).join("\n");
   return [
-    c.work.length ? "Mission work this week:\n\n" + c.work.map((g) => `${g.mission}\n${list(g.items)}`).join("\n\n") : "",
+    c.work.length ? "Work this week:\n\n" + c.work.map((g) => `${g.mission}\n${list(g.items)}`).join("\n\n") : "",
     c.next_week.length ? `Plan for next week:\n${list(c.next_week)}` : "",
     c.review.length ? `Deliverables to review:\n${list(c.review)}` : "",
-    c.health.length ? "Health of the missions I lead:\n" + c.health.map((x) => `- ${x.mission}: ${HEALTH_WORD[x.status]}. ${x.why}`.trim()).join("\n") : "",
+    c.health.length ? "Project health:\n" + c.health.map((x) => `- ${x.mission}: ${HEALTH_WORD[x.status]}. ${x.why}`.trim()).join("\n") : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -2854,8 +2854,8 @@ function showCheckin(c: Checkin) {
   const through = weekday(c.through);
   const made = new Date(c.made_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
   const close = modal("Weekly check-in", h("div", { class: "checkin" },
-    h("p", { class: "muted small" }, `Your mission work, Monday to ${through}, drafted by ${agentName()} (${made}) from what you closed in Linear `
-      + "and what the sweeps read. Edit it, then Copy and paste it when /mission-checkin asks. The check-in posts your words as they are."),
+    h("p", { class: "muted small" }, `Your weekly check-in, Monday to ${through}, drafted by ${agentName()} (${made}) from what you closed in Linear `
+      + "and what the sweeps read. Edit it, then Copy to paste into your weekly update."),
     field("how", "How was your week?", "A sentence or two"),
     area,
     field("help", "Help needed", "From whom, and can you set up the meeting?"),
@@ -2866,7 +2866,7 @@ function showCheckin(c: Checkin) {
         onclick: () => { draft.text = checkinText(c); area.value = draft.text; save(); } }, `Back to ${agentName()}'s draft`),
      h("span", { class: "spacer" }),
      h("button", { class: "primary", onclick: async () => {
-       if (await copyText(compose())) { toast("Check-in copied. Paste it into /mission-checkin."); close(); }
+       if (await copyText(compose())) { toast("Weekly check-in copied."); close(); }
      } }, "Copy")],
     "wide");
 }
@@ -3470,7 +3470,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
         h("span", { class: "spacer" }),
         wrapped && currentSides().hours ? h("button", { class: "td-redo", title: "The hours you gave for today, by client",
           onclick: () => hoursStep(b.day, hoursCtx()) }, "Hours") : "",
-        b.checkin ? h("button", { class: "td-redo", title: `Your mission check-in for this week, drafted by ${agentName()}, to paste into /mission-checkin`,
+        currentSides().weekly_checkin && b.checkin ? h("button", { class: "td-redo", title: `Your weekly check-in draft from ${agentName()}`,
           onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
       h("div", { class: "tmr" }, h("b", {}, weekday(tomorrow)),
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
@@ -3930,7 +3930,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
     return h("article", { class: "td-st" }, h("div", { class: "td-clear" },
       ...(ctx.moment === "wrapup"
         ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${weekday(ctx.b.next_day)}'s list is ready.`),
-            ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
+            currentSides().weekly_checkin && ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
         : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`} The wrap-up comes in with ${wrapupSweepLabel()}.`)])));
   }
   const { issue: sub, back } = paneView(i);
@@ -5069,15 +5069,18 @@ const settingsCtx: SettingsCtx = {
   running: () => state.run.status === "running",
   toast: (m) => void toast(m),
   meta: () => state.meta,
-  metaChanged: () => api.meta().then(async (m) => {
-    state.meta = m;
-    state.briefAt = 0;             // the balance and its target, read again on the next Today
-    invalidateInsights();
-    if (currentSides().dev_tools) void loadPulls();      // Dev tools turned on: the sidebar's count
-    await loadIssues().catch(() => undefined);    // the Client side decides each issue's list
-    // The Settings page keeps its drafts and focus when it draws again; elsewhere, a field being typed in waits.
-    if (state.tab === "settings" || !editing()) render(); else renderHeader();
-  }).catch(fail),
+  metaChanged: () => {
+    state.briefAt = 0;             // the balance, target and weekly check-in flag, read again on the next Today
+    if (state.brief && !currentSides().weekly_checkin) state.brief = { ...state.brief, checkin: null };
+    return api.meta().then(async (m) => {
+      state.meta = m;
+      invalidateInsights();
+      if (currentSides().dev_tools) void loadPulls();      // Dev tools turned on: the sidebar's count
+      await loadIssues().catch(() => undefined);    // the Client side decides each issue's list
+      // The Settings page keeps its drafts and focus when it draws again; elsewhere, a field being typed in waits.
+      if (state.tab === "settings" || !editing()) render(); else renderHeader();
+    }).catch(fail);
+  },
   fail,
   when: (iso) => shortWhen(iso),
 };

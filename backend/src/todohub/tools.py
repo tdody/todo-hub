@@ -603,9 +603,9 @@ def _lines(value: object, most: int, limit: int = 300) -> list[str]:
 
 def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: list | None = None,
                   start_with: dict | None = None, notes: list | None = None, checkin: dict | None = None) -> dict:
-    """Save Claude's wrap-up for a day: a short summary, a next step for each open item, what to
-    start the next working day with, notes kept for the week, and the week's mission check-in
-    draft. Only suggestions: the app shows them and the user decides."""
+    """Save the end-of-day wrap-up: a short summary, a next step for each open item, what to
+    start the next working day with, and (when weekly check-in is on) notes kept for the week
+    and the weekly check-in draft. Only suggestions: the app shows them and the user decides."""
     if run_id is None:
         raise ToolError("no active run")
     try:
@@ -654,22 +654,26 @@ def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: 
     if start_with and start_with.get("identifier"):
         first = {"identifier": ident(start_with["identifier"]), "why": _clip(str(start_with.get("why") or ""), 300) or ""}
 
-    c = checkin or {}
-    if not isinstance(c, dict):
-        raise ToolError("checkin must be an object")
     work = []
-    for g in (c.get("work") or [])[:12]:
-        lines = _lines(g.get("items"), 10)
-        name = _clip(str(g.get("mission") or "").strip(), 120) or ""
-        if name and lines:
-            work.append({"mission": name, "items": lines})
     health = []
-    for x in (c.get("health") or [])[:6]:
-        status = str(x.get("status") or "")
-        if status not in HEALTH:
-            raise ToolError(f"health status must be one of {', '.join(HEALTH)}")
-        health.append({"mission": _clip(str(x.get("mission") or ""), 120) or "", "status": status,
-                       "why": _clip(str(x.get("why") or ""), 300) or ""})
+    next_week: list[str] = []
+    review: list[str] = []
+    if checkin is not None:
+        if not isinstance(checkin, dict):
+            raise ToolError("checkin must be an object")
+        for g in (checkin.get("work") or [])[:12]:
+            lines = _lines(g.get("items"), 10)
+            name = _clip(str(g.get("mission") or "").strip(), 120) or ""
+            if name and lines:
+                work.append({"mission": name, "items": lines})
+        for x in (checkin.get("health") or [])[:6]:
+            status = str(x.get("status") or "")
+            if status not in HEALTH:
+                raise ToolError(f"health status must be one of {', '.join(HEALTH)}")
+            health.append({"mission": _clip(str(x.get("mission") or ""), 120) or "", "status": status,
+                           "why": _clip(str(x.get("why") or ""), 300) or ""})
+        next_week = _lines(checkin.get("next_week"), 10)
+        review = _lines(checkin.get("review"), 8)
 
     made = datetime.now(stats.local_tz()).replace(microsecond=0).isoformat()
     wrapups = dict(db.get_meta("wrapups", {}) or {})
@@ -680,13 +684,14 @@ def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: 
     }
     db.set_meta("wrapups", {d: wrapups[d] for d in sorted(wrapups)[-10:]})
 
-    week = (when - timedelta(days=when.weekday())).isoformat()
-    checkins = dict(db.get_meta("checkins", {}) or {})
-    checkins[week] = {
-        "week": week, "through": when.isoformat(), "made_at": made, "run_id": run_id, "work": work,
-        "next_week": _lines(c.get("next_week"), 10), "review": _lines(c.get("review"), 8), "health": health,
-    }
-    db.set_meta("checkins", {w: checkins[w] for w in sorted(checkins)[-4:]})
+    if checkin is not None:
+        week = (when - timedelta(days=when.weekday())).isoformat()
+        checkins = dict(db.get_meta("checkins", {}) or {})
+        checkins[week] = {
+            "week": week, "through": when.isoformat(), "made_at": made, "run_id": run_id, "work": work,
+            "next_week": next_week, "review": review, "health": health,
+        }
+        db.set_meta("checkins", {w: checkins[w] for w in sorted(checkins)[-4:]})
     return {"status": "recorded", "items": len(rows), "work_groups": len(work)}
 
 

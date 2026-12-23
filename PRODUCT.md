@@ -8,7 +8,7 @@ web
 
 ## Users
 
-- **Primary: Thibault.** Splits the week between client work (client-labeled issues in Linear) and dev work, against a 50% client target. Leads missions and reports on them each week to a non-technical reader through a mission check-in. Works across Slack, Gmail, Grain, Google Calendar, HubSpot, Linear and GitHub all day, between meetings.
+- **Primary: Thibault.** Splits the week between client work (client-labeled issues in Linear) and dev work, against a 50% client target. Reports on progress each week to a non-technical reader through an optional weekly check-in. Works across Slack, Gmail, Grain, Google Calendar, HubSpot, Linear and GitHub all day, between meetings.
 - **Later: teammates.** TodoHub is personal today, but teammates may install it. Their ticket app, connectors, team key, labels and missions may differ from Thibault's.
 
 ## Product Purpose
@@ -29,7 +29,7 @@ A read-only Claude sweep reads every channel on a schedule and turns asks and co
 
 - **macOS desktop app** (Tauri shell, web UI). It lives in the menu bar, opens at login, and captures from any app with ⌥⌘T. The window defaults to 1120×800 with a 760×520 minimum. You can drag the sidebar wider or narrower, or hide it to icons; in a narrow window it is always icons. On a narrow page the reading pane moves under the list.
 - **Rhythm of the day:** sweeps on weekdays every 2 hours (set on the Settings page), plus Run now and per-source checks. The first morning sweep writes the day's plan and the first sweep from 3pm writes the wrap-up. Mac notifications arrive at 8am and 5pm, and after a sweep adds tasks. Linear is re-read every minute and when the window comes back to the front.
-- **Rituals it feeds:** the weekly mission check-in (pasted into the /mission-checkin skill), a Slack update copied from the weekly digest, weekly client summaries, follow-up nudges and reply drafts copied for pasting.
+- **Rituals it feeds:** an optional weekly check-in (copied for pasting), a Slack update copied from the weekly digest, weekly client summaries, follow-up nudges and reply drafts copied for pasting.
 - **Model runs cost time and money:** a re-plan or wrap-up redo takes about a minute and a few cents, and the UI says so. Insights tracks sweep cost.
 
 ## Capabilities and Constraints
