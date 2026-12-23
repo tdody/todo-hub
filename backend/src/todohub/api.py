@@ -280,6 +280,10 @@ class ProjectIn(BaseModel):
     name: str = Field(max_length=200)
 
 
+class ClientLabelIn(BaseModel):
+    name: str = Field(max_length=200)
+
+
 class IssueEdit(BaseModel):
     state_id: str | None = None
     priority: int | None = Field(default=None, ge=0, le=4)
@@ -1063,6 +1067,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 project = linear_call(lambda l: l.create_project(name, m.team_id))
                 team_meta(refresh=True)      # the pickers and the card edit check know the project now
             return project
+
+    @app.post("/api/client-labels", dependencies=auth)
+    def create_client_label(body: ClientLabelIn) -> dict:
+        """The client label with the same name key ("Globex, Inc." is Globex), added to Linear's
+        client label group when there is none."""
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(400, "The client label name can't be empty")
+        label, created = ensure_client_label(name)
+        return {**label, "created": created}
 
     @app.patch("/api/candidates/{cid}", dependencies=auth)
     def edit_candidate(cid: int, edit: CandidateEdit) -> dict:
