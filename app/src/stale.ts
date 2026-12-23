@@ -18,12 +18,9 @@ export function recommendedStaleAction(signal: Signal): StaleAction {
   return "close";
 }
 
-/** Suggested priority when switching to "Lower priority": one step down from Urgent/High, else Low (4). */
+/** Suggested lowered priority: Medium (3) for Urgent (1), Low (4) for everything else. */
 export function suggestedLowerPriority(currentPriority: number): number {
-  if (currentPriority === 1) return 3;   // Urgent -> Medium
-  if (currentPriority === 2) return 4;   // High -> Low
-  if (currentPriority === 3) return 4;   // Medium -> Low
-  return 4;
+  return currentPriority === 1 ? 3 : 4;
 }
 
 /** Primary button label on a stale-issue Inbox card. */
@@ -75,15 +72,20 @@ export function stripIdentPrefix(title: string): string {
   return title.replace(IDENT_PREFIX_RE, "").trim();
 }
 
-/** Default follow-up message for a stale card when switching to Ping (copied, never sent). */
-export function staleNudge(title: string, draft: string | null | undefined): string {
-  const saved = (draft ?? "").trim();
-  if (saved) return saved;
-  const clean = stripIdentPrefix(title);
+/** Polite follow-up message for a Waiting-on or plain issue title. Copied, never sent. */
+export function nudgeForTitle(title: string): string {
+  const clean = title.trim();
   const m = clean.match(WAITING_RE);
   return m
     ? `Hi ${m[1].trim()}, just following up on the ${m[2].trim()}. Any update?`
     : `Hi, just following up on ${clean}. Any update?`;
+}
+
+/** Default follow-up message for a stale card when switching to Ping (copied, never sent). */
+export function staleNudge(title: string, draft: string | null | undefined): string {
+  const saved = (draft ?? "").trim();
+  if (saved) return saved;
+  return nudgeForTitle(stripIdentPrefix(title));
 }
 
 /** List-row chip text for a stale card ("Slipped" for repeat slippers, "Stale" otherwise). */

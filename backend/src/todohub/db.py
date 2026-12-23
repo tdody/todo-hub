@@ -301,7 +301,9 @@ class DB:
 
     def count_candidates_for_run(self, run_id: int) -> int:
         with self.connect() as c:
-            return c.execute("SELECT COUNT(*) FROM candidates WHERE run_id = ?", (run_id,)).fetchone()[0]
+            return c.execute(
+                "SELECT COUNT(*) FROM candidates WHERE run_id = ? AND kind != 'stale'", (run_id,)
+            ).fetchone()[0]
 
     def latest_run(self, kind: str = "sweep") -> dict | None:
         """Latest sweep (scheduled or manual), or latest capture when kind="capture"."""
@@ -692,6 +694,17 @@ class DB:
                 "WHERE status = 'approved' AND linear_identifier IS NOT NULL AND category IS NOT NULL "
                 "ORDER BY decided_at").fetchall()
         return {r["linear_identifier"]: r["category"] for r in rows}
+
+    def latest_stale_decisions(self) -> dict[str, str]:
+        """Most recent decision timestamp per target_issue for decided stale-issue cards."""
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT target_issue, MAX(decided_at) AS decided_at FROM candidates "
+                "WHERE kind = 'stale' AND status IN ('approved', 'dropped') "
+                "AND target_issue IS NOT NULL AND decided_at IS NOT NULL "
+                "GROUP BY target_issue"
+            ).fetchall()
+        return {r["target_issue"]: r["decided_at"] for r in rows}
 
     def decisions_since(self, since_iso: str) -> list[dict]:
         """Approved and dropped cards, for Insights and the digest. A Delegated drop was a real task: it counts as kept."""

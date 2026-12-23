@@ -5,7 +5,7 @@ Defines the single stale threshold (STALE_DAYS = 14) shared between the sweep pr
 working days with zero LLM calls, proposing a concrete next step for each issue:
 
 - Repeat due-date slippers (pushed 2+ times): "set a date you can keep" (`stale_redate`)
-- Waiting-on issues untouched 14+ days: ping someone (`stale_ping`, with a draft nudge)
+- Waiting-on issues untouched 14+ days: ping someone (`stale_ping`)
 - Urgent/High priority issues untouched 14+ days: lower the priority (`stale_lower`)
 - Other open issues untouched 14+ days: close, cancel, or snooze (`stale_close`)
 """
@@ -28,7 +28,8 @@ log = logging.getLogger("todohub.stale")
 STALE_DAYS = 14
 SLIP_MIN_COUNT = 2
 MAX_STALE_CARDS = 10
-STALE_SIGNALS = ("stale_close", "stale_redate", "stale_lower", "stale_ping")
+# Allow minor clock skew between Linear's history timestamp and local UTC when checking if a slip was already reviewed.
+SLIP_DECISION_SKEW = timedelta(seconds=60)
 
 _WAITING_RE = re.compile(r"^waiting on ([^:]+):\s*(.+)$", re.IGNORECASE)
 _PRIO_NAMES = {1: "Urgent", 2: "High", 3: "Medium", 4: "Low"}
@@ -70,90 +71,8 @@ def stale_due(db: DB, now: datetime | None = None) -> bool:
     return db.get_meta("stale_sweep_week") != stats.week_start(today).isoformat()
 
 
-def default_action(signal: str) -> str:
-    """Map a stale candidate's ``signal`` to its default Linear action."""
-    return {
-        "stale_close": "close",
-        "stale_redate": "redate",
-        "stale_lower": "lower_priority",
-        "stale_ping": "close",
-    }.get(signal, "close")
-
-
-def nudge_draft(title: str) -> str:
-    """Polite follow-up message for a stale Waiting-on issue. Copied by the user, never sent."""
-    m = _WAITING_RE.match(title.strip())
-    if m:
-        return f"Hi {m.group(1).strip()}, just following up on the {m.group(2).strip()}. Any update?"
-    return f"Hi, just following up on {title.strip()}. Any update?"
-
-
-def _is_waiting(issue: dict, waiting_state: str) -> bool:
-    state_name = (issue.get("state_name") or "").strip()
-    if waiting_state and state_name.lower() == waiting_state.lower():
-        return True
-    return bool(_WAITING_RE.match((issue.get("title") or "").strip()))
-
-
-def classify(issue: dict, slip: dict | None, waiting_state: str, now: datetime | None = None) -> dict | None:
-    """Return candidate fields for an open issue that needs a weekly check-in, or None."""
-    age = age_days(issue.get("updated_at"), now)
-    stale = age is not None and age >= STALE_DAYS
-    slipping = bool(slip and slip.get("count", 0) >= SLIP_MIN_COUNT)
-    if not stale and not slipping:
-        return None
-
-    ident = issue["identifier"]
-    raw_title = (issue.get("title") or "").strip()
-    card_title = f"{ident}: {raw_title}"[:200]
-    prio = int(issue.get("priority") or 0)
-    due = issue.get("due_date")
-    reply_draft = None
-
-    if slipping:
-        count = int(slip["count"])
-        days = int(slip.get("days") or 0)
-        days_part = f" ({days} {'day' if days == 1 else 'days'} total)" if days else ""
-        age_part = f" and untouched for {age} days" if stale else ""
-        signal = "stale_redate"
-        why = f"Due date pushed {count}×{days_part}{age_part}. Set a date you can keep."
-    elif _is_waiting(issue, waiting_state):
-        signal = "stale_ping"
-        why = f"Waiting on someone for {age} days. Ping them, or close it if it's done."
-        reply_draft = nudge_draft(raw_title)
-    elif prio in (1, 2):
-        signal = "stale_lower"
-        why = f"Marked {_PRIO_NAMES[prio]} but untouched for {age} days. Lower the priority, close it, or snooze it."
-        prio = 3 if prio == 1 else 4
-    else:
-        signal = "stale_close"
-        why = f"Untouched for {age} days. Close, cancel, or snooze it."
-
-    return {
-        "title": card_title,
-        "signal": signal,
-        "why": why,
-        "target_issue": ident,
-        "source_url": issue.get("url"),
-        "client_label": issue.get("client"),
-        "project": issue.get("project"),
-        "due_date": due,
-        "priority": prio,
-        "reply_draft": reply_draft,
-    }
-
-
-def _priority_rank(issue: dict, slip: dict | None, now: datetime) -> tuple[int, int, int]:
-    """Sort key (smaller comes first): repeat slippers first, then active issues, then backlog, oldest first."""
-    slip_count = int(slip["count"]) if slip and slip.get("count", 0) >= SLIP_MIN_COUNT else 0
-    if slip_count:
-        return (0, -slip_count, -int(slip.get("days") or 0))
-    age = age_days(issue.get("updated_at"), now) or 0
-    bucket = 2 if issue.get("state_type") == "backlog" else 1
-    return (bucket, -age, 0)
-
-
-def _slim_open(issues: list[dict], client_group: str) -> list[dict]:
+def slim_open_issues(issues: list[dict], client_group: str) -> list[dict]:
+    """Project raw Linear open issues into the shared slim shape used by sweep prompts and stale checks."""
     return [
         {
             "id": i.get("id"),
@@ -174,6 +93,79 @@ def _slim_open(issues: list[dict], client_group: str) -> list[dict]:
     ]
 
 
+def _is_waiting(issue: dict, waiting_state: str) -> bool:
+    state_name = (issue.get("state_name") or "").strip()
+    if waiting_state and state_name.lower() == waiting_state.lower():
+        return True
+    return bool(_WAITING_RE.match((issue.get("title") or "").strip()))
+
+
+def _slip_acknowledged(slip: dict | None, decided_at: str | None) -> bool:
+    """True when a stale card for this issue was already decided at or after the latest due-date slip."""
+    if not slip or not decided_at:
+        return False
+    decided = parse_timestamp(decided_at)
+    changes = slip.get("changes") or []
+    latest_at = parse_timestamp(changes[-1].get("at")) if changes else None
+    if decided is None or latest_at is None:
+        return False
+    return decided + SLIP_DECISION_SKEW >= latest_at
+
+
+def classify(issue: dict, slip: dict | None, waiting_state: str, now: datetime | None = None) -> dict | None:
+    """Return candidate fields for an open issue that needs a weekly check-in, or None."""
+    age = age_days(issue.get("updated_at"), now)
+    stale = age is not None and age >= STALE_DAYS
+    slipping = bool(slip and slip.get("count", 0) >= SLIP_MIN_COUNT)
+    if not stale and not slipping:
+        return None
+
+    ident = issue["identifier"]
+    raw_title = (issue.get("title") or "").strip()
+    card_title = f"{ident}: {raw_title}"[:200]
+    prio = int(issue.get("priority") or 0)
+    due = issue.get("due_date")
+
+    if slipping:
+        count = int(slip["count"])
+        days = int(slip.get("days") or 0)
+        days_part = f" ({days} {'day' if days == 1 else 'days'} total)" if days else ""
+        age_part = f" and untouched for {age} days" if stale else ""
+        signal = "stale_redate"
+        why = f"Due date pushed {count}×{days_part}{age_part}. Set a date you can keep."
+    elif _is_waiting(issue, waiting_state):
+        signal = "stale_ping"
+        why = f"Waiting on someone for {age} days. Ping them, or close it if it's done."
+    elif prio in (1, 2):
+        signal = "stale_lower"
+        why = f"Marked {_PRIO_NAMES[prio]} but untouched for {age} days. Lower the priority, close it, or snooze it."
+    else:
+        signal = "stale_close"
+        why = f"Untouched for {age} days. Close, cancel, or snooze it."
+
+    return {
+        "title": card_title,
+        "signal": signal,
+        "why": why,
+        "target_issue": ident,
+        "source_url": issue.get("url"),
+        "client_label": issue.get("client"),
+        "project": issue.get("project"),
+        "due_date": due,
+        "priority": prio,
+    }
+
+
+def _priority_rank(issue: dict, slip: dict | None, now: datetime) -> tuple[int, int, int]:
+    """Sort key (smaller comes first): repeat slippers first, then active issues, then backlog, oldest first."""
+    slip_count = int(slip["count"]) if slip and slip.get("count", 0) >= SLIP_MIN_COUNT else 0
+    if slip_count:
+        return (0, -slip_count, -int(slip.get("days") or 0))
+    age = age_days(issue.get("updated_at"), now) or 0
+    bucket = 2 if issue.get("state_type") == "backlog" else 1
+    return (bucket, -age, 0)
+
+
 def sync_stale(
     settings: Settings,
     db: DB,
@@ -183,11 +175,12 @@ def sync_stale(
     slips: dict[str, dict] | None = None,
     now: datetime | None = None,
     force: bool = False,
+    raise_on_error: bool = False,
 ) -> int:
     """Propose Inbox cards for stale open issues and repeat due-date slippers, once per ISO week.
 
-    Returns the number of new cards added. On Linear read error, returns 0 without marking the week
-    done so the next sweep retries.
+    Returns the number of new cards added. On Linear read error, leaves ``stale_sweep_week`` unset
+    so the next sweep retries (or re-raises when ``raise_on_error`` is True).
     """
     ref = now or datetime.now(timezone.utc)
     if ref.tzinfo is None:
@@ -200,17 +193,20 @@ def sync_stale(
             client = Linear(get_linear_key())
             try:
                 if open_issues is None:
-                    open_issues = _slim_open(client.my_open_issues(), settings.client_label_group)
+                    open_issues = slim_open_issues(client.my_open_issues(), settings.client_label_group)
                 if slips is None:
                     slips = stats.due_slips(client.due_date_history(), settings.client_label_group)
             finally:
                 client.close()
         except (LinearError, RuntimeError, httpx.HTTPError) as exc:
             log.warning("Couldn't read Linear for weekly stale sweep: %s", exc)
+            if raise_on_error:
+                raise
             return 0
 
     week = stats.week_start(ref.astimezone(stats.local_tz()).date()).isoformat()
     slips_by_ident = {s["identifier"]: s for s in slips.values() if s.get("identifier")}
+    last_decided = db.latest_stale_decisions()
 
     # Skip issues that already have an active (pending or snoozed) card targeting them.
     active_targets = {
@@ -222,9 +218,11 @@ def sync_stale(
     eligible: list[tuple[tuple[int, int, int], dict]] = []
     for issue in open_issues:
         ident = issue.get("identifier")
-        if not ident or ident in active_targets:
+        if not ident or ident in active_targets or db.is_seen("linear", f"stale:{ident}:{week}"):
             continue
         slip = slips_by_ident.get(ident)
+        if _slip_acknowledged(slip, last_decided.get(ident)):
+            slip = None
         card = classify(issue, slip, settings.waiting_state, ref)
         if not card:
             continue

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  nudgeForTitle,
   recommendedStaleAction,
   STALE_ACTIONS,
   staleActionLabel,
@@ -19,7 +20,7 @@ test("recommendedStaleAction maps each stale signal to its default action", () =
   assert.equal(STALE_ACTIONS.map((a) => a.value).join(","), "close,cancel,redate,lower_priority,ping");
 });
 
-test("suggestedLowerPriority steps down Urgent and High cleanly", () => {
+test("suggestedLowerPriority maps Urgent to Medium and everything else to Low", () => {
   assert.equal(suggestedLowerPriority(1), 3);
   assert.equal(suggestedLowerPriority(2), 4);
   assert.equal(suggestedLowerPriority(3), 4);
@@ -42,8 +43,16 @@ test("staleActionLabel and staleOutcomeText format every action", () => {
   assert.equal(staleOutcomeText("ping", "ENG-12").banner, "Nudge copied for ENG-12");
 });
 
-test("stripIdentPrefix, staleNudge, and staleChipText handle waiting-on and plain titles", () => {
+test("stripIdentPrefix, nudgeForTitle, staleNudge, and staleChipText handle waiting-on and plain titles", () => {
   assert.equal(stripIdentPrefix("ENG-42: Refresh Globex export"), "Refresh Globex export");
+  assert.equal(
+    nudgeForTitle("Waiting on Jordan: security review"),
+    "Hi Jordan, just following up on the security review. Any update?",
+  );
+  assert.equal(
+    nudgeForTitle("Refresh Globex export"),
+    "Hi, just following up on Refresh Globex export. Any update?",
+  );
   assert.equal(staleNudge("ENG-42: Refresh Globex export", "Custom draft"), "Custom draft");
   assert.equal(
     staleNudge("ENG-42: Waiting on Jordan: security review", null),

@@ -124,6 +124,7 @@ def _claude(tmp_path, monkeypatch, save=True):
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     for mod in (sweep, plan, wrapup, note):
         monkeypatch.setattr(mod, "Linear", lambda key: FakeLinear())
+    monkeypatch.setattr(sweep.stale, "stale_due", lambda db, *a, **kw: False)
     s = load_settings()
     s.claude_path = str(fake)
     return s

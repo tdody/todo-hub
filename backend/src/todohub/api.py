@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from . import agents, calendar_block, digest, gmail_draft, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stale, stats, summary, tools
+from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
 from .categories import categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
@@ -1106,13 +1106,19 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             nonlocal closed_or_canceled
             target = l.get_issue(c["target_issue"])
             undo["issue"] = target["id"]
-            if c["kind"] == "close":
-                done = done_status(issue_team_states(l, m, (target.get("team") or {}).get("id")))
-                if not done:
-                    raise LinearError(f"{c['target_issue']}'s team has no completed status")
-                closed = l.update_issue(target["id"], {"stateId": done["id"]})
+
+            def move_status(picker, kind_name: str) -> dict:
+                nonlocal closed_or_canceled
+                dest = picker(issue_team_states(l, m, (target.get("team") or {}).get("id")))
+                if not dest:
+                    raise LinearError(f"{c['target_issue']}'s team has no {kind_name} status")
+                moved = l.update_issue(target["id"], {"stateId": dest["id"]})
                 undo["restore"] = {"stateId": target["state"]["id"]}
                 closed_or_canceled = True
+                return moved
+
+            if c["kind"] == "close":
+                closed = move_status(done_status, "completed")
                 quote = "\n".join("> " + line for line in (c.get("excerpt") or "").splitlines())
                 try:
                     undo["comments"].append(l.create_comment(target["id"], "\n\n".join(
@@ -1121,32 +1127,23 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                     warnings.append(f"Closed, but the comment wasn't added: {exc}")
                 return closed
             if c["kind"] == "stale":
-                action = edit.stale_action or stale.default_action(c["signal"])
+                action = edit.stale_action
                 if action == "close":
-                    done = done_status(issue_team_states(l, m, (target.get("team") or {}).get("id")))
-                    if not done:
-                        raise LinearError(f"{c['target_issue']}'s team has no completed status")
-                    updated_issue = l.update_issue(target["id"], {"stateId": done["id"]})
-                    undo["restore"] = {"stateId": target["state"]["id"]}
-                    closed_or_canceled = True
-                    return updated_issue
+                    return move_status(done_status, "completed")
                 if action == "cancel":
-                    canceled = canceled_status(issue_team_states(l, m, (target.get("team") or {}).get("id")))
-                    if not canceled:
-                        raise LinearError(f"{c['target_issue']}'s team has no canceled status")
-                    updated_issue = l.update_issue(target["id"], {"stateId": canceled["id"]})
-                    undo["restore"] = {"stateId": target["state"]["id"]}
-                    closed_or_canceled = True
-                    return updated_issue
+                    return move_status(canceled_status, "canceled")
                 if action == "redate":
                     updated_issue = l.update_issue(target["id"], {"dueDate": c["due_date"]})
                     undo["restore"] = {"dueDate": target.get("dueDate")}
                     return updated_issue
-                if action == "lower_priority":
-                    updated_issue = l.update_issue(target["id"], {"priority": int(c.get("priority") or 0)})
-                    undo["restore"] = {"priority": target.get("priority") or 0}
-                    return updated_issue
-                raise LinearError(f"Unknown stale action {action!r}")
+                # action == "lower_priority"
+                current_prio = int(target.get("priority") or 0)
+                new_prio = int(edit.priority) if "priority" in edit.model_fields_set and edit.priority is not None else (
+                    3 if current_prio == 1 else 4
+                )
+                updated_issue = l.update_issue(target["id"], {"priority": new_prio})
+                undo["restore"] = {"priority": current_prio}
+                return updated_issue
             undo["comments"].append(l.create_comment(target["id"], f"{c['comment']}\n\n{source_line(c)}"))
             return target
 
@@ -1186,6 +1183,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
         edit = edit or ApproveIn()
+        if c["kind"] == "stale" and not edit.stale_action:
+            raise HTTPException(400, "stale_action is required for stale issue cards")
         if edit.model_fields_set:
             c = edit_candidate(cid, edit)
         if not db.claim(cid):

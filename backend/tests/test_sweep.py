@@ -59,6 +59,7 @@ def settings(tmp_path, monkeypatch):
     fake.write_text(FAKE_CLAUDE.format(python=sys.executable, src=src))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(sweep, "Linear", lambda key: FakeLinear())
+    monkeypatch.setattr(sweep.stale, "stale_due", lambda db, *a, **kw: False)
     monkeypatch.setattr(sweep.connectors, "missing", lambda s: {})      # tested on its own below
     s = load_settings()
     s.claude_path = str(fake)
@@ -1117,6 +1118,7 @@ def test_run_sweep_skips_llm_when_all_sources_missing(tmp_home, monkeypatch):
     monkeypatch.setattr(sweep.plan, "plan_due", lambda db, **kw: False)
     monkeypatch.setattr(sweep.note, "note_due", lambda db, **kw: False)
     monkeypatch.setattr(sweep.wrapup, "wrapup_due", lambda db, **kw: False)
+    monkeypatch.setattr(sweep.stale, "stale_due", lambda db, *a, **kw: False)
     monkeypatch.setattr(agents, "invoke_sweep", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("LLM must not run")))
 
     run = sweep.run_sweep(s, trigger="manual")
