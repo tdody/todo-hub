@@ -5018,7 +5018,7 @@ function render() {
 // Built once and reused, so what you've typed survives re-renders.
 const captureInput = h("input", {
   class: "capture-input",
-  placeholder: "Capture a task: type a note, or paste a Slack, Gmail or Grain link",
+  placeholder: "Capture a task (!1–!4, #client, fri), or paste a Slack, Gmail or Grain link",
   "aria-label": "Capture a task",
   "data-edit": "capture-input",
   onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") void submitCapture(); },
