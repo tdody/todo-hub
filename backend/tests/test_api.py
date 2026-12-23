@@ -536,10 +536,14 @@ def test_new_client_label_is_created_once_and_can_be_picked(env):
     }
     assert fake.created_labels == []
 
-    # Creating a new label refreshes meta immediately so issues and Inbox cards can pick it at once
+    # Creating a new label refreshes meta immediately and adopts matching pending Inbox cards
+    pending_new = seed(db, source_id="C1:acme", client_label="Acme, Inc.")
+    assert db.get_candidate(pending_new)["new_client_label"] == "Acme, Inc."
     r = client.post("/api/client-labels", json={"name": "Acme"})
     assert r.status_code == 200, r.text
     assert r.json() == {"id": "l-Acme", "name": "Acme", "created": True}
+    adopted = db.get_candidate(pending_new)
+    assert adopted["client_label"] == "Acme" and adopted["new_client_label"] is None
     assert "Acme" in client.get("/api/meta").json()["client_labels"]
     assert client.patch("/api/issues/id-ENG-2", json={"client": "Acme"}).status_code == 200
     assert fake.updated[-1] == ("id-ENG-2", {"addedLabelIds": ["l-Acme"]})

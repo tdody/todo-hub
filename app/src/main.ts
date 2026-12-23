@@ -831,8 +831,8 @@ function noTypeAhead(e: KeyboardEvent) {
   if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey) e.preventDefault();
 }
 
-/** Clients with open work first (the sidebar's order), then the other clients; "Internal" is pinned
- *  under the list, away from the first client. ⇧L opens it. */
+/** Clients with open work first (the sidebar's order), then the other clients; "Internal" and
+ *  "New client label…" are pinned under the list, away from the first client. ⇧L opens it. */
 function clientPicker(value: string | null, onChange: (v: string | null) => void, newName: string | null = null, focusKey?: string) {
   return picker({
     name: "Client", key: "⇧L", focusKey, value, onPick: onChange,
@@ -891,7 +891,7 @@ function createNamedDialog<T extends { name: string }>(o: {
   note: string;
   initial: string;
   create: (name: string) => Promise<T>;
-  onDone?: (created: T, typed: string) => void;
+  onDone?: (created: T) => void;
   onPick: (name: string) => void;
 }) {
   const input = h("input", {
@@ -915,12 +915,14 @@ function createNamedDialog<T extends { name: string }>(o: {
       state.meta = await api.meta();
       if (input.isConnected) {       // Esc or Cancel during the wait keeps the old pick
         close();
-        o.onDone?.(created, name);
+        o.onDone?.(created);
         o.onPick(created.name);
       }
       render();
     } catch (e) {
       fail(e);
+      // On 409 conflict the backend refreshed team_meta; reload meta so conflicting items show in the picker.
+      void api.meta().then((m) => { state.meta = m; }).catch(() => undefined);
       go.disabled = false;
       go.textContent = "Create";
     }
@@ -949,6 +951,7 @@ function newClientLabelDialog(onChange: (v: string) => void, name = "") {
     create: (n) => api.createClientLabel(n),
     onDone: (label) => {
       if (!label.created) toast(`Using existing client label “${label.name}”`);
+      void loadCandidates().then(() => { if (!editing()) render(); }).catch(() => undefined);
     },
     onPick: onChange,
   });
