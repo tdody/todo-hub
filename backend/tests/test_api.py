@@ -525,6 +525,48 @@ def test_new_project_is_created_once_and_can_be_picked(env):
     assert client.post("/api/projects", json={"name": "  "}).status_code == 400
 
 
+def test_new_client_label_is_created_once_and_can_be_picked(env):
+    client, db, fake, _ = env
+    # Existing label matched by name key (legal suffix & case ignored) does not create a near-duplicate
+    assert client.post("/api/client-labels", json={"name": " globex, inc. "}).json() == {
+        "id": "l-Globex", "name": "Globex", "created": False,
+    }
+    assert client.post("/api/client-labels", json={"name": "Initech"}).json() == {
+        "id": "l-Initech & Co", "name": "Initech & Co", "created": False,
+    }
+    assert fake.created_labels == []
+
+    # Creating a new label refreshes meta immediately and adopts matching pending Inbox cards
+    pending_new = seed(db, source_id="C1:acme", client_label="Acme, Inc.")
+    assert db.get_candidate(pending_new)["new_client_label"] == "Acme, Inc."
+    r = client.post("/api/client-labels", json={"name": "Acme"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"id": "l-Acme", "name": "Acme", "created": True}
+    adopted = db.get_candidate(pending_new)
+    assert adopted["client_label"] == "Acme" and adopted["new_client_label"] is None
+    assert "Acme" in client.get("/api/meta").json()["client_labels"]
+    assert client.patch("/api/issues/id-ENG-2", json={"client": "Acme"}).status_code == 200
+    assert fake.updated[-1] == ("id-ENG-2", {"addedLabelIds": ["l-Acme"]})
+    cid = seed(db)
+    assert client.patch(f"/api/candidates/{cid}", json={"client_label": "Acme"}).status_code == 200
+
+    # Near-duplicate creation reuses the newly created label
+    assert client.post("/api/client-labels", json={"name": "ac-me"}).json() == {
+        "id": "l-Acme", "name": "Acme", "created": False,
+    }
+    assert [l["name"] for l in fake.client_labels].count("Acme") == 1
+    assert client.post("/api/client-labels", json={"name": "  "}).status_code == 400
+
+    # Ambiguous match -> 409; missing client label group or Linear refusal -> 502
+    fake.client_labels.extend([{"id": "l-v1", "name": "North Star"}, {"id": "l-v2", "name": "North-Star"}])
+    assert client.post("/api/client-labels", json={"name": "northstar"}).status_code == 409
+    fake.fail_label = True
+    assert client.post("/api/client-labels", json={"name": "Soylent"}).status_code == 502
+    fake.fail_label = False
+    fake.client_group = None
+    assert client.post("/api/client-labels", json={"name": "Soylent"}).status_code == 502
+
+
 def test_today_and_time_blocks(tmp_path):
     settings = load_settings()
     db = DB(settings.db_path)

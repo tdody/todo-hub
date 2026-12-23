@@ -831,8 +831,8 @@ function noTypeAhead(e: KeyboardEvent) {
   if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey) e.preventDefault();
 }
 
-/** Clients with open work first (the sidebar's order), then the other clients; "Internal" is pinned
- *  under the list, away from the first client. ⇧L opens it. */
+/** Clients with open work first (the sidebar's order), then the other clients; "Internal" and
+ *  "New client label…" are pinned under the list, away from the first client. ⇧L opens it. */
 function clientPicker(value: string | null, onChange: (v: string | null) => void, newName: string | null = null, focusKey?: string) {
   return picker({
     name: "Client", key: "⇧L", focusKey, value, onPick: onChange,
@@ -845,7 +845,10 @@ function clientPicker(value: string | null, onChange: (v: string | null) => void
       return [["New client label", newName ? [NEW_CLIENT] : []], ["Open work", work],
         [work.length ? "Other clients" : "Clients", labels.filter((l) => !work.includes(l))]];
     },
-    pinned: () => [null],
+    pinned: (typed) => [
+      null,
+      { label: typed ? `New client label “${typed}”…` : "New client label…", run: (name, pick) => newClientLabelDialog(pick, name) },
+    ],
   });
 }
 
@@ -881,16 +884,24 @@ function projectPicker(value: string | null, client: string | null, onChange: (v
   });
 }
 
-/** Create adds the project to the team in Linear now, then picks it. ``name`` fills the box. */
-function newProjectDialog(onChange: (v: string) => void, name = "") {
+/** Shared dialog for creating a new Linear project or client label in place, then picking it. */
+function createNamedDialog<T extends { name: string }>(o: {
+  title: string;
+  placeholder: string;
+  note: string;
+  initial: string;
+  create: (name: string) => Promise<T>;
+  onDone?: (created: T) => void;
+  onPick: (name: string) => void;
+}) {
   const input = h("input", {
-    type: "text", placeholder: "Project name", "aria-label": "Project name", value: name,
+    type: "text", placeholder: o.placeholder, "aria-label": o.placeholder, value: o.initial,
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && !e.repeat) void create(); },     // a held ↵ from the menu must not create it
   }) as HTMLInputElement;
   const go = h("button", { class: "primary", onclick: () => void create() }, "Create") as HTMLButtonElement;
-  const close = modal("New project", h("div", { class: "confirm-body" },
+  const close = modal(o.title, h("div", { class: "confirm-body" },
     h("label", { class: "ck-field" }, h("span", {}, "Name"), input),
-    h("p", { class: "muted small" }, "Create adds the project to your team in Linear now. Everyone on the team sees it.")),
+    h("p", { class: "muted small" }, o.note)),
     [h("button", { class: "ghost", onclick: () => close() }, "Cancel"), go]);
   input.focus();
 
@@ -898,19 +909,52 @@ function newProjectDialog(onChange: (v: string) => void, name = "") {
     const name = input.value.trim();
     if (!name || go.disabled) return;
     go.disabled = true;
+    go.textContent = "Creating…";
     try {
-      const project = await api.createProject(name);
+      const created = await o.create(name);
       state.meta = await api.meta();
       if (input.isConnected) {       // Esc or Cancel during the wait keeps the old pick
         close();
-        onChange(project.name);
+        o.onDone?.(created);
+        o.onPick(created.name);
       }
       render();
     } catch (e) {
       fail(e);
+      // On 409 conflict the backend refreshed team_meta; reload meta so conflicting items show in the picker.
+      void api.meta().then((m) => { state.meta = m; }).catch(() => undefined);
       go.disabled = false;
+      go.textContent = "Create";
     }
   }
+}
+
+/** Create adds the project to the team in Linear now, then picks it. ``name`` fills the box. */
+function newProjectDialog(onChange: (v: string) => void, name = "") {
+  createNamedDialog({
+    title: "New project",
+    placeholder: "Project name",
+    note: "Create adds the project to your team in Linear now. Everyone on the team sees it.",
+    initial: name,
+    create: (n) => api.createProject(n),
+    onPick: onChange,
+  });
+}
+
+/** Create adds the label to Linear's client label group now, then picks it. ``name`` fills the box. */
+function newClientLabelDialog(onChange: (v: string) => void, name = "") {
+  createNamedDialog({
+    title: "New client label",
+    placeholder: "Client label name",
+    note: "Create adds the label to Linear's client label group now. Everyone in the workspace sees it.",
+    initial: name,
+    create: (n) => api.createClientLabel(n),
+    onDone: (label) => {
+      if (!label.created) toast(`Using existing client label “${label.name}”`);
+      void loadCandidates().then(() => { if (!editing()) render(); }).catch(() => undefined);
+    },
+    onPick: onChange,
+  });
 }
 
 /** "Nov 9" ("Today" for today), the quiet face of a date field. */

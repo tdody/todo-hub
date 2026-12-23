@@ -280,6 +280,10 @@ class ProjectIn(BaseModel):
     name: str = Field(max_length=200)
 
 
+class ClientLabelIn(BaseModel):
+    name: str = Field(max_length=200)
+
+
 class IssueEdit(BaseModel):
     state_id: str | None = None
     priority: int | None = Field(default=None, ge=0, le=4)
@@ -448,6 +452,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 db.set_meta("milestones", cache["meta"].milestones)
             return cache["meta"]
 
+    def adopt_client_label(label_name: str, skip_cid: int | None = None) -> None:
+        """Pending Inbox cards waiting to create ``label_name`` now use the real label."""
+        names = [l["name"] for l in team_meta().client_labels]
+        for other in db.list_candidates("pending"):
+            if other["id"] != skip_cid and other.get("new_client_label") \
+                    and matching_client_labels(other["new_client_label"], names) == [label_name]:
+                db.update_candidate(other["id"], client_label=label_name)
+
     def ensure_client_label(name: str) -> tuple[dict, bool]:
         """The client label ``name`` names, from Linear's labels as they are now, created in the client
         label group if there is none. Returns the label and whether it was created. A 409 if ``name`` names
@@ -456,7 +468,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             m = team_meta(refresh=True)
             found = matching_client_labels(name, [label["name"] for label in m.client_labels])
             if len(found) == 1:
-                return next(label for label in m.client_labels if label["name"] == found[0]), False
+                existing = next(label for label in m.client_labels if label["name"] == found[0])
+                adopt_client_label(existing["name"])
+                return existing, False
             if found:
                 raise HTTPException(409, f"Couldn't create the client label {name}: it matches the labels "
                                          f"{', '.join(map(repr, found))}. Pick one.")
@@ -468,6 +482,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             except HTTPException as exc:
                 raise HTTPException(exc.status_code, f"Couldn't create the client label {name}: {exc.detail}")
             team_meta(refresh=True)      # the Inbox lists and the edit check know the label now
+            adopt_client_label(label["name"])
             return label, True
 
     def id_by_name(items: list[dict], name: str | None, what: str) -> str | None:
@@ -1064,6 +1079,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 team_meta(refresh=True)      # the pickers and the card edit check know the project now
             return project
 
+    @app.post("/api/client-labels", dependencies=auth)
+    def create_client_label(body: ClientLabelIn) -> dict:
+        """The client label with the same name key ("Globex, Inc." is Globex), added to Linear's
+        client label group when there is none."""
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(400, "The client label name can't be empty")
+        label, created = ensure_client_label(name)
+        return {**label, "created": created}
+
     @app.patch("/api/candidates/{cid}", dependencies=auth)
     def edit_candidate(cid: int, edit: CandidateEdit) -> dict:
         c = candidate_or_404(cid)
@@ -1239,12 +1264,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             label_ids = [label["id"]]
             created_label = label["name"] if created else None
             db.update_candidate(cid, client_label=label["name"])     # also clears new_client_label
-            # Other cards for this customer use the label now.
-            names = [l["name"] for l in team_meta().client_labels]
-            for other in db.list_candidates("pending"):
-                if other["id"] != cid and other.get("new_client_label") \
-                        and matching_client_labels(other["new_client_label"], names) == [label["name"]]:
-                    db.update_candidate(other["id"], client_label=label["name"])
         project_id = next((p["id"] for p in m.projects if p["name"] == c.get("project")), None)
         milestone_id = (milestone_of(c, m.milestones) or {}).get("id") if project_id else None
         if project_id and c.get("milestone") and not milestone_id:
