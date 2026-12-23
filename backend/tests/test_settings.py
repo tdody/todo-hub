@@ -505,28 +505,49 @@ def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     assert body["meeting_prep"] is True and "github" in [x["key"] for x in body["sources"]]     # back as they were
 
 
-def test_weekly_checkin_setting_and_initiatives(tmp_home):
+def test_weekly_checkin_setting_and_initiatives(tmp_home, monkeypatch):
+    from todohub.config import apply_overrides, Settings
+    from todohub.linear import LinearError
+
     s = load_settings()
     assert s.weekly_checkin is False and s.missions_initiative == ""
     (tmp_home / "config.toml").write_text('[linear]\nmissions_initiative = "Legacy Goals"\n[app]\nweekly_checkin = true\n')
     s = load_settings()
     assert s.weekly_checkin is True and s.missions_initiative == "Legacy Goals"
 
-    client, settings, _ = client_for()
+    client, settings, fake = client_for()
     inits = client.get("/api/initiatives")
     assert inits.status_code == 200
     assert [i["name"] for i in inits.json()] == ["2027 Goals", "Platform Modernization"]
 
-    body = client.put("/api/settings/sides", json={"weekly_checkin": True, "missions_initiative": "  2027 Goals  "}).json()
-    assert body["sides"]["weekly_checkin"] is True and body["sides"]["missions_initiative"] == "2027 Goals"
-    assert settings.weekly_checkin is True and settings.missions_initiative == "2027 Goals"
-    assert load_settings().missions_initiative == "2027 Goals"
+    body = client.put("/api/settings/sides", json={"weekly_checkin": True, "missions_initiative": "  init-1  "}).json()
+    assert body["sides"]["weekly_checkin"] is True and body["sides"]["missions_initiative"] == "init-1"
+    assert settings.weekly_checkin is True and settings.missions_initiative == "init-1"
+    assert load_settings().missions_initiative == "init-1"
 
-    # Clearing missions_initiative to "" overrides config.toml and groups by project
-    body = client.put("/api/settings/sides", json={"missions_initiative": ""}).json()
+    # Whitespace-only missions_initiative normalizes to "" and overrides config.toml
+    body = client.put("/api/settings/sides", json={"missions_initiative": "   "}).json()
     assert body["sides"]["missions_initiative"] == "" and load_settings().missions_initiative == ""
+    assert client.put("/api/settings/sides", json={"missions_initiative": "x" * 121}).status_code == 422
     body = client.put("/api/settings/sides", json={"weekly_checkin": False}).json()
     assert body["sides"]["weekly_checkin"] is False and load_settings().weekly_checkin is False
+
+    # apply_overrides truncates overlong strings and ignores wrong types
+    check = Settings()
+    apply_overrides(check, {"sides": {"weekly_checkin": "yes", "missions_initiative": 42}})
+    assert check.weekly_checkin is False and check.missions_initiative == ""
+    apply_overrides(check, {"sides": {"weekly_checkin": True, "missions_initiative": "  " + "a" * 150 + "  "}})
+    assert check.weekly_checkin is True and check.missions_initiative == "a" * 120
+
+    # GET /api/initiatives maps LinearError -> 502 and RuntimeError (missing key) -> 503
+    bad_linear = FakeLinear()
+    bad_linear.initiatives = lambda: (_ for _ in ()).throw(LinearError("Linear down"))
+    err_client = TestClient(create_app(settings, DB(settings.db_path), linear_factory=lambda: bad_linear))
+    assert err_client.get("/api/initiatives").status_code == 502
+    missing_key_client = TestClient(create_app(
+        settings, DB(settings.db_path), linear_factory=lambda: (_ for _ in ()).throw(RuntimeError("No Linear API key")),
+    ))
+    assert missing_key_client.get("/api/initiatives").status_code == 503
 
 
 def test_agent_defaults_and_config_toml(tmp_home):

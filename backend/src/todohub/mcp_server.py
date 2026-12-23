@@ -324,18 +324,21 @@ class Checkin(BaseModel):
 def report_wrapup(day: str, summary: str, items: list[WrapupItem], start_with: StartWith | None = None,
                   notes: list[str] | None = None, checkin: Checkin | None = None) -> dict:
     """Save today's wrap-up for the user: a short summary, a next step for each issue still open on
-    today's list, what to start the next working day with, notes on today's work kept for the
-    week, and the week's mission check-in draft. Call once. These are suggestions the user reviews;
-    nothing is changed in Linear and nothing is sent.
+    today's list, what to start the next working day with, and (only when weekly check-in is enabled
+    in the prompt) notes on today's accomplishments and the weekly check-in draft. Call once. Omit
+    notes and checkin when weekly check-in is off. These are suggestions the user reviews; nothing
+    is changed in Linear and nothing is sent.
 
     day: YYYY-MM-DD, local date.
     summary: two or three short sentences (one idea each, under 15 words): what moved, what's stuck,
         how the next day starts, shown as one short paragraph. Mark each issue you name as
         [short label](ENG-123).
     """
+    checkin_on = load_settings().weekly_checkin
     return _call(tools.report_wrapup, _get_db(), _run_id(), day=day, summary=summary,
                  items=[i.model_dump() for i in items], start_with=start_with.model_dump() if start_with else None,
-                 notes=notes or [], checkin=checkin.model_dump() if checkin else None)
+                 notes=(notes or []) if checkin_on else [],
+                 checkin=checkin.model_dump() if (checkin_on and checkin is not None) else None)
 
 
 @server.tool()

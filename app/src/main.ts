@@ -2801,7 +2801,7 @@ async function rewrap(btn?: HTMLButtonElement) {
   render();
 }
 
-// ---- the weekly mission check-in ---------------------------------------------------------------
+// ---- the weekly check-in -----------------------------------------------------------------------
 // Each wrap-up rebuilds the week's check-in draft when Weekly check-in is on (Settings → You). The
 // dialog shows it as text to edit, with four short fields only the user can answer (how the week
 // went, help, highlights, shoutouts). Copy puts it all on the clipboard; empty fields are left out.
@@ -3470,7 +3470,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
         h("span", { class: "spacer" }),
         wrapped && currentSides().hours ? h("button", { class: "td-redo", title: "The hours you gave for today, by client",
           onclick: () => hoursStep(b.day, hoursCtx()) }, "Hours") : "",
-        b.checkin ? h("button", { class: "td-redo", title: `Your weekly check-in draft from ${agentName()}`,
+        currentSides().weekly_checkin && b.checkin ? h("button", { class: "td-redo", title: `Your weekly check-in draft from ${agentName()}`,
           onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
       h("div", { class: "tmr" }, h("b", {}, weekday(tomorrow)),
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
@@ -3930,7 +3930,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
     return h("article", { class: "td-st" }, h("div", { class: "td-clear" },
       ...(ctx.moment === "wrapup"
         ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${weekday(ctx.b.next_day)}'s list is ready.`),
-            ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
+            currentSides().weekly_checkin && ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
         : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`} The wrap-up comes in with ${wrapupSweepLabel()}.`)])));
   }
   const { issue: sub, back } = paneView(i);
@@ -5069,15 +5069,18 @@ const settingsCtx: SettingsCtx = {
   running: () => state.run.status === "running",
   toast: (m) => void toast(m),
   meta: () => state.meta,
-  metaChanged: () => api.meta().then(async (m) => {
-    state.meta = m;
-    state.briefAt = 0;             // the balance and its target, read again on the next Today
-    invalidateInsights();
-    if (currentSides().dev_tools) void loadPulls();      // Dev tools turned on: the sidebar's count
-    await loadIssues().catch(() => undefined);    // the Client side decides each issue's list
-    // The Settings page keeps its drafts and focus when it draws again; elsewhere, a field being typed in waits.
-    if (state.tab === "settings" || !editing()) render(); else renderHeader();
-  }).catch(fail),
+  metaChanged: () => {
+    state.briefAt = 0;             // the balance, target and weekly check-in flag, read again on the next Today
+    if (state.brief && !currentSides().weekly_checkin) state.brief = { ...state.brief, checkin: null };
+    return api.meta().then(async (m) => {
+      state.meta = m;
+      invalidateInsights();
+      if (currentSides().dev_tools) void loadPulls();      // Dev tools turned on: the sidebar's count
+      await loadIssues().catch(() => undefined);    // the Client side decides each issue's list
+      // The Settings page keeps its drafts and focus when it draws again; elsewhere, a field being typed in waits.
+      if (state.tab === "settings" || !editing()) render(); else renderHeader();
+    }).catch(fail);
+  },
   fail,
   when: (iso) => shortWhen(iso),
 };

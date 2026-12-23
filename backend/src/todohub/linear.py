@@ -153,11 +153,15 @@ class Linear:
             data = self.gql(query, {**(variables or {}), "after": after})
             conn: Any = data
             for key in path:
-                conn = conn[key]
-            nodes.extend(conn["nodes"])
-            if not conn["pageInfo"]["hasNextPage"]:
+                if not isinstance(conn, dict):
+                    return nodes
+                conn = conn.get(key)
+            if not isinstance(conn, dict):
                 return nodes
-            after = conn["pageInfo"]["endCursor"]
+            nodes.extend(conn.get("nodes") or [])
+            if not (conn.get("pageInfo") or {}).get("hasNextPage"):
+                return nodes
+            after = conn["pageInfo"].get("endCursor")
 
     # ---- reads ------------------------------------------------------------------------
     def viewer_name(self) -> str:
@@ -301,14 +305,14 @@ class Linear:
         ]
         return sorted(keep, key=lambda i: (0 if i["status"].lower() == "active" else 1, i["name"].lower()))
 
-    def initiative_projects(self, ref: str) -> list[dict]:
-        """Projects in an initiative, found by its name or id: [{name, mine (I lead it), status}],
-        canceled ones left out. [] when the initiative isn't found or the query fails: the weekly
-        check-in draft then groups by project instead."""
-        fields = "projects(first: 100) { nodes { name lead { isMe } status { type name } } }"
+    def initiative_with_projects(self, ref: str) -> tuple[str | None, list[dict]]:
+        """Resolve an initiative by id or name -> (initiative_name, [{name, mine, status}]).
+        Canceled projects and completed initiatives (on name lookup when active/planned matches exist)
+        are excluded, and project names are deduplicated."""
+        fields = "name status projects(first: 100) { nodes { name lead { isMe } status { type name } } }"
         attempts = (
             (f"query($ref: String!) {{ initiative(id: $ref) {{ {fields} }} }}", lambda d: [d.get("initiative")]),
-            (f"query($ref: String!) {{ initiatives(first: 5, filter: {{ name: {{ eqIgnoreCase: $ref }} }}) {{ nodes {{ {fields} }} }} }}",
+            (f"query($ref: String!) {{ initiatives(first: 10, filter: {{ name: {{ eqIgnoreCase: $ref }} }}) {{ nodes {{ {fields} }} }} }}",
              lambda d: (d.get("initiatives") or {}).get("nodes") or []),
         )
         for query, initiatives in attempts:
@@ -319,13 +323,39 @@ class Linear:
             found = [i for i in initiatives(data) if i]
             if not found:
                 continue
-            return [
-                {"name": p["name"], "mine": bool((p.get("lead") or {}).get("isMe")),
-                 "status": ((p.get("status") or {}).get("name") or "")}
-                for i in found for p in i["projects"]["nodes"]
-                if ((p.get("status") or {}).get("type") or "") != "canceled"
-            ]
-        return []
+            if len(found) > 1 or any(str(i.get("status") or "").lower() == "completed" for i in found):
+                non_completed = [i for i in found if str(i.get("status") or "").lower() != "completed"]
+                if non_completed:
+                    # Prefer Active over Planned when multiple share a name
+                    non_completed.sort(key=lambda i: 0 if str(i.get("status") or "").lower() == "active" else 1)
+                    found = [non_completed[0]]
+                else:
+                    # Name lookup matched only Completed initiative(s); don't pull stale projects
+                    if "initiatives(" in query:
+                        return None, []
+            chosen = found[0]
+            projects: list[dict] = []
+            seen: set[str] = set()
+            for p in (chosen.get("projects") or {}).get("nodes") or []:
+                if ((p.get("status") or {}).get("type") or "") == "canceled":
+                    continue
+                pname = p.get("name") or ""
+                if not pname or pname in seen:
+                    continue
+                seen.add(pname)
+                projects.append({
+                    "name": pname,
+                    "mine": bool((p.get("lead") or {}).get("isMe")),
+                    "status": ((p.get("status") or {}).get("name") or ""),
+                })
+            return chosen.get("name") or None, projects
+        return None, []
+
+    def initiative_projects(self, ref: str) -> list[dict]:
+        """Projects in an initiative, found by its name or id: [{name, mine (I lead it), status}],
+        canceled ones left out. [] when the initiative isn't found or the query fails: the weekly
+        check-in draft then groups by project instead."""
+        return self.initiative_with_projects(ref)[1]
 
     def my_open_issues(self) -> list[dict]:
         return self._paginate(

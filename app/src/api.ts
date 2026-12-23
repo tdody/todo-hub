@@ -195,7 +195,7 @@ export interface Brief {
   note_run: RunState | null;
   /** The next working day's Today list (issue ids, in order): what the wrap-up moved there. */
   next_today: string[];
-  /** This week's mission check-in draft, rebuilt by each wrap-up; null until the first one. */
+  /** This week's weekly check-in draft, rebuilt by each wrap-up when enabled; null otherwise. */
   checkin: Checkin | null;
 }
 

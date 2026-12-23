@@ -68,7 +68,8 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     """What the wrap-up prompt needs, read from Linear and the app. None when Linear can't be reached."""
     today = plan.today_local(now)
     week = stats.week_start(today)
-    since = stats.midnight(week).astimezone(timezone.utc)
+    since_day = week if (settings.weekly_checkin or settings.client_side) else today
+    since = stats.midnight(since_day).astimezone(timezone.utc)
     try:
         client = Linear(get_linear_key())
         try:
@@ -79,10 +80,16 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
             except LinearError as exc:
                 log.warning("No due-date history for the wrap-up: %s", exc)
                 slips = {}
+            initiative_name = settings.missions_initiative
             missions: list[dict] = []
             if settings.weekly_checkin and settings.missions_initiative:
                 try:
-                    missions = client.initiative_projects(settings.missions_initiative)
+                    if hasattr(client, "initiative_with_projects"):
+                        resolved_name, missions = client.initiative_with_projects(settings.missions_initiative)
+                        if resolved_name:
+                            initiative_name = resolved_name
+                    else:
+                        missions = client.initiative_projects(settings.missions_initiative)
                 except (LinearError, KeyError, TypeError) as exc:
                     log.warning("Couldn't read the weekly check-in initiative: %s", exc)
         finally:
@@ -91,7 +98,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         log.warning("Can't wrap up without Linear: %s", exc)
         return None
 
-    done = [i for i in done if i.get("completed_at") and stats.local_date(i["completed_at"]) >= week]
+    done = [i for i in done if i.get("completed_at") and stats.local_date(i["completed_at"]) >= since_day]
     done.sort(key=lambda i: i["completed_at"])
     done_today = [i for i in done if stats.local_date(i["completed_at"]) == today]
     open_ = [i for i in issues if i["state"]["type"] not in ("completed", "canceled")]
@@ -112,23 +119,29 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
             seen.add(i["identifier"])
             still_open.append(i)
 
-    # Next week: open issues due by next Friday, and work in progress, for "plan for next week".
-    next_friday = week + timedelta(days=11)
-    upcoming = [i for i in open_ if (i.get("due_date") and i["due_date"] <= next_friday.isoformat())
-                or i["state"]["type"] == "started"]
-    upcoming.sort(key=lambda i: (i.get("due_date") or "9999", i.get("priority") or 9))
+    upcoming: list[dict] = []
+    notes: list[tuple[str, list[str]]] = []
+    done_week: list[dict] = []
+    if settings.weekly_checkin:
+        # Next week: open issues due by next Friday, and work in progress, for "plan for next week".
+        next_friday = week + timedelta(days=11)
+        upcoming = [i for i in open_ if (i.get("due_date") and i["due_date"] <= next_friday.isoformat())
+                    or i["state"]["type"] == "started"]
+        upcoming.sort(key=lambda i: (i.get("due_date") or "9999", i.get("priority") or 9))
+        upcoming = upcoming[:MAX_NEXT_WEEK]
+        wrapups = db.get_meta("wrapups", {}) or {}
+        notes = [(d, w.get("notes") or []) for d, w in sorted(wrapups.items())
+                 if week.isoformat() <= d < day and w.get("notes")]
+        done_week = done[-MAX_CLOSED:]
 
-    wrapups = db.get_meta("wrapups", {}) or {}
-    notes = [(d, w.get("notes") or []) for d, w in sorted(wrapups.items())
-             if week.isoformat() <= d < day and w.get("notes")]
     agendas = db.get_meta("agendas", {}) or {}
     nxt = next_working_day(today)
     return {
         "today": today, "next_day": nxt, "week": week, "plan": day_plan, "why": why,
-        "still_open": still_open, "done_today": done_today, "done_week": done[-MAX_CLOSED:],
-        "upcoming": upcoming[:MAX_NEXT_WEEK], "slips": slips, "waiting_state": settings.waiting_state,
+        "still_open": still_open, "done_today": done_today, "done_week": done_week,
+        "upcoming": upcoming, "slips": slips, "waiting_state": settings.waiting_state,
         "agenda_today": agendas.get(day), "agenda_next": agendas.get(nxt.isoformat()),
-        "missions": missions, "initiative": settings.missions_initiative, "notes": notes,
+        "missions": missions, "initiative": initiative_name, "notes": notes,
         "client_done": sum(1 for i in done if i["list"] == "client"), "done": len(done),
         "client_side": settings.client_side, "dev_tools": settings.dev_tools,
         "weekly_checkin": settings.weekly_checkin,
@@ -204,7 +217,6 @@ def section(ctx: dict, first_name: str) -> str:
     next_name = nxt.strftime("%A")
     friday = today.weekday() == 4
     checkin_on = bool(ctx.get("weekly_checkin"))
-    dev_tools = bool(ctx.get("dev_tools", True))
 
     rows = []
     for i in ctx["still_open"]:
@@ -221,9 +233,9 @@ def section(ctx: dict, first_name: str) -> str:
     done_today = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']}" for i in ctx["done_today"]) or "  (none yet)"
     balance = plan.week_balance(ctx)
 
-    checkin_spec = ""
     checkin_data = ""
     if checkin_on:
+        dev_tools = bool(ctx.get("dev_tools", True))
         done_week = "\n".join(
             f"  - {i['identifier']} {_tag(i)} {i['title']} (closed {stats.local_date(i['completed_at']).strftime('%a')})"
             for i in ctx["done_week"]) or "  (none)"
@@ -245,22 +257,19 @@ def section(ctx: dict, first_name: str) -> str:
                 f"for each listed project {first_name} leads, `status` (on_track, at_risk or off_track) and `why` in "
                 f"one plain sentence, which {first_name} confirms or changes."
             )
-        elif initiative:
-            missions_note = (f"The \"{initiative}\" initiative couldn't be read from Linear (or has no active projects). "
-                             "Group the work by each issue's project name (or \"Other\"), and leave `health` empty.")
-            group_rule = (
-                "groups, one per project name (accomplishments with no project go in one group named \"Other\"). "
-                "Each group lists those lines. Use the closed issues, the notes from earlier days and what you read."
-            )
-            health_rule = "leave empty because no initiative projects were loaded."
         else:
-            missions_note = ("No initiative is selected. Group the work by each issue's project name "
+            why_no_init = (f"The \"{initiative}\" initiative couldn't be read from Linear (or has no active projects)"
+                           if initiative else "No initiative is selected")
+            missions_note = (f"{why_no_init}. Group the work by each issue's project name "
                              "(and \"Other\" for work with no project), and leave `health` empty.")
             group_rule = (
                 "groups, one per project name (accomplishments with no project go in one group named \"Other\"). "
                 "Each group lists those lines. Use the closed issues, the notes from earlier days and what you read."
             )
-            health_rule = "leave empty because no initiative is selected."
+            health_rule = (
+                "leave empty because no initiative projects were loaded."
+                if initiative else "leave empty because no initiative is selected."
+            )
 
         what_counts, plain_rule, review_rule = _accomplishment_rules(bool(ctx["client_side"]), dev_tools)
         week_word = (f"Today is the last working day of the week, so this is the draft {first_name} will share."

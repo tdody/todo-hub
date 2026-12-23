@@ -84,9 +84,11 @@ let initiatives: Initiative[] | null = null;
 let initiativesError = "";
 let initiativesLoading = false;
 
-function loadInitiatives(ctx: SettingsCtx) {
+function loadInitiatives(ctx: SettingsCtx, manual = false) {
+  if (initiativesLoading) return;
   initiativesLoading = true;
   initiativesError = "";
+  if (manual) ctx.rerender();
   api.initiatives()
     .then((list) => { initiatives = list; })
     .catch((e) => { initiativesError = e instanceof ApiError ? e.message : String(e); })
@@ -249,7 +251,11 @@ function youSection(ctx: SettingsCtx): HTMLElement {
   const side = (key: "client_side" | "dev_tools" | "hours" | "weekly_checkin", label: string, sub: string) =>
     h("label", { class: "set-side", title: sub },
       h("input", { type: "checkbox", class: "set-check", checked: sides[key], disabled: busy === "sides", "data-focus": `side-${key}`,
-        onchange: () => setSides({ [key]: !sides[key] }, `${label} ${sides[key] ? "off" : "on"}.`) }),
+        onchange: () => {
+          const next = !sides[key];
+          if (key === "weekly_checkin" && next) { initiatives = null; initiativesError = ""; }
+          setSides({ [key]: next }, `${label} ${next ? "on" : "off"}.`);
+        } }),
       h("span", {}, h("b", {}, label), h("span", { class: "set-sub" }, ` · ${sub}`)));
   if (sides.weekly_checkin && !initiatives && !initiativesLoading && !initiativesError) loadInitiatives(ctx);
   const initiativeRow = (): HTMLElement | "" => {
@@ -257,24 +263,28 @@ function youSection(ctx: SettingsCtx): HTMLElement {
     const saved = sides.missions_initiative;
     if (initiatives) {
       const matched = saved ? initiatives.find((i) => i.id === saved || i.name.toLowerCase() === saved.toLowerCase()) : undefined;
-      const selected = matched ? matched.name : saved;
+      const selected = matched ? matched.id : saved;
       const opts: [string, string][] = [
         ["", "None (group by project)"],
         ...(selected && !matched ? [[selected, `${selected} (not found in Linear)`] as [string, string]] : []),
         ...initiatives.map((i): [string, string] => [
-          i.name,
+          i.id,
           i.status && i.status.toLowerCase() !== "active" ? `${i.name} (${i.status})` : i.name,
         ]),
       ];
       return h("div", { class: "set-row-inline set-target" },
         h("span", { class: "set-sub" }, "Initiative"),
         setSelect("sides", "Weekly check-in initiative", selected, opts,
-          (v) => setSides({ missions_initiative: v }, v ? `Weekly check-in initiative: ${v}.` : "Weekly check-in will group by project.")));
+          (v) => {
+            const picked = initiatives?.find((i) => i.id === v);
+            setSides({ missions_initiative: v }, v ? `Weekly check-in initiative: ${picked?.name ?? v}.` : "Weekly check-in will group by project.");
+          }));
     }
     return h("div", { class: "set-row-inline set-target" },
       h("span", { class: "set-sub" }, initiativesLoading ? "Reading initiatives from Linear…"
         : `Linear has not answered, so initiatives can't be listed: ${initiativesError} `),
-      initiativesError ? h("button", { type: "button", class: "link-btn", onclick: () => loadInitiatives(ctx) }, "Try again") : "");
+      initiativesError ? h("button", { type: "button", class: "link-btn", "data-focus": "initiatives-retry",
+        onclick: () => loadInitiatives(ctx, true) }, "Try again") : "");
   };
   return card("you", "You", `Whose tasks the sweep looks for. Each ${activeAgentName()} run starts with your name, then what you do.`, "",
     h("div", { class: "set-start-part" },

@@ -603,9 +603,9 @@ def _lines(value: object, most: int, limit: int = 300) -> list[str]:
 
 def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: list | None = None,
                   start_with: dict | None = None, notes: list | None = None, checkin: dict | None = None) -> dict:
-    """Save Claude's wrap-up for a day: a short summary, a next step for each open item, what to
-    start the next working day with, notes kept for the week, and the week's mission check-in
-    draft. Only suggestions: the app shows them and the user decides."""
+    """Save the end-of-day wrap-up: a short summary, a next step for each open item, what to
+    start the next working day with, and (when weekly check-in is on) notes kept for the week
+    and the weekly check-in draft. Only suggestions: the app shows them and the user decides."""
     if run_id is None:
         raise ToolError("no active run")
     try:

@@ -249,9 +249,13 @@ class FakeLinear:
             {"id": "init-2", "name": "Platform Modernization", "status": "Planned"},
         ]))
 
-    def initiative_projects(self, ref):
+    def initiative_with_projects(self, ref):
         self.initiative_asked = getattr(self, "initiative_asked", []) + [ref]
-        return getattr(self, "missions", [])
+        name = next((i["name"] for i in self.initiatives() if i["id"] == ref or i["name"].lower() == ref.lower()), None)
+        return name, getattr(self, "missions", [])
+
+    def initiative_projects(self, ref):
+        return self.initiative_with_projects(ref)[1]
 
     def due_date_history(self):
         self.due_history_calls += 1
