@@ -544,8 +544,8 @@ table.stats tr.total td { font-weight: 600; }
 table.stats td.num, table.stats th.num { text-align: right; }
 table.stats td.late { color: var(--bad); font-weight: 600; }
 .signal-breakdown { margin-top: 16px; }
+table.by-signal th:last-child, table.by-signal td:last-child { padding-left: 16px; }
 /* By client: a row opens that client or project; the rows of the list shown are tinted; Internal's projects sit under it. */
-table.by-client th.num { text-align: right; }
 table.by-client th:first-child { width: 34%; }
 table.by-client tbody tr:not(.total) { cursor: pointer; }
 table.by-client tr.sub td { color: var(--muted); }

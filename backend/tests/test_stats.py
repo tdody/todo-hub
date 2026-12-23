@@ -75,20 +75,23 @@ def test_approval_rate_leaves_out_decisions_after_the_last_week():
 
 def test_approval_rate_by_signal():
     today = date(2026, 11, 4)
+    assert stats.approval_rate([], weeks=8, today=today)["signals"] == []
     decisions = [
-        # ask: 2 approved, 1 dropped (already_done) -> 66.7%
+        # ask: 2 approved (including mixed-case/padded signal), 1 dropped (already_done) -> 66.7%
         {"source": "slack", "signal": "ask", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
-        {"source": "gmail", "signal": "ask", "status": "approved", "drop_reason": None, "decided_at": "2026-10-28T15:00:00+00:00"},
+        {"source": "gmail", "signal": " Ask ", "status": "approved", "drop_reason": None, "decided_at": "2026-10-28T15:00:00+00:00"},
         {"source": "slack", "signal": "ask", "status": "dropped", "drop_reason": "already_done", "decided_at": "2026-11-02T15:00:00+00:00"},
         # mention: 1 approved, 3 dropped (2 noise, 1 not_mine) -> 25%, most dropped so first
         {"source": "slack", "signal": "mention", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
         {"source": "slack", "signal": "mention", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-11-03T15:00:00+00:00"},
         {"source": "slack", "signal": "mention", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-29T15:00:00+00:00"},
         {"source": "slack", "signal": "mention", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-10-27T15:00:00+00:00"},
-        # action_item: 2 approved, 0 dropped -> 100%, top_drop_reason None
+        # 0-drop signals test -approved then signal-name tie-breaking: action_item (2), review_request (1), waiting_on (1)
         {"source": "grain", "signal": "action_item", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
         {"source": "grain", "signal": "action_item", "status": "approved", "drop_reason": None, "decided_at": "2026-11-02T15:00:00+00:00"},
-        # deadline: 0 approved, 2 dropped (tie: not_mine vs duplicate -> alphabetical 'duplicate'; None falls back to 'other')
+        {"source": "slack", "signal": "waiting_on", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "github", "signal": "review_request", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+        # deadline: 0 approved, 2 dropped (tie: not_mine vs duplicate -> alphabetical 'duplicate')
         {"source": "gmail", "signal": "deadline", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-11-03T15:00:00+00:00"},
         {"source": "gmail", "signal": "deadline", "status": "dropped", "drop_reason": "duplicate", "decided_at": "2026-11-03T15:00:00+00:00"},
         # commitment: 0 approved, 1 dropped with drop_reason=None -> 'other'; ties ask on 1 drop, lower rate -> before ask
@@ -104,6 +107,8 @@ def test_approval_rate_by_signal():
         {"signal": "commitment", "approved": 0, "dropped": 1, "rate": 0.0, "top_drop_reason": "other", "drop_reasons": {"other": 1}},
         {"signal": "ask", "approved": 2, "dropped": 1, "rate": 0.667, "top_drop_reason": "already_done", "drop_reasons": {"already_done": 1}},
         {"signal": "action_item", "approved": 2, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+        {"signal": "review_request", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+        {"signal": "waiting_on", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
     ]
 
 

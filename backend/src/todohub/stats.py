@@ -83,7 +83,7 @@ def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = No
         sources.add(d["source"])
         counts[(wk, d["source"])][d["status"]] += 1
         counts[(wk, "all")][d["status"]] += 1
-        sig = (d.get("signal") or "").strip()
+        sig = (d.get("signal") or "").strip().lower()
         if sig:
             sig_counts[sig][d["status"]] += 1
         if d["status"] == "dropped":

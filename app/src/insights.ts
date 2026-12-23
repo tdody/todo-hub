@@ -9,6 +9,7 @@ import type { HoursCtx } from "./hours";
 import { INTERNAL, itemSource, NO_TICKET, reportByClient, reportLead, tenths } from "./hours-rows";
 import { addDays, monday, periodOf, weeksBetween, weeksOf } from "./insights-range";
 import { linesByRepo, scaleTop } from "./insights-lines";
+import { signalLabel, summarizeSignals, topReasonSummary } from "./insights-signals";
 import type { Period, Range, Weeks } from "./insights-range";
 import { localToday } from "./issues";
 import { currentSides } from "./settings";
@@ -44,11 +45,6 @@ const REASONS: Record<string, string> = {
 const SOURCES: Record<string, string> = {
   slack: "Slack", gmail: "Email", grain: "Grain", calendar: "Calendar", linear: "Linear", github: "GitHub",
   hubspot: "HubSpot", all: "All sources",
-};
-const SIGNALS: Record<string, string> = {
-  ask: "Asked of you", commitment: "You committed", action_item: "Action item", deadline: "Deadline",
-  waiting_on: "Waiting on", done: "Looks done", update: "Issue update", followup: "Follow up",
-  meeting_prep: "Meeting prep", review_request: "Review requested", mention: "Mentioned you",
 };
 
 interface Loaded {
@@ -227,30 +223,17 @@ function reasonBars(a: ApprovalStats): Node {
       h("span", { class: "muted small" }, String(v)))));
 }
 
-function dropBreakdown(reasons: Record<string, number>): string {
-  return Object.entries(reasons)
-    .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
-    .map(([k, v]) => `${REASONS[k] ?? k}: ${v}`)
-    .join(", ");
-}
-
-function topReasonCell(top: string | null, dropped: number, reasons: Record<string, number>): HTMLElement {
+function topReasonCell(dropped: number, reasons: Record<string, number>): HTMLElement {
+  const top = topReasonSummary(dropped, reasons, REASONS);
   if (!top) return h("td", { class: "muted" }, "–");
-  const label = REASONS[top] ?? top;
-  const topCount = reasons[top] ?? 0;
-  const showShare = Object.keys(reasons).length > 1 && topCount > 0;
-  return h("td", { title: dropBreakdown(reasons) },
-    label, showShare ? h("span", { class: "muted small" }, ` (${topCount}/${dropped})`) : "");
+  return h("td", { title: top.title },
+    top.label, top.share ? h("span", { class: "muted small" }, ` ${top.share}`) : "");
 }
 
 function signalTable(a: ApprovalStats): Node {
   const rows = a.signals ?? [];
   if (!rows.length) return h("p", { class: "muted small" }, "No decisions yet.");
-  const totalApproved = sum(rows, (r) => r.approved);
-  const totalDropped = sum(rows, (r) => r.dropped);
-  const total = totalApproved + totalDropped;
-  const topAll = Object.entries(a.drop_reasons)
-    .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ?? null;
+  const all = summarizeSignals(rows);
   return h("div", { class: "tbl-wrap" }, h("table", { class: "stats by-signal" },
     h("thead", {}, h("tr", {},
       h("th", {}, "Signal"),
@@ -260,17 +243,17 @@ function signalTable(a: ApprovalStats): Node {
       h("th", {}, "Top drop reason"))),
     h("tbody", {},
       ...rows.map((r) => h("tr", {},
-        h("td", {}, SIGNALS[r.signal] ?? r.signal.replaceAll("_", " ")),
+        h("td", {}, signalLabel(r.signal)),
         h("td", { class: "num" }, String(r.approved)),
         h("td", { class: "num" }, String(r.dropped)),
         h("td", { class: "num" }, pct(r.rate)),
-        topReasonCell(r.top_drop_reason, r.dropped, r.drop_reasons))),
+        topReasonCell(r.dropped, r.drop_reasons))),
       h("tr", { class: "total" },
         h("td", {}, "All"),
-        h("td", { class: "num" }, String(totalApproved)),
-        h("td", { class: "num" }, String(totalDropped)),
-        h("td", { class: "num" }, pct(total ? totalApproved / total : null)),
-        topReasonCell(topAll, totalDropped, a.drop_reasons))),
+        h("td", { class: "num" }, String(all.approved)),
+        h("td", { class: "num" }, String(all.dropped)),
+        h("td", { class: "num" }, pct(all.rate)),
+        topReasonCell(all.dropped, all.drop_reasons))),
   ));
 }
 
