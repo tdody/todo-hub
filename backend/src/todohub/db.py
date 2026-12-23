@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS candidates (
     subtasks           TEXT NOT NULL DEFAULT '[]',        -- JSON [{title, due_date}]
     status             TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | dropped
     drop_reason        TEXT,                  -- not_mine | already_done | noise | duplicate | delegated | other
+    drop_note          TEXT,                  -- optional one-line note when drop_reason = 'other'
     kind               TEXT NOT NULL DEFAULT 'task',      -- task | waiting | close | comment
     target_issue       TEXT,                  -- close/comment: the Linear identifier it acts on
     comment            TEXT,                  -- comment: the proposed update
@@ -141,7 +142,7 @@ WRAPUP_TRIGGERS = ("wrapup",)
 NOTE_TRIGGERS = ("note",)
 CANDIDATE_FIELDS = (
     "id", "run_id", "source", "source_id", "source_url", "title", "signal", "why", "excerpt", "who",
-    "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "kind", "target_issue", "comment", "project", "milestone", "snooze_until", "category",
+    "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "drop_note", "kind", "target_issue", "comment", "project", "milestone", "snooze_until", "category",
     "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled", "team_key", "team_reason",
     "linear_identifier", "linear_url", "replied", "delegate", "created_at", "decided_at",
 )
@@ -154,6 +155,7 @@ MIGRATIONS = {
     "links": "ALTER TABLE candidates ADD COLUMN links TEXT NOT NULL DEFAULT '[]'",
     "subtasks": "ALTER TABLE candidates ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]'",
     "drop_reason": "ALTER TABLE candidates ADD COLUMN drop_reason TEXT",
+    "drop_note": "ALTER TABLE candidates ADD COLUMN drop_note TEXT",
     "kind": "ALTER TABLE candidates ADD COLUMN kind TEXT NOT NULL DEFAULT 'task'",
     "target_issue": "ALTER TABLE candidates ADD COLUMN target_issue TEXT",
     "comment": "ALTER TABLE candidates ADD COLUMN comment TEXT",
@@ -520,13 +522,15 @@ class DB:
 
     def decide(self, cid: int, status: str, linear_identifier: str | None = None,
                linear_url: str | None = None, drop_reason: str | None = None,
-               replied: bool = False, delegate: str | None = None) -> dict | None:
+               replied: bool = False, delegate: str | None = None,
+               drop_note: str | None = None) -> dict | None:
         decided = None if status == "pending" else now_iso()
+        note = drop_note if status == "dropped" and drop_reason == "other" else None
         with self.connect() as c:
             c.execute(
                 "UPDATE candidates SET status = ?, decided_at = ?, linear_identifier = ?, linear_url = ?, "
-                "drop_reason = ?, replied = ?, delegate = ? WHERE id = ?",
-                (status, decided, linear_identifier, linear_url, drop_reason, replied, delegate, cid),
+                "drop_reason = ?, drop_note = ?, replied = ?, delegate = ? WHERE id = ?",
+                (status, decided, linear_identifier, linear_url, drop_reason, note, replied, delegate, cid),
             )
         return self.get_candidate(cid)
 
@@ -655,7 +659,7 @@ class DB:
                 "SELECT title, source, signal FROM candidates WHERE status = 'approved' AND source != 'manual' "
                 "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
             dropped = c.execute(
-                "SELECT title, source, signal, drop_reason FROM candidates WHERE status = 'dropped' "
+                "SELECT title, source, signal, drop_reason, drop_note FROM candidates WHERE status = 'dropped' "
                 "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
         return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped]}
 

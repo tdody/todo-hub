@@ -616,12 +616,13 @@ async function delegateDialog(c: Candidate) {
   }
 }
 
-async function drop(c: Candidate, reason: DropReason = "other") {
+async function drop(c: Candidate, reason: DropReason = "other", note?: string | null) {
   const key = `c${c.id}`;
   if (state.busy.has(key)) return;
   state.busy.add(key);
   try {
-    await api.drop(c.id, reason);
+    const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
+    await api.drop(c.id, reason, cleanNote);
     await finishCandidateDecision(c, { way: "drop" });
     const label = c.kind === "stale" ? (c.target_issue ?? c.title) : `"${c.title}"`;
     const banner = c.kind === "stale" ? `Left ${label} as is` : `Dropped ${label}`;
@@ -1142,13 +1143,14 @@ function needsOwnApprove(c: Candidate): boolean {
   return c.kind === "stale" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
 }
 
-async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
+async function bulk(action: "approve" | "drop", reason: DropReason = "other", note?: string | null) {
   const picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)));
+  const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
   const done: number[] = [];
   for (const c of picked) {
     try {
       if (action === "approve") await approve(c, { quiet: true });
-      else await api.drop(c.id, reason);
+      else await api.drop(c.id, reason, cleanNote);
       done.push(c.id);
     } catch (e) {
       fail(e);
@@ -1163,13 +1165,50 @@ async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
     () => undoDecisions(done, action === "approve"));
 }
 
+/** Optional one-line note input + Drop button shared by single-card Drop ▾ and bulk Drop all ▾. */
+function dropNoteControls(
+  onSubmit: (note: string) => void,
+  onEscape: () => void,
+): { input: HTMLInputElement; row: HTMLElement } {
+  const input = h("input", {
+    type: "text", class: "drop-note-input", maxLength: 200,
+    placeholder: "Other: why? (optional)", "aria-label": "Optional note for dropping as other",
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === "Enter" && !e.isComposing && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        onSubmit(input.value);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onEscape();
+      }
+    },
+  }) as HTMLInputElement;
+  const row = h("div", { class: "menu-pick drop-note-pick" }, input,
+    h("button", {
+      type: "button", class: "ghost small-btn",
+      onclick: () => onSubmit(input.value),
+    }, "Drop"));
+  return { input, row };
+}
+
 function bulkBar(): HTMLElement | "" {
   const picked = selectedCandidates();
   if (!picked.length) return "";
+  const summary = h("summary", { class: "ghost-btn" }, "Drop all ▾");
+  const { input: noteInput, row: noteRow } = dropNoteControls(
+    (note) => { drop.open = false; void bulk("drop", "other", note); },
+    () => { drop.open = false; summary.focus({ preventScroll: true }); },
+  );
   const drop = h("details", { class: "drop-menu" },
-    h("summary", { class: "ghost-btn" }, "Drop all ▾"),
-    h("div", { class: "menu" }, ...DROP_REASONS.map((r) =>
-      h("button", { onclick: () => { drop.open = false; void bulk("drop", r.value); } }, h("span", {}, r.label)))));
+    summary,
+    h("div", { class: "menu" },
+      ...DROP_REASONS.map((r) =>
+        h("button", {
+          onclick: () => { drop.open = false; void bulk("drop", r.value, r.value === "other" ? noteInput.value : undefined); },
+        }, h("span", {}, r.label))),
+      noteRow));
   const unlisted = picked.filter(hasUnlistedTeam).length;
   const left = picked.filter(needsOwnApprove).length - unlisted;
   const approvable = picked.length - left - unlisted;
@@ -1214,7 +1253,11 @@ function snoozedList(): HTMLElement | "" {
 // Approved and dropped cards of the last 30 days, after ⌘Z's 10 minutes are up: a dropped one can
 // come back to the Inbox, an approved one links to what it became in Linear.
 function decidedTag(i: DecidedItem): string {
-  if (i.status === "dropped") return i.kind === "stale" ? "Left as is" : `Dropped · ${DROP_REASONS.find((r) => r.value === i.drop_reason)?.label ?? "Other"}`;
+  if (i.status === "dropped") {
+    if (i.kind === "stale") return "Left as is";
+    if (i.drop_reason === "other" && i.drop_note) return `Dropped · ${i.drop_note}`;
+    return `Dropped · ${DROP_REASONS.find((r) => r.value === i.drop_reason)?.label ?? "Other"}`;
+  }
   if (i.replied) return i.kind === "stale" ? "Pinged" : "Replied";
   if (i.delegate) return `Delegated to ${i.delegate}`;
   return i.kind === "close" ? "Closed" : i.kind === "comment" ? "Commented" : i.kind === "stale" ? "Reviewed" : "Approved";
@@ -1222,7 +1265,7 @@ function decidedTag(i: DecidedItem): string {
 
 function decidedMatches(i: DecidedItem): boolean {
   const q = state.filter.toLowerCase();
-  return !q || [i.title, i.client_label, i.who, i.linear_identifier, i.target_issue, i.delegate]
+  return !q || [i.title, i.client_label, i.who, i.linear_identifier, i.target_issue, i.delegate, i.drop_note]
     .some((s) => s?.toLowerCase().includes(q));
 }
 
@@ -1235,7 +1278,7 @@ async function restoreDecided(i: DecidedItem) {
     state.focus = i.id;
     render();
     offerUndo(`"${i.title}" is back in the Inbox`, `"${i.title}" ${i.replied ? "marked as replied" : "dropped"} again`, async () => {
-      await (i.replied ? api.replied(i.id) : api.drop(i.id, i.drop_reason ?? "other"));
+      await (i.replied ? api.replied(i.id) : api.drop(i.id, i.drop_reason ?? "other", i.drop_note));
       await loadCandidates();
     });
   } catch (e) {
@@ -1352,14 +1395,20 @@ function mutedList(): HTMLElement | "" {
 
 /** Drop asks why, so the sweep can learn what to stop proposing. */
 function dropMenu(c: Candidate, busy: boolean): HTMLElement {
+  const summary = h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why" }, "Drop ▾");
+  const { input: noteInput, row: noteRow } = dropNoteControls(
+    (note) => { menu.open = false; void drop(c, "other", note); },
+    () => { menu.open = false; summary.focus({ preventScroll: true }); },
+  );
   const menu = h("details", { class: "drop-menu" },
-    h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why" }, "Drop ▾"),
+    summary,
     h("div", { class: "menu", role: "menu" },
       ...DROP_REASONS.map((r, i) =>
         h("button", {
           role: "menuitem", title: r.hint,
-          onclick: () => { menu.open = false; void drop(c, r.value); },
+          onclick: () => { menu.open = false; void drop(c, r.value, r.value === "other" ? noteInput.value : undefined); },
         }, h("span", {}, r.label), h("kbd", {}, String(i + 1)))),
+      noteRow,
       ...(c.mute_keys ?? []).map((k, i) => h("button", {
         role: "menuitem", class: `mute-item${i === 0 ? " first" : ""}`,
         title: `Drop this and stop proposing anything from ${k.label} (${MUTE_KIND[k.kind].toLowerCase()})`,
@@ -1577,7 +1626,7 @@ const PICKS: { value: LinkPick; label: string }[] = [
 const ADVICE_WORDS: Record<LinkPick, string> = { merge: "Adds to", drop: "Same as", new: "Related to" };
 
 /** A linked card's pick, its 2 merge boxes and its drop reason, until the app restarts. */
-type LinkChoice = { pick: LinkPick; moveDue: boolean; raisePriority: boolean; reason: DropReason };
+type LinkChoice = { pick: LinkPick; moveDue: boolean; raisePriority: boolean; reason: DropReason; note: string };
 const linkChoices = new Map<number, LinkChoice>();
 const openComments = new Set<number>();        // linked cards whose merge comment is in a text box
 
@@ -1589,7 +1638,7 @@ function isLinked(c: Candidate): boolean {
 function linkChoice(c: Candidate): LinkChoice {
   let ch = linkChoices.get(c.id);
   if (!ch) {
-    ch = { pick: c.duplicate_advice ?? "merge", moveDue: true, raisePriority: true, reason: "duplicate" };
+    ch = { pick: c.duplicate_advice ?? "merge", moveDue: true, raisePriority: true, reason: "duplicate", note: "" };
     linkChoices.set(c.id, ch);
   }
   return ch;
@@ -1725,7 +1774,14 @@ function dropPlan(c: Candidate): HTMLElement {
     ...DROP_REASONS.map((r, i) => h("label", { class: "plan-step", title: r.hint },
       h("input", { type: "radio", name: `drop-${c.id}`, checked: ch.reason === r.value,
         onchange: () => { ch.reason = r.value; render(); } }),
-      h("span", {}, r.label), h("kbd", {}, String(i + 1)))));
+      h("span", {}, r.label), h("kbd", {}, String(i + 1)))),
+    ch.reason === "other" && h("input", {
+      type: "text", class: "drop-note-input drop-plan-note", maxLength: 200, value: ch.note,
+      "data-edit": `drop-note-${c.id}`,
+      placeholder: "Optional note for future sweeps (e.g. weekly standup, never a task)",
+      "aria-label": "Optional note for dropping as other",
+      oninput: (e: Event) => { ch.note = (e.target as HTMLInputElement).value; },
+    }));
 }
 
 /** A task or a waiting card that would become a new issue: it shows the issue fields, and Replied can
@@ -1887,7 +1943,7 @@ function decide(c: Candidate) {
   if (!isLinked(c)) { void approve(c); return; }
   const ch = linkChoice(c);
   if (ch.pick === "merge") void merge(c);
-  else if (ch.pick === "drop") void drop(c, ch.reason);
+  else if (ch.pick === "drop") void drop(c, ch.reason, ch.reason === "other" ? ch.note : undefined);
   else void approve(c);
 }
 

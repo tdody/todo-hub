@@ -46,6 +46,7 @@ export interface DecidedItem {
   status: "approved" | "dropped";
   kind: Kind | null;
   drop_reason: DropReason | null;
+  drop_note?: string | null;
   decided_at: string;
   source: Source;
   source_url: string | null;
@@ -97,6 +98,7 @@ export interface Candidate {
   subtasks: Subtask[];
   status: "pending" | "approved" | "dropped";
   drop_reason: DropReason | null;
+  drop_note?: string | null;
   kind: Kind;
   target_issue: string | null;
   comment: string | null;
@@ -976,7 +978,8 @@ export const api = {
   daylight: () => call<{ location: { lat: number; lon: number; place: string } | null }>("GET", "/api/daylight"),
   recheck: () => call<{ flagged: number }>("POST", "/api/candidates/recheck"),
   keep: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/keep`),
-  drop: (id: number, reason: DropReason) => call<Candidate>("POST", `/api/candidates/${id}/drop`, { reason }),
+  drop: (id: number, reason: DropReason, note?: string | null) =>
+    call<Candidate>("POST", `/api/candidates/${id}/drop`, note ? { reason, note } : { reason }),
   /** You answered it: Replied approves the card with no Linear issue, and it counts as kept. */
   replied: (id: number) => call<Candidate>("POST", `/api/candidates/${id}/replied`),
   /** Who Delegate to… can give an issue to: your teammates in Linear, or only the members of a private team. */
