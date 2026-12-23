@@ -46,6 +46,20 @@ def test_meeting_prep_is_off_for_a_new_install_and_on_for_an_older_config(tmp_ho
     assert settings.meeting_prep is False and load_settings().meeting_prep is False
 
 
+def test_client_logos_config_and_override_precedence(tmp_home):
+    assert load_settings().client_logos is False                                                # default install
+    (tmp_home / "config.toml").write_text("[app]\nport = 8765\n")                               # older config without key
+    assert load_settings().client_logos is False
+    (tmp_home / "config.toml").write_text('[app]\nclient_logos = "false"\n')                    # non-bool fails closed
+    assert load_settings().client_logos is False
+    (tmp_home / "config.toml").write_text("[app]\nclient_logos = true\n")                       # opted in via config.toml
+    assert load_settings().client_logos is True
+    config.write_overrides({"client_logos": False})                                             # settings.json wins
+    assert load_settings().client_logos is False
+    config.write_overrides({"client_logos": "yes"})                                             # invalid override ignored
+    assert load_settings().client_logos is True
+
+
 def test_the_private_team_of_an_older_release_is_your_first_other_team(tmp_home):
     tmp_home.mkdir(parents=True, exist_ok=True)
     config.write_overrides({"linear": {"private_team_key": "ME"}})

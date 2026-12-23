@@ -4,7 +4,6 @@
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
 import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
-import { resetMissingLogos } from "./avatars";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -17,6 +16,7 @@ import { DEFAULT_WORKDAY, clock12, formatDuration, formatHM, parseHM } from "./w
 export interface SettingsCtx {
   rerender: () => void;              // this page
   themeChanged: () => void;          // the sidebar's theme button
+  logosChanged: () => void;          // client logo web lookup turned on: drop null cache and fetch again
   runNow: (source?: Source) => void;
   running: () => boolean;
   toast: (message: string) => void;
@@ -369,7 +369,7 @@ function clientLogosRow(ctx: SettingsCtx): HTMLElement {
         onchange: () => void save("client-logos", ctx, async () => {
           const next = !on;
           const saved = await api.setClientLogos(next);
-          if (next) resetMissingLogos();
+          if (next) ctx.logosChanged();
           return saved;
         }, on ? "Client logo web lookup off. Cached icons stay on your Mac."
           : "Client logo web lookup on."),

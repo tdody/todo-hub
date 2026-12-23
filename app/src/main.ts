@@ -27,7 +27,7 @@ import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
 import { lockIcon, membersText } from "./teams";
-import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, taskAvatar } from "./avatars";
+import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, resetMissingLogos, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
 import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
 import { backFromSub, backLine, detailBody, details, keepSub, loadDetail, PANE_KEYS, paneKey, paneView, postToUndoIn, rebuildKeepingPane,
@@ -4935,6 +4935,10 @@ setupPulls({
 const settingsCtx: SettingsCtx = {
   rerender: () => { if (state.tab === "settings") render(); },
   themeChanged: () => renderHeader(),
+  logosChanged: () => {
+    resetMissingLogos();
+    ensureLogos([...state.candidates.map((c) => c.client_label), ...state.issues.map((i) => i.client)]);
+  },
   runNow: (source) => void runNow(source).then(() => settingsCtx.rerender()),
   weeklyCapChanged: () => {
     invalidateInsights();

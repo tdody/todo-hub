@@ -427,7 +427,8 @@ def load_settings() -> Settings:
     s.daylight_place = str(app.get("daylight_place", s.daylight_place))
     s.daylight_latitude = _coord(app.get("daylight_latitude"), 90)
     s.daylight_longitude = _coord(app.get("daylight_longitude"), 180)
-    s.client_logos = bool(app.get("client_logos", s.client_logos))
+    if isinstance(app.get("client_logos"), bool):
+        s.client_logos = app["client_logos"]
     s.periscope_url = str(app.get("periscope_url", s.periscope_url))
     s.periscope_app_id = str(app.get("periscope_app_id", s.periscope_app_id))
     apply_overrides(s, read_overrides())
