@@ -638,9 +638,19 @@ export interface RateCell {
   rate: number | null;
 }
 
+export interface SignalRate {
+  signal: string;
+  approved: number;
+  dropped: number;
+  rate: number | null;
+  top_drop_reason: string | null;
+  drop_reasons: Record<string, number>;
+}
+
 export interface ApprovalStats {
   weeks: { week: string; sources: Record<string, RateCell> }[];
   drop_reasons: Record<string, number>;
+  signals: SignalRate[];
 }
 
 export interface DigestIssue {

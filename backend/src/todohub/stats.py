@@ -1,6 +1,6 @@
 """Numbers for the Insights tab.
 
-Approval rate, per source and week:
+Approval rate, per source and week, and per signal over the range:
     approved / (approved + dropped)
 counting candidates decided (approved or dropped) during that week, Monday to Sunday,
 in the Mac's time zone. Captured notes are left out: you typed them, so they'd always count
@@ -72,6 +72,8 @@ def by_list(items: list[dict], count) -> dict:
 def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = None) -> dict:
     starts = week_starts(weeks, today)
     counts: dict = defaultdict(lambda: {"approved": 0, "dropped": 0})
+    sig_counts: dict = defaultdict(lambda: {"approved": 0, "dropped": 0})
+    sig_reasons: dict = defaultdict(lambda: defaultdict(int))
     reasons: dict = defaultdict(int)
     sources: set[str] = set()
     for d in decisions:
@@ -81,8 +83,14 @@ def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = No
         sources.add(d["source"])
         counts[(wk, d["source"])][d["status"]] += 1
         counts[(wk, "all")][d["status"]] += 1
+        sig = (d.get("signal") or "").strip()
+        if sig:
+            sig_counts[sig][d["status"]] += 1
         if d["status"] == "dropped":
-            reasons[d.get("drop_reason") or "other"] += 1
+            reason = d.get("drop_reason") or "other"
+            reasons[reason] += 1
+            if sig:
+                sig_reasons[sig][reason] += 1
     rows = []
     for wk in starts:
         row = {"week": wk.isoformat(), "sources": {}}
@@ -90,7 +98,20 @@ def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = No
             c = counts[(wk, s)]
             row["sources"][s] = {**c, "rate": _rate(c["approved"], c["dropped"])}
         rows.append(row)
-    return {"weeks": rows, "drop_reasons": dict(reasons)}
+    signals = []
+    for sig, c in sig_counts.items():
+        rs = dict(sig_reasons[sig])
+        top = min(rs.items(), key=lambda kv: (-kv[1], kv[0]))[0] if rs else None
+        signals.append({
+            "signal": sig,
+            "approved": c["approved"],
+            "dropped": c["dropped"],
+            "rate": _rate(c["approved"], c["dropped"]),
+            "top_drop_reason": top,
+            "drop_reasons": rs,
+        })
+    signals.sort(key=lambda r: (-r["dropped"], r["rate"] if r["rate"] is not None else 1.0, -r["approved"], r["signal"]))
+    return {"weeks": rows, "drop_reasons": dict(reasons), "signals": signals}
 
 
 def due_slips(issues: list[dict], client_group: str = "client") -> dict:

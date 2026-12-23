@@ -764,12 +764,28 @@ def test_stats_take_the_end_of_the_range(env):
 
 def test_approval_stats_for_each_list(env):
     client, db, *_ = env
-    a, b = seed(db), seed(db, title="Something else", client_label=None)
+    a = seed(db, signal="ask")
+    b = seed(db, title="Something else", client_label=None, signal="mention")
+    c = seed(db, title="Another mention", client_label=None, signal="mention")
+    manual = seed(db, title="Manual note", source="manual", signal="manual")
     client.post(f"/api/candidates/{a}/approve")
     client.post(f"/api/candidates/{b}/drop", json={"reason": "noise"})
+    client.post(f"/api/candidates/{c}/drop", json={"reason": "noise"})
+    client.post(f"/api/candidates/{manual}/approve")
     body = client.get("/api/stats/approval?weeks=1").json()
     assert body["client"]["weeks"][0]["sources"]["all"] == {"approved": 1, "dropped": 0, "rate": 1.0}
-    assert body["dev"]["drop_reasons"] == {"noise": 1} and body["all"]["weeks"][0]["sources"]["all"]["rate"] == 0.5
+    assert body["client"]["signals"] == [
+        {"signal": "ask", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+    ]
+    assert body["dev"]["drop_reasons"] == {"noise": 2}
+    assert body["dev"]["signals"] == [
+        {"signal": "mention", "approved": 0, "dropped": 2, "rate": 0.0, "top_drop_reason": "noise", "drop_reasons": {"noise": 2}},
+    ]
+    assert body["all"]["weeks"][0]["sources"]["all"]["rate"] == round(1 / 3, 3)
+    assert body["all"]["signals"] == [
+        {"signal": "mention", "approved": 0, "dropped": 2, "rate": 0.0, "top_drop_reason": "noise", "drop_reasons": {"noise": 2}},
+        {"signal": "ask", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+    ]
 
 
 def run_at(db, at, usd):

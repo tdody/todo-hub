@@ -63,11 +63,48 @@ def test_by_list_counts_all_and_each_list():
 
 def test_approval_rate_leaves_out_decisions_after_the_last_week():
     decisions = [
-        {"source": "slack", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-27T15:00:00+00:00"},
-        {"source": "gmail", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "slack", "signal": "ask", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-27T15:00:00+00:00"},
+        {"source": "gmail", "signal": "mention", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-11-03T15:00:00+00:00"},
     ]
     out = stats.approval_rate(decisions, weeks=1, today=date(2026, 10, 28))
     assert out["drop_reasons"] == {"noise": 1} and set(out["weeks"][0]["sources"]) == {"slack", "all"}
+    assert out["signals"] == [
+        {"signal": "ask", "approved": 0, "dropped": 1, "rate": 0.0, "top_drop_reason": "noise", "drop_reasons": {"noise": 1}},
+    ]
+
+
+def test_approval_rate_by_signal():
+    today = date(2026, 11, 4)
+    decisions = [
+        # ask: 2 approved, 1 dropped (already_done) -> 66.7%
+        {"source": "slack", "signal": "ask", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "gmail", "signal": "ask", "status": "approved", "drop_reason": None, "decided_at": "2026-10-28T15:00:00+00:00"},
+        {"source": "slack", "signal": "ask", "status": "dropped", "drop_reason": "already_done", "decided_at": "2026-11-02T15:00:00+00:00"},
+        # mention: 1 approved, 3 dropped (2 noise, 1 not_mine) -> 25%, most dropped so first
+        {"source": "slack", "signal": "mention", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "slack", "signal": "mention", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "slack", "signal": "mention", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-29T15:00:00+00:00"},
+        {"source": "slack", "signal": "mention", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-10-27T15:00:00+00:00"},
+        # action_item: 2 approved, 0 dropped -> 100%, top_drop_reason None
+        {"source": "grain", "signal": "action_item", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "grain", "signal": "action_item", "status": "approved", "drop_reason": None, "decided_at": "2026-11-02T15:00:00+00:00"},
+        # deadline: 0 approved, 2 dropped (tie: not_mine vs duplicate -> alphabetical 'duplicate'; None falls back to 'other')
+        {"source": "gmail", "signal": "deadline", "status": "dropped", "drop_reason": "not_mine", "decided_at": "2026-11-03T15:00:00+00:00"},
+        {"source": "gmail", "signal": "deadline", "status": "dropped", "drop_reason": "duplicate", "decided_at": "2026-11-03T15:00:00+00:00"},
+        # commitment: 0 approved, 1 dropped with drop_reason=None -> 'other'; ties ask on 1 drop, lower rate -> before ask
+        {"source": "slack", "signal": "commitment", "status": "dropped", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+        # out of window and missing signal: ignored by signals breakdown
+        {"source": "slack", "signal": "meeting_prep", "status": "dropped", "drop_reason": "noise", "decided_at": "2026-10-01T15:00:00+00:00"},
+        {"source": "slack", "status": "approved", "drop_reason": None, "decided_at": "2026-11-03T15:00:00+00:00"},
+    ]
+    out = stats.approval_rate(decisions, weeks=2, today=today)
+    assert out["signals"] == [
+        {"signal": "mention", "approved": 1, "dropped": 3, "rate": 0.25, "top_drop_reason": "noise", "drop_reasons": {"noise": 2, "not_mine": 1}},
+        {"signal": "deadline", "approved": 0, "dropped": 2, "rate": 0.0, "top_drop_reason": "duplicate", "drop_reasons": {"not_mine": 1, "duplicate": 1}},
+        {"signal": "commitment", "approved": 0, "dropped": 1, "rate": 0.0, "top_drop_reason": "other", "drop_reasons": {"other": 1}},
+        {"signal": "ask", "approved": 2, "dropped": 1, "rate": 0.667, "top_drop_reason": "already_done", "drop_reasons": {"already_done": 1}},
+        {"signal": "action_item", "approved": 2, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+    ]
 
 
 def test_drop_reasons_feed_the_prompt():
@@ -94,6 +131,9 @@ def test_a_delegated_drop_counts_as_kept_in_insights_and_the_digest():
     rate = stats.approval_rate(decisions, weeks=1)
     assert rate["weeks"][0]["sources"]["slack"] == {"approved": 4, "dropped": 1, "rate": 0.8}
     assert rate["drop_reasons"] == {"noise": 1}
+    assert rate["signals"] == [
+        {"signal": "ask", "approved": 4, "dropped": 1, "rate": 0.8, "top_drop_reason": "noise", "drop_reasons": {"noise": 1}},
+    ]
     d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
                      decisions=decisions, runs=[], target=0.5)
     assert d["inbox"]["noisy"] is None and not any("Mute" in r["text"] for r in d["recommendations"])

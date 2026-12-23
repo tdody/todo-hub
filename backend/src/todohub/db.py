@@ -742,7 +742,7 @@ class DB:
         """Approved and dropped cards, for Insights and the digest. A Delegated drop was a real task: it counts as kept."""
         with self.connect() as c:
             rows = c.execute(
-                "SELECT source, CASE WHEN drop_reason = 'delegated' THEN 'approved' ELSE status END AS status, "
+                "SELECT source, signal, CASE WHEN drop_reason = 'delegated' THEN 'approved' ELSE status END AS status, "
                 "drop_reason, decided_at, COALESCE(client_label, new_client_label) AS client FROM candidates "
                 "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND kind != 'stale' AND decided_at >= ?",
                 (since_iso,)).fetchall()

@@ -541,8 +541,9 @@ table.stats { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.stats th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
 table.stats td { padding: 5px 6px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 table.stats tr.total td { font-weight: 600; }
-table.stats td.num { text-align: right; }
+table.stats td.num, table.stats th.num { text-align: right; }
 table.stats td.late { color: var(--bad); font-weight: 600; }
+.signal-breakdown { margin-top: 16px; }
 /* By client: a row opens that client or project; the rows of the list shown are tinted; Internal's projects sit under it. */
 table.by-client th.num { text-align: right; }
 table.by-client th:first-child { width: 34%; }
