@@ -33,10 +33,11 @@ from . import agents, calendar_block, digest, gmail_draft, handled, hours
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
 from .categories import categorize
-from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, NOTIFICATION_DIGEST_FIRST,
-                     NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY, SCHEDULE_FIRST, SCHEDULE_LAST,
-                     SOURCE_FIELDS, VALID_AGENTS, Settings, get_linear_key, load_settings, read_overrides,
-                     set_linear_key, source_state, write_overrides)
+from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
+                     NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
+                     SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, WORKDAY_MIN_MINUTES, Settings,
+                     get_linear_key, load_settings, parse_hhmm, read_overrides, set_linear_key, source_state,
+                     write_overrides)
 from .db import DB
 from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams, client_label_of, client_labels_of,
                      is_linear_upload, list_of, matching_client_labels, milestone_of, name_key, shape_issue)
@@ -126,6 +127,14 @@ class ScheduleIn(BaseModel):
     start: int = Field(ge=SCHEDULE_FIRST, le=SCHEDULE_LAST)
     end: int = Field(ge=SCHEDULE_FIRST, le=SCHEDULE_LAST)
     days: Literal["weekdays", "every day"] = "weekdays"
+
+
+class WorkdayIn(BaseModel):
+    """Settings → Schedule: working hours and lunch; only the fields sent change."""
+    start: str | None = None
+    end: str | None = None
+    lunch_start: str | None = None
+    lunch_minutes: int | None = Field(default=None, ge=0, le=LUNCH_MINUTES_MAX)
 
 
 class DaylightIn(BaseModel):
@@ -588,7 +597,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         for section, value in sections.items():
             if (isinstance(value, dict) and isinstance(data.get(section), dict)
                     and section in ("sources", "start", "source_prompts", "replaced_defaults", "linear", "sides",
-                                    "agent", "prompt_agents", "notifications")):
+                                    "agent", "prompt_agents", "notifications", "workday")):
                 data[section] = {**data[section], **value}
             else:
                 data[section] = value
@@ -641,6 +650,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                           "after": "", "custom": bool(settings.team_rule),
                           "default_changed": default_changed("team_rule", TEAM_RULE, bool(settings.team_rule))},
             "schedule": schedule.describe(settings, scheduler.installed()) | {"supported": scheduler.supported()},
+            "workday": {
+                "start": settings.work_start,
+                "end": settings.work_end,
+                "lunch_start": settings.lunch_start,
+                "lunch_minutes": settings.lunch_minutes,
+                **settings.workday_windows(),
+            },
             "cost": week_cost(settings, db),
             "daylight": {"place": settings.daylight_place, "latitude": settings.daylight_latitude,
                          "longitude": settings.daylight_longitude},
@@ -736,6 +752,25 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 scheduler.install(settings)
             except schedule.ScheduleError as exc:
                 raise HTTPException(502, f"Saved, but the Mac schedule wasn't updated: {exc}")
+        return settings_body()
+
+    @app.put("/api/settings/workday", dependencies=auth)
+    def set_workday(body: WorkdayIn) -> dict:
+        """Save working hours and lunch. Plan, midday note, and wrap-up windows follow them."""
+        changes = body.model_dump(include=body.model_fields_set)
+        if any(v is None for v in changes.values()):
+            raise HTTPException(400, "Working hours and lunch fields cannot be null")
+        for key in ("start", "end", "lunch_start"):
+            if key in changes and parse_hhmm(changes[key]) is None:
+                raise HTTPException(400, f"{key} must be HH:MM (e.g. 08:30)")
+        next_start = changes.get("start", settings.work_start)
+        next_end = changes.get("end", settings.work_end)
+        s_m, e_m = parse_hhmm(next_start), parse_hhmm(next_end)
+        assert s_m is not None and e_m is not None
+        if e_m - s_m < WORKDAY_MIN_MINUTES:
+            raise HTTPException(400, "Workday end must be at least 2 hours after start")
+        if changes:
+            save_override(workday=changes)
         return settings_body()
 
     @app.put("/api/settings/weekly-cap", dependencies=auth)

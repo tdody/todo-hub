@@ -232,12 +232,12 @@ def test_run_wrapup_without_saving_is_an_error(tmp_path, monkeypatch):
 def test_afternoon_sweep_wraps_up(tmp_path, monkeypatch):
     s = _claude(tmp_path, monkeypatch)
     s.gh_path = "/nonexistent/gh"
-    monkeypatch.setattr(plan, "plan_due", lambda db: False)
-    monkeypatch.setattr(wrapup, "wrapup_due", lambda db: True)
+    monkeypatch.setattr(plan, "plan_due", lambda db, **kw: False)
+    monkeypatch.setattr(wrapup, "wrapup_due", lambda db, **kw: True)
     sweep.run_sweep(s, "schedule")
     prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
     assert "### Wrap up the day" in prompt
-    monkeypatch.setattr(wrapup, "wrapup_due", lambda db: False)
+    monkeypatch.setattr(wrapup, "wrapup_due", lambda db, **kw: False)
     sweep.run_sweep(s, "schedule")
     prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
     assert "### Wrap up the day" not in prompt
@@ -248,8 +248,8 @@ def test_a_sweep_that_did_not_save_the_wrapup_writes_it_in_its_own_run(tmp_path,
     from todohub import note
     s = _claude(tmp_path, monkeypatch, save=saved)
     s.gh_path = "/nonexistent/gh"
-    monkeypatch.setattr(plan, "plan_due", lambda db: False)
-    monkeypatch.setattr(note, "note_due", lambda db: False)
-    monkeypatch.setattr(wrapup, "wrapup_due", lambda db: True)
+    monkeypatch.setattr(plan, "plan_due", lambda db, **kw: False)
+    monkeypatch.setattr(note, "note_due", lambda db, **kw: False)
+    monkeypatch.setattr(wrapup, "wrapup_due", lambda db, **kw: True)
     sweep.run_sweep(s, "schedule")
     assert (DB(s.db_path).latest_run("wrapup") is None) == saved

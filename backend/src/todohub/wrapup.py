@@ -50,11 +50,13 @@ def previous_working_day(d: date) -> date:
     return d
 
 
-def wrapup_due(db: DB, now: datetime | None = None) -> bool:
-    """A working afternoon from 3 PM with no wrap-up saved for today yet."""
+def wrapup_due(db: DB, now: datetime | None = None, settings: Settings | None = None) -> bool:
+    """A working afternoon from the wrap-up hour with no wrap-up saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    if local.weekday() >= 5 or local.hour < WRAPUP_HOUR:
+    w = settings.workday_windows() if settings else None
+    wrap_h = w["wrapup_hour"] if w else WRAPUP_HOUR
+    if local.weekday() >= 5 or local.hour < wrap_h:
         return False
     return local.date().isoformat() not in (db.get_meta("wrapups", {}) or {})
 

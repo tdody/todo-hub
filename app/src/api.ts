@@ -127,6 +127,7 @@ export interface Issue {
   title: string;
   url: string;
   priority: number;
+  estimate?: number | null;
   due_date: string | null;
   created_at: string;
   updated_at: string;
@@ -449,9 +450,24 @@ export interface Schedule {
   days: "weekdays" | "every day";
   hours: number[];             // the hours it runs at
   plan_hour: number | null;    // the run that writes the morning plan
+  note_hour?: number | null;   // the run that writes the midday note
   wrapup_hour: number | null;  // the run that writes the wrap-up
   installed: boolean;          // the Mac schedule is set up
   supported: boolean;
+}
+
+/** Settings → Schedule: working hours and lunch, plus derived plan/note/wrap-up/dusk hours. */
+export interface WorkdaySettings {
+  start: string;               // HH:MM, e.g. "08:30"
+  end: string;                 // HH:MM, e.g. "18:00"
+  lunch_start: string;         // HH:MM, e.g. "12:00"
+  lunch_minutes: number;       // 0 = no lunch
+  plan_start_hour: number;
+  plan_end_hour: number;
+  note_hour: number;
+  wrapup_hour: number;
+  dusk_hour: number;
+  morning_notice_hour: number;
 }
 
 /** What every run cost this week (from Monday, local time) against the weekly cap (Settings → Schedule). */
@@ -517,6 +533,7 @@ export interface AppSettings {
   every_source: SourcePrompt;     // rules Claude reads after the prompts of all sources; empty by default
   team_rule: SourcePrompt;        // Settings → Linear → Team rule: when a card goes to a team other than yours
   schedule: Schedule;
+  workday: WorkdaySettings;
   cost: WeekCost;
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
@@ -925,6 +942,8 @@ export const api = {
   setSource: (key: string, state: SourceState) =>
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),
+  setWorkday: (change: Partial<Pick<WorkdaySettings, "start" | "end" | "lunch_start" | "lunch_minutes">>) =>
+    call<AppSettings>("PUT", "/api/settings/workday", change),
   setWeeklyCap: (weekly_cap: number | null) => call<AppSettings>("PUT", "/api/settings/weekly-cap", { weekly_cap }),
   installSchedule: () => call<AppSettings>("POST", "/api/settings/schedule/install"),
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),

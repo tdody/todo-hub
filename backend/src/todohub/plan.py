@@ -27,10 +27,11 @@ from . import stats
 
 log = logging.getLogger("todohub.plan")
 
-PLAN_START_HOUR, PLAN_END_HOUR = 6, 11      # the sweep plans the day in this window, once
+PLAN_START_HOUR, PLAN_END_HOUR = 6, 11      # default morning plan window; follows Settings workday when set
 DUE_SOON_DAYS = 3
 MAX_CANDIDATES = 30
-WORKDAY = ("08:30", "18:00")                # free time is counted inside this, lunch excluded
+WORKDAY = ("08:30", "18:00")                # default workday; follows Settings workday when set
+LUNCH_START = "12:00"
 LUNCH_MINUTES = 60
 
 
@@ -39,11 +40,14 @@ def today_local(now: datetime | None = None) -> date:
     return (now or datetime.now(tz)).astimezone(tz).date()
 
 
-def plan_due(db: DB, now: datetime | None = None) -> bool:
+def plan_due(db: DB, now: datetime | None = None, settings: Settings | None = None) -> bool:
     """A working morning with no plan saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    if local.weekday() >= 5 or not (PLAN_START_HOUR <= local.hour < PLAN_END_HOUR):
+    w = settings.workday_windows() if settings else None
+    start_h = w["plan_start_hour"] if w else PLAN_START_HOUR
+    end_h = w["plan_end_hour"] if w else PLAN_END_HOUR
+    if local.weekday() >= 5 or not (start_h <= local.hour < end_h):
         return False
     return local.date().isoformat() not in (db.get_meta("plans", {}) or {})
 
@@ -53,11 +57,19 @@ def _minutes(hhmm: str) -> int:
     return int(hh) * 60 + int(mm)
 
 
-def free_minutes(agenda: list[dict] | None, start: str = WORKDAY[0], end: str = WORKDAY[1]) -> int | None:
-    """Minutes between ``start`` and ``end`` not taken by meetings, minus lunch. None without an agenda."""
+def free_minutes(
+    agenda: list[dict] | None,
+    start: str = WORKDAY[0],
+    end: str = WORKDAY[1],
+    lunch_start: str = LUNCH_START,
+    lunch_minutes: int = LUNCH_MINUTES,
+) -> int | None:
+    """Minutes between ``start`` and ``end`` not taken by meetings or lunch. None without an agenda."""
     if agenda is None:
         return None
     lo, hi = _minutes(start), _minutes(end)
+    if hi <= lo:
+        return 0
     busy: list[tuple[int, int]] = []
     for e in agenda:
         s = _minutes(e["start"])
@@ -65,6 +77,11 @@ def free_minutes(agenda: list[dict] | None, start: str = WORKDAY[0], end: str = 
         s, f = max(s, lo), min(f, hi)
         if f > s:
             busy.append((s, f))
+    if lunch_minutes > 0:
+        ls = max(_minutes(lunch_start), lo)
+        lf = min(_minutes(lunch_start) + lunch_minutes, hi)
+        if lf > ls:
+            busy.append((ls, lf))
     busy.sort()
     taken, cur_s, cur_f = 0, None, None
     for s, f in busy:
@@ -76,7 +93,7 @@ def free_minutes(agenda: list[dict] | None, start: str = WORKDAY[0], end: str = 
             cur_f = max(cur_f, f)
     if cur_f is not None:
         taken += cur_f - cur_s
-    return max(0, hi - lo - taken - LUNCH_MINUTES)
+    return max(0, hi - lo - taken)
 
 
 def due_by(i: dict, milestones: dict[str, list[dict]] | None) -> str | None:
@@ -141,6 +158,8 @@ def issue_bits(i: dict, today: date, waiting_state: str, pushed: int = 0,
     bits.append(i["state"]["name"])
     if i.get("priority") in PRIORITY:
         bits.append(PRIORITY[i["priority"]])
+    if i.get("estimate") is not None:
+        bits.append(f"estimate {i['estimate']}")
     if pushed:
         bits.append(f"due date pushed {pushed}×")
     if i["state"]["name"] == waiting_state:
@@ -215,7 +234,10 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         "on_today": on_today(db, today, issues),
         "today": today, "issues": candidates(issues, settings.waiting_state, today, milestones), "milestones": milestones,
         "waiting_state": settings.waiting_state, "slips": slips, "agenda": agenda,
-        "free": free_minutes(agenda),
+        "work_start": settings.work_start, "work_end": settings.work_end,
+        "lunch_start": settings.lunch_start, "lunch_minutes": settings.lunch_minutes,
+        "free": free_minutes(agenda, settings.work_start, settings.work_end,
+                             settings.lunch_start, settings.lunch_minutes),
         "client_done": sum(1 for i in done if i["list"] == "client"), "done": len(done),
         "client_side": settings.client_side, "target": settings.client_share_target,
     }
@@ -231,16 +253,28 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
 
     issues = "\n".join(row(i) for i in ctx["issues"]) or "  (none)"
 
+    work_start = ctx.get("work_start", WORKDAY[0])
+    work_end = ctx.get("work_end", WORKDAY[1])
+    lunch_start = ctx.get("lunch_start", LUNCH_START)
+    lunch_minutes = ctx.get("lunch_minutes", LUNCH_MINUTES)
+    if lunch_minutes <= 0:
+        lunch_phrase = ""
+    elif lunch_minutes == 60:
+        lunch_phrase = " and an hour for lunch" if lunch_start == LUNCH_START else f" and an hour for lunch at {lunch_start}"
+    else:
+        lunch_phrase = (f" and {lunch_minutes} minutes for lunch"
+                        + ("" if lunch_start == LUNCH_START else f" at {lunch_start}"))
+
     if ctx["agenda"] is not None:
         events = "\n".join(f"  - {e['start']}–{e.get('end') or '?'} {e['title']}" + (" (external)" if e.get("external") else "")
                            for e in ctx["agenda"]) or "  (no meetings)"
         time_line = (f"Today's meetings:\n{events}\n\nAbout {ctx['free']} minutes are free for {first_name} between "
-                     f"{WORKDAY[0]} and {WORKDAY[1]}, after meetings and an hour for lunch.")
+                     f"{work_start} and {work_end}, after meetings{lunch_phrase}.")
     elif agenda_from_this_run:
         time_line = ("Use today's events you listed for `report_agenda` above. If you did not list them (the sweep "
                      "stopped before the calendar), list today's events on the primary calendar and call "
-                     f"`report_agenda` now. Count the free time between {WORKDAY[0]} and {WORKDAY[1]}, minus meetings "
-                     "and an hour for lunch.")
+                     f"`report_agenda` now. Count the free time between {work_start} and {work_end}, minus meetings"
+                     f"{lunch_phrase}.")
     else:
         time_line = f"Today's calendar for {first_name} isn't available; assume about 5 hours of free time."
     week = week_balance(ctx)
@@ -256,7 +290,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
 
     return (
         f"### Plan the day ({today.strftime('%A %Y-%m-%d')})\n"
-        f"Plan the day for {first_name}, who opens TodoHub between 8:00 and 9:30. Call `report_plan` once, after the sources "
+        f"Plan the day for {first_name}, whose workday starts at {work_start}. Call `report_plan` once, after the sources "
         "above, with:\n"
         "- `picks`: 2 to 6 of the issues below to do today, most important first. Weigh: a person waiting "
         "and the work is late; what today's meetings need (do the prep before the meeting); due today or "

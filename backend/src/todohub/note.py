@@ -25,11 +25,14 @@ log = logging.getLogger("todohub.note")
 NOTE_HOUR = 12              # the first sweep from noon, before the wrap-up hour, writes the note, once
 
 
-def note_due(db: DB, now: datetime | None = None) -> bool:
-    """A working day from noon until the wrap-up hour, with no note saved for today yet."""
+def note_due(db: DB, now: datetime | None = None, settings: Settings | None = None) -> bool:
+    """A working day from the note hour until the wrap-up hour, with no note saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    if local.weekday() >= 5 or not (NOTE_HOUR <= local.hour < wrapup.WRAPUP_HOUR):
+    w = settings.workday_windows() if settings else None
+    note_h = w["note_hour"] if w else NOTE_HOUR
+    wrap_h = w["wrapup_hour"] if w else wrapup.WRAPUP_HOUR
+    if local.weekday() >= 5 or not (note_h <= local.hour < wrap_h):
         return False
     return local.date().isoformat() not in (db.get_meta("notes", {}) or {})
 
