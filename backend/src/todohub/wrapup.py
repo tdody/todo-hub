@@ -24,14 +24,13 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
-from .config import Settings, get_linear_key
+from .config import Settings, get_linear_key, workday_windows
 from .db import DB
 from .linear import Linear, LinearError, shape_issue
 from . import plan, stats
 
 log = logging.getLogger("todohub.wrapup")
 
-WRAPUP_HOUR = 15            # the first sweep at or after 3 PM (the 4 PM one) writes the wrap-up, once
 MAX_NEXT_WEEK = 15
 MAX_CLOSED = 40
 
@@ -54,9 +53,8 @@ def wrapup_due(db: DB, now: datetime | None = None, settings: Settings | None = 
     """A working afternoon from the wrap-up hour with no wrap-up saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    w = settings.workday_windows() if settings else None
-    wrap_h = w["wrapup_hour"] if w else WRAPUP_HOUR
-    if local.weekday() >= 5 or local.hour < wrap_h:
+    w = settings.workday_windows() if settings else workday_windows()
+    if local.weekday() >= 5 or local.hour < w["wrapup_hour"]:
         return False
     return local.date().isoformat() not in (db.get_meta("wrapups", {}) or {})
 

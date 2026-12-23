@@ -253,3 +253,30 @@ def test_a_sweep_that_did_not_save_the_wrapup_writes_it_in_its_own_run(tmp_path,
     monkeypatch.setattr(wrapup, "wrapup_due", lambda db, **kw: True)
     sweep.run_sweep(s, "schedule")
     assert (DB(s.db_path).latest_run("wrapup") is None) == saved
+
+
+def test_run_sweep_forwards_settings_to_due_windows(tmp_path, monkeypatch):
+    from todohub import note
+    s = _claude(tmp_path, monkeypatch)
+    s.gh_path = "/nonexistent/gh"
+    s.work_start, s.work_end, s.lunch_start, s.lunch_minutes = "07:00", "15:00", "11:30", 60
+    seen: dict[str, object] = {}
+
+    def rec(name, result):
+        def fn(db, now=None, settings=None):
+            seen[name] = settings
+            return result
+        return fn
+
+    monkeypatch.setattr(plan, "plan_due", rec("plan", False))
+    monkeypatch.setattr(note, "note_due", rec("note", False))
+    monkeypatch.setattr(wrapup, "wrapup_due", rec("wrapup", True))
+    sweep.run_sweep(s, "schedule")
+    assert set(seen) == {"plan", "note", "wrapup"}
+    for forwarded in seen.values():
+        assert forwarded is not None
+        assert (forwarded.work_start, forwarded.work_end, forwarded.lunch_start, forwarded.lunch_minutes) == (
+            "07:00", "15:00", "11:30", 60,
+        )
+    prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
+    assert "### Wrap up the day" in prompt

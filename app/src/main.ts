@@ -18,8 +18,8 @@ import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar"
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, hourLabel, linearChoices, loadSettings, settingsView } from "./settings";
 import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
-import { blockLength, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, nextFreeSlot, nextHalfHour, planBlocks, planFit } from "./workday";
-import type { PlannedBlock } from "./workday";
+import { openMultiBlockModal } from "./block-modal";
+import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, clock12, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, hm12, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
@@ -2230,28 +2230,31 @@ function toggleToday(issueId: string) {
   void saveToday(ids.includes(issueId) ? ids.filter((x) => !off.has(x)) : [...ids, issueId]);
 }
 
-const BLOCK_DURATIONS = [15, 30, 45, 60, 90, 120, 180];
+/** The cached brief only when it is for today, so overnight stale agendas never leak into Block time. */
+function todayBrief(): Brief | null {
+  return state.brief?.day === localToday() ? state.brief : null;
+}
 
 /** "Block time ▾" in the reading pane: start time defaults to the next free gap that fits the
  *  chosen length (using today's agenda, working hours, lunch, and existing blocks); once blocked,
  *  shows the event's time as a link to it. */
 function blockControls(t: TodayItem, estimateMinutes: number | null = null): HTMLElement {
-  if (t.event_start && t.event_minutes) {
-    const start = new Date(t.event_start);
-    const end = new Date(start.getTime() + t.event_minutes * 60_000);
+  if (isBlocked(t)) {
+    const start = new Date(t.event_start!);
+    const end = new Date(start.getTime() + t.event_minutes! * 60_000);
     const fmt = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return h("span", { class: "block done" }, link(`Blocked ${fmt(start)}–${fmt(end)} ↗`, t.event_link, "link small"));
   }
-  const agenda = state.brief?.agenda ?? null;
+  const agenda = todayBrief()?.agenda ?? null;
   const workday = currentWorkday();
-  const blocks = blocksFromToday(state.today, state.brief?.day);
+  const blocks = blocksFromToday(state.today, localToday());
   const defaultLen = blockLength(estimateMinutes);
   const slotFor = (mins: number) => nextFreeSlot(mins, agenda, workday, new Date(), blocks);
   const initial = slotFor(defaultLen);
   let manualTime = false;
-  const note = h("span", { class: "block-note" });
+  const note = h("span", { class: "block-note", role: "status", "aria-live": "polite" });
   const syncNote = (mins: number, fits: boolean) => {
-    note.textContent = agenda && !fits ? `No ${formatDuration(mins)} gap left today` : "";
+    note.textContent = !fits ? `No ${formatDuration(mins)} gap left today` : "";
     note.hidden = !note.textContent;
   };
   syncNote(defaultLen, initial.fits);
@@ -2297,11 +2300,16 @@ function blockControls(t: TodayItem, estimateMinutes: number | null = null): HTM
 
 // ---- morning brief and wrap-up ----------------------------------------------------------------
 function ensureBrief() {
-  if (Date.now() - state.briefAt < 5 * 60_000) return;
+  const staleDay = !!state.brief && state.brief.day !== localToday();
+  if (!staleDay && Date.now() - state.briefAt < 5 * 60_000) return;
   state.briefAt = Date.now();
   state.briefError = null;
+  const canRefreshBriefTab = () =>
+    (state.tab === "today" || state.tab === "client" || state.tab === "dev" || state.tab === "calendar")
+    && !editing()
+    && !document.querySelector("details.block-menu[open]");
   api.brief()
-    .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (state.tab === "today" && !editing()) render(); })
+    .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (canRefreshBriefTab()) render(); })
     .catch((e) => {
       state.briefAt = 0;
       state.briefError = e instanceof ApiError ? e.message : String(e);
@@ -2316,11 +2324,6 @@ function addDays(day: string, n: number): string {
   const d = new Date(day + "T12:00:00");
   d.setDate(d.getDate() + n);
   return isoDay(d);
-}
-
-function clock(hhmm: string): string {
-  const [hh, mm] = hhmm.split(":").map(Number);
-  return new Date(2000, 0, 1, hh, mm).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function weekday(day: string): string {
@@ -2458,7 +2461,7 @@ async function blockFirst(i: Issue, btn: HTMLButtonElement, minutes: number, sta
       state.today = (await api.setToday(withSubIssues([...state.today.map((t) => t.issue_id), i.id]))).items;
     }
     state.today = (await api.block(i.id, start, minutes)).items;
-    toast(`Blocked ${fmtMinutes(minutes)} at ${clock(start)} on your calendar`);
+    toast(`Blocked ${formatDuration(minutes)} at ${clock12(start)} on your calendar`);
   } catch (e) {
     fail(e);
   }
@@ -2568,8 +2571,6 @@ function showCheckin(c: Checkin) {
      } }, "Copy")],
     "wide");
 }
-
-const fmtMinutes = formatDuration;
 
 /** Free minutes left in the configured workday not taken by meetings, lunch, or existing focus blocks. */
 function freeMinutesToday(agenda: Brief["agenda"], day?: string): number | null {
@@ -2933,8 +2934,8 @@ function bandText(b: Brief, sunLeft: boolean): HTMLElement {
     next ? h("span", {}, "Next ", h("b", {}, `${hm12(next.start)} `, link(next.title, next.link, "td-mtg")), ` · ${when}${next.external ? " · external" : ""}`)
       : h("span", {}, b.agenda === null ? "Your calendar comes in with the first sweep of the day." : "No more meetings today."),
     then ? h("span", { class: "td-then n" }, `then ${hm12(then.start)} ${then.title}${ahead.length > 2 ? ` + ${ahead.length - 2} more` : ""}`) : "",
-    free !== null ? h("span", { class: "td-free n", title: `Free time left before ${clock(currentWorkday().end)}` },
-      free > 0 ? `${fmtMinutes(free)} free` : "No free time left") : "",
+    free !== null ? h("span", { class: "td-free n", title: `Free time left before ${clock12(currentWorkday().end)}` },
+      free > 0 ? `${formatDuration(free)} free` : "No free time left") : "",
     canReopen ? h("button", { type: "button", class: "td-reopen", title: "Reopen the morning brief and moons",
       onclick: () => { state.planReopen = true; render(); } }, "Morning brief") : "");
 }
@@ -3017,7 +3018,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
     h("span", { class: "box" }, checkIcon()),
     taskAvatar(i.client, i.category, "sm"),
     h("span", { class: "pt" }, h("span", { class: "pn" }, i.title), why ? h("span", { class: "pw", title: why }, why) : ""),
-    h("span", { class: "pd n" }, coverDue(i, b), minutes ? h("span", {}, `~${fmtMinutes(minutes)}`) : ""));
+    h("span", { class: "pd n" }, coverDue(i, b), minutes ? h("span", {}, `~${formatDuration(minutes)}`) : ""));
   const focusRow = (i: Issue) => {
     const el = document.querySelector<HTMLElement>(`.pk[data-id="${i.id}"]`);
     if (!el) return void openUrl(i.url);
@@ -3069,17 +3070,18 @@ function coverFooter(b: Brief): { label: Child[]; tally: Child[] } {
     ...[...approved.map((a) => a.issue), ...already].map((i) => ({ id: i.id, minutes: null }))]
     .filter((x) => checked.has(x.id));
   const free = freeMinutesToday(b.agenda, b.day);
-  const fit = planFit(on.map((x) => ({ minutes: x.minutes })), free);
+  const blockedIds = blockedIssueIds(state.today);
+  const fit = planFit(on.map((x) => ({ minutes: x.minutes, blocked: blockedIds.has(x.id) })), free);
   const rows = picks.length + approved.length + already.length;
-  const fitChunk: Child = fit.plannedMinutes > 0 && free !== null
+  const fitChunks: Child[] = fit.plannedMinutes > 0 && free !== null
     ? !fit.fits
-      ? h("span", { class: "tally-over" }, `About ${fmtMinutes(fit.plannedMinutes)} for ${fmtMinutes(free)} free (${fmtMinutes(fit.overBy)} over) · `)
-      : `About ${fmtMinutes(fit.plannedMinutes)} of your ${fmtMinutes(free)} free · `
-    : free !== null && on.length ? `${fmtMinutes(free)} free today · `
-    : on.length ? "" : "Nothing checked yet · ";
+      ? [h("span", { class: "tally-over" }, `About ${formatDuration(fit.plannedMinutes)} for ${formatDuration(free)} free (${formatDuration(fit.overBy)} over)`), " · "]
+      : [`About ${formatDuration(fit.plannedMinutes)} of your ${formatDuration(free)} free · `]
+    : free !== null && on.length ? [`${formatDuration(free)} free today · `]
+    : on.length ? [] : ["Nothing checked yet · "];
   return {
     label: [on.length ? `Start my day with ${on.length}` : "Start my day", h("kbd", {}, "↵")],
-    tally: rows ? [fitChunk, h("kbd", {}, "x"), " check · ", h("kbd", {}, "j"), " ", h("kbd", {}, "k"), " move"] : [],
+    tally: rows ? [...fitChunks, h("kbd", {}, "x"), " check · ", h("kbd", {}, "j"), " ", h("kbd", {}, "k"), " move"] : [],
   };
 }
 
@@ -3372,7 +3374,7 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
     const f = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     bits.push(h("span", { class: "blocked" }, `blocked ${f(s0)}–${f(s1)}`));
   } else if (ctx.moment !== "wrapup" && !isWaiting(i, b) && planPick(b, i)?.minutes) {
-    bits.push(`~${fmtMinutes(planPick(b, i)!.minutes)}`);
+    bits.push(`~${formatDuration(planPick(b, i)!.minutes)}`);
   }
   return bits.flatMap((x, n) => (n ? [" · ", x] : [x]));
 }
@@ -3418,136 +3420,26 @@ function todaySection(s: TodayCtx["sections"][number], ctx: TodayCtx): HTMLEleme
     ...s.rows.map((i) => todayRow(i, ctx, s.depth.get(i.id))));
 }
 
-/** Open a modal proposing free calendar slots for every unblocked open Today task; nothing is created until you click. */
-function openMultiBlockModal(ctx: TodayCtx) {
+function launchMultiBlock(ctx: TodayCtx) {
   const { b } = ctx;
-  const blockedIds = new Set(state.today.filter((t) => t.event_start && t.event_minutes).map((t) => t.issue_id));
+  const blockedIds = blockedIssueIds(state.today);
   const unblocked = ctx.sections.flatMap((s) => s.rows).filter((i) => isOpen(i) && !blockedIds.has(i.id));
   if (!unblocked.length) { toast("Every open task on Today is already blocked."); return; }
-
-  const makePlan = (durations?: Map<string, number>) => {
-    const tasks = unblocked.map((i) => ({
+  openMultiBlockModal({
+    tasks: unblocked.map((i) => ({
       id: i.id,
       identifier: i.identifier,
       title: i.title,
-      minutes: durations?.get(i.id) ?? planPick(b, i)?.minutes ?? null,
-    }));
-    return planBlocks(tasks, b.agenda, currentWorkday(), new Date(), blocksFromToday(state.today, b.day));
-  };
-
-  type RowState = PlannedBlock & { status: "idle" | "busy" | "done" | "error"; error?: string };
-  let rows: RowState[] = makePlan().map((r) => ({ ...r, status: "idle" }));
-  let running = false;
-  let cancelled = false;
-
-  const listEl = h("div", { class: "mb-list" });
-  const introEl = h("p", { class: "muted small" });
-  const goBtn = h("button", { type: "button", class: "primary" }) as HTMLButtonElement;
-  const repackBtn = h("button", { type: "button", class: "link-btn small" }, "Re-pack slots") as HTMLButtonElement;
-  const cancelBtn = h("button", { type: "button", class: "ghost" }, "Cancel") as HTMLButtonElement;
-
-  const updateSummary = () => {
-    const selected = rows.filter((r) => r.checked && r.status !== "done");
-    const fitN = rows.filter((r) => r.fits).length;
-    const free = freeMinutesToday(b.agenda, b.day);
-    introEl.textContent = b.agenda === null
-      ? "Today's calendar hasn't been read yet, so slots start from the next free half-hour. Each checked task creates one focus event on your primary Google Calendar."
-      : `${fitN} of ${rows.length} ${rows.length === 1 ? "task fits" : "tasks fit"} in ${free ? fmtMinutes(free) : "today's"} free time. Each checked task creates one focus event on your primary Google Calendar.`;
-    goBtn.textContent = running ? "Blocking…" : selected.length ? `Block ${plural(selected.length, "task")}` : "Block tasks";
-    goBtn.disabled = running || selected.length === 0;
-    repackBtn.disabled = running || rows.some((r) => r.status === "done");
-    cancelBtn.disabled = running;
-  };
-
-  const renderRows = () => {
-    listEl.replaceChildren(...rows.map((row) => {
-      const done = row.status === "done";
-      const busy = row.status === "busy";
-      const check = h("input", {
-        type: "checkbox", class: "set-check", checked: row.checked, disabled: running || done,
-        "aria-label": `Block ${row.identifier}`,
-        onchange: () => { row.checked = check.checked; updateSummary(); },
-      }) as HTMLInputElement;
-      const time = h("input", {
-        type: "time", class: "date mb-time", value: row.start, disabled: running || done,
-        "aria-label": `Start time for ${row.identifier}`,
-        oninput: () => {
-          row.start = time.value;
-          if (!row.fits && row.start) { row.fits = true; row.checked = true; check.checked = true; }
-          updateSummary();
-        },
-      }) as HTMLInputElement;
-      const durations = [...new Set([...BLOCK_DURATIONS, row.minutes])].sort((a, c) => a - c);
-      const len = h("select", {
-        class: "mb-len", disabled: running || done, "aria-label": `Duration for ${row.identifier}`,
-        onchange: () => { row.minutes = Number(len.value); updateSummary(); },
-      }, ...durations.map((m) => h("option", { value: String(m), selected: m === row.minutes }, fmtMinutes(m)))) as HTMLSelectElement;
-      const statusText = busy ? "Blocking…"
-        : done ? `Blocked ${hm12(row.start)} (${fmtMinutes(row.minutes)})`
-        : row.status === "error" ? (row.error ?? "Couldn't block")
-        : !row.fits ? "No free slot left today — pick a time or shorten another task"
-        : "";
-      const statusCls = busy ? "mb-status" : done ? "mb-status ok" : row.status === "error" ? "mb-status bad" : "mb-status warn";
-      return h("div", { class: `mb-row${done ? " done" : row.status === "error" ? " err" : ""}` },
-        check,
-        h("div", { class: "mb-main" },
-          h("div", { class: "mb-title", title: `${row.identifier} ${row.title}` }, h("span", { class: "ident" }, row.identifier), row.title),
-          statusText ? h("div", { class: statusCls }, statusText) : ""),
-        time,
-        len);
-    }));
-    updateSummary();
-  };
-
-  repackBtn.onclick = () => {
-    const durations = new Map(rows.map((r) => [r.id, r.minutes]));
-    rows = makePlan(durations).map((r) => ({ ...r, status: "idle" }));
-    renderRows();
-  };
-
-  const close = modal("Block free slots", h("div", {}, introEl, listEl),
-    [repackBtn, h("span", { class: "spacer" }), cancelBtn, goBtn], "wide", () => { cancelled = true; });
-  cancelBtn.onclick = () => { if (!running) close(); };
-
-  goBtn.onclick = async () => {
-    if (running) return;
-    running = true;
-    renderRows();
-    let blockedCount = 0;
-    let failedCount = 0;
-    for (const row of rows) {
-      if (cancelled) break;
-      if (!row.checked || row.status === "done") continue;
-      row.status = "busy";
-      row.error = undefined;
-      renderRows();
-      try {
-        state.today = (await api.block(row.id, row.start, row.minutes)).items;
-        row.status = "done";
-        blockedCount += 1;
-      } catch (e) {
-        row.status = "error";
-        row.error = e instanceof ApiError ? e.message : String(e);
-        failedCount += 1;
-      }
-      if (!cancelled) renderRows();
-    }
-    running = false;
-    render();
-    if (cancelled) {
-      if (blockedCount) toast(`Blocked ${plural(blockedCount, "task")} before closing`);
-      return;
-    }
-    if (failedCount === 0) {
-      close();
-      toast(`Blocked ${plural(blockedCount, "task")} on your calendar`);
-    } else {
-      cancelBtn.textContent = "Close";
-      renderRows();
-      toast(blockedCount ? `Blocked ${blockedCount}, ${failedCount} failed` : "Couldn't block the selected tasks", undefined, true);
-    }
-  };
-  renderRows();
+      minutes: planPick(b, i)?.minutes ?? null,
+    })),
+    agenda: b.agenda,
+    workday: currentWorkday(),
+    today: state.today,
+    day: b.day,
+    block: (issueId, start, minutes) => api.block(issueId, start, minutes),
+    onTodayUpdated: (items) => { state.today = items; render(); },
+    toast: (msg, err) => { toast(msg, undefined, err); },
+  });
 }
 
 function todayQueue(ctx: TodayCtx): HTMLElement {
@@ -3562,23 +3454,23 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
   // Daytime fit summary + one-click multi-task blocking.
   let fitBar: HTMLElement | "" = "";
   if (ctx.moment === "day" && anyRows) {
-    const blockedIds = new Set(state.today.filter((t) => t.event_start && t.event_minutes).map((t) => t.issue_id));
+    const blockedIds = blockedIssueIds(state.today);
     const openToday = ctx.list.filter(isOpen);
     const unblockedN = openToday.filter((i) => !blockedIds.has(i.id)).length;
     const free = freeMinutesToday(b.agenda, b.day);
     const fit = planFit(openToday.map((i) => ({ minutes: planPick(b, i)?.minutes ?? null, blocked: blockedIds.has(i.id) })), free);
     const label = fit.plannedMinutes > 0 && free !== null
       ? !fit.fits
-        ? `~${fmtMinutes(fit.plannedMinutes)} left · ${fmtMinutes(free)} free · doesn't fit`
-        : `~${fmtMinutes(fit.plannedMinutes)} left · ${fmtMinutes(free)} free`
+        ? `~${formatDuration(fit.plannedMinutes)} left · ${formatDuration(free)} free · doesn't fit`
+        : `~${formatDuration(fit.plannedMinutes)} left · ${formatDuration(free)} free`
       : free !== null
-        ? (free > 0 ? `${fmtMinutes(free)} free today` : "No free time left today")
+        ? (free > 0 ? `${formatDuration(free)} free today` : "No free time left today")
         : unblockedN ? `${plural(unblockedN, "task")} unblocked` : "";
     if (label || unblockedN > 0) {
       fitBar = h("div", { class: `td-fitbar n${!fit.fits ? " over" : ""}` },
         h("span", { class: "td-fitbar-text" }, label),
-        unblockedN > 0 ? h("button", { type: "button", class: "link-btn td-fitbar-btn",
-          onclick: () => openMultiBlockModal(ctx) }, unblockedN > 1 ? "Block free slots…" : "Block time…") : "");
+        unblockedN > 0 ? h("button", { type: "button", class: "link-btn td-fitbar-btn", "data-focus": "td-multi-block",
+          onclick: () => launchMultiBlock(ctx) }, unblockedN > 1 ? "Block free slots…" : "Block time…") : "");
     }
   }
 
@@ -3658,9 +3550,10 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
   const fit = pick?.minutes ? fitFor(pick.minutes, b.agenda, b.day) : null;
   const waiting = isWaiting(i, b);
   const len = blockLength(pick?.minutes ?? null);
-  const start = (fit ?? fitFor(len, b.agenda, b.day))?.start ?? nextHalfHour();   // the first free stretch long enough
-  const block = t?.event_start && t.event_minutes ? blockControls(t)
-    : actButton(`Block ${fmtMinutes(len)} at ${hm12(start)}`, "b", (btn) => void blockFirst(i, btn, len, start));
+  // Always check slot fit against the rounded block length `len` so the event never overlaps the next meeting.
+  const start = nextFreeSlot(len, b.agenda, currentWorkday(), new Date(), blocksFromToday(state.today, b.day)).start;
+  const block = t && isBlocked(t) ? blockControls(t)
+    : actButton(`Block ${formatDuration(len)} at ${hm12(start)}`, "b", (btn) => void blockFirst(i, btn, len, start));
   return [
     stageTop(i, pick ? `${agentName()}'s pick` : ""),
     titleField(i, "h2"),
@@ -3970,7 +3863,7 @@ function issuePane(root: Issue): HTMLElement {
     h("div", { class: "tl-pane-acts" },
       isOpen(i) ? h("button", { type: "button", class: "primary td-btn small-btn", onclick: () => void completeIssue(i) },
         "Mark done", h("kbd", {}, "⌘↵")) : "",
-      t ? blockControls(t, state.brief ? planPick(state.brief, i)?.minutes ?? null : null) : mine ? h("button", { type: "button", class: "ghost small-btn", title: "Star it for Today (then you can block time for it)",
+      t ? blockControls(t, todayBrief() ? planPick(todayBrief()!, i)?.minutes ?? null : null) : mine ? h("button", { type: "button", class: "ghost small-btn", title: "Star it for Today (then you can block time for it)",
         onclick: () => void toggleToday(i.id) }, "☆ Add to Today") : "",
       h("span", { class: "tl-actions" }, more, startPopover(i))),
     h("div", { class: "tl-fields" }, ...issueFields(i)),
@@ -4570,11 +4463,6 @@ function sidebarClients(): { name: string; open: number; late: number; meeting: 
     return { name, ...c, meeting: next ? hm12(next.start) : null };
   }).sort((a, b) => (b.late - a.late) || (Number(!!b.meeting) - Number(!!a.meeting)) || (b.open - a.open)
     || a.name.localeCompare(b.name));
-}
-
-function hm12(hm: string): string {
-  const [hh, mm] = hm.split(":").map(Number);
-  return `${hh % 12 || 12}:${String(mm).padStart(2, "0")}`;
 }
 
 /** "10:02" today, "Wed 4:00 PM" this week, "Nov 3" before. */

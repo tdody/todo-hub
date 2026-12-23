@@ -11,7 +11,7 @@ import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
-import { DEFAULT_WORKDAY, formatHM, formatHM12, parseHM } from "./workday";
+import { DEFAULT_WORKDAY, clock12, formatDuration, formatHM, parseHM } from "./workday";
 
 export interface SettingsCtx {
   rerender: () => void;              // this page
@@ -931,7 +931,7 @@ function halfHourOptions(fromHour: number, toHour: number, include?: string): [s
   const vals = new Set<string>();
   for (let m = fromHour * 60; m <= toHour * 60; m += 30) vals.add(formatHM(m));
   if (include) vals.add(include);
-  return [...vals].sort().map((hm) => [hm, formatHM12(hm)]);
+  return [...vals].sort().map((hm) => [hm, clock12(hm)]);
 }
 
 function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
@@ -1013,7 +1013,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
   const lunchLengths: [number, string][] = [
     [0, "No lunch"],
     ...[...new Set([30, 45, 60, 90, w.lunch_minutes])].filter((m) => m > 0).sort((a, b) => a - b)
-      .map((m): [number, string] => [m, m === 60 ? "1 h" : m === 90 ? "1½ h" : `${m} min`]),
+      .map((m): [number, string] => [m, formatDuration(m)]),
   ];
   const lunchStartOptions = halfHourOptions(10, 15, w.lunch_start);
   const workdayBlock = h("div", { class: "set-workday" },
@@ -1049,7 +1049,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
       h("div", {}, grid,
         h("div", { class: "set-legend" },
           s.plan_hour !== null ? h("span", {}, h("i", { class: "set-cell plan" }), "with morning plan") : "",
-          s.note_hour != null ? h("span", {}, h("i", { class: "set-cell note" }), "with midday note") : "",
+          s.note_hour !== null ? h("span", {}, h("i", { class: "set-cell note" }), "with midday note") : "",
           h("span", {}, h("i", { class: "set-cell on" }), "sweep"),
           s.wrapup_hour !== null ? h("span", {}, h("i", { class: "set-cell wrap" }), "with wrap-up") : ""))),
     ...notes.map((n) => h("p", { class: "set-sub set-note" }, n)),

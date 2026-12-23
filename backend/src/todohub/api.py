@@ -763,14 +763,18 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         for key in ("start", "end", "lunch_start"):
             if key in changes and parse_hhmm(changes[key]) is None:
                 raise HTTPException(400, f"{key} must be HH:MM (e.g. 08:30)")
-        next_start = changes.get("start", settings.work_start)
-        next_end = changes.get("end", settings.work_end)
-        s_m, e_m = parse_hhmm(next_start), parse_hhmm(next_end)
-        assert s_m is not None and e_m is not None
-        if e_m - s_m < WORKDAY_MIN_MINUTES:
-            raise HTTPException(400, "Workday end must be at least 2 hours after start")
-        if changes:
-            save_override(workday=changes)
+        with overrides_lock:
+            next_start = changes.get("start", settings.work_start)
+            next_end = changes.get("end", settings.work_end)
+            s_m, e_m = parse_hhmm(next_start), parse_hhmm(next_end)
+            assert s_m is not None and e_m is not None
+            if e_m - s_m < WORKDAY_MIN_MINUTES:
+                raise HTTPException(400, "Workday end must be at least 2 hours after start")
+            if changes:
+                # Persist both start and end whenever either changes so any corrupt sibling value on disk is replaced.
+                if "start" in changes or "end" in changes:
+                    changes = {**changes, "start": next_start, "end": next_end}
+                _save_override_unlocked(workday=changes)
         return settings_body()
 
     @app.put("/api/settings/weekly-cap", dependencies=auth)

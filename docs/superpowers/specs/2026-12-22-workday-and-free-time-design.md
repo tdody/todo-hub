@@ -2,8 +2,8 @@
 
 ## Goal
 
-1. **Working hours and lunch in Settings → Schedule** (`FDY-10513`): replace hardcoded `08:30–18:00` and `12:00–13:00` workday assumptions so morning plan, midday note, wrap-up, dusk view, reminder notifications, and free-time calculations all follow the user's configured schedule.
-2. **Fit Today to free calendar time** (`FDY-9404`): surface remaining free calendar time in the Today brief, warn when Today's plan exceeds free time, default **Block time** to the next free gap fitting the chosen duration, and allow blocking multiple Today tasks into free slots at once with explicit confirmation.
+1. **Working hours and lunch in Settings → Schedule**: replace hardcoded `08:30–18:00` and `12:00–13:00` workday assumptions so morning plan, midday note, wrap-up, dusk view, reminder notifications, and free-time calculations all follow the user's configured schedule.
+2. **Fit Today to free calendar time**: surface remaining free calendar time in the Today brief, warn when Today's plan exceeds free time, default **Block time** to the next free gap fitting the chosen duration, and allow blocking multiple Today tasks into free slots at once with explicit confirmation.
 
 ## Design
 

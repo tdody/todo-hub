@@ -450,7 +450,7 @@ export interface Schedule {
   days: "weekdays" | "every day";
   hours: number[];             // the hours it runs at
   plan_hour: number | null;    // the run that writes the morning plan
-  note_hour?: number | null;   // the run that writes the midday note
+  note_hour: number | null;    // the run that writes the midday note
   wrapup_hour: number | null;  // the run that writes the wrap-up
   installed: boolean;          // the Mac schedule is set up
   supported: boolean;

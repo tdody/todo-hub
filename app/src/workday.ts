@@ -16,6 +16,8 @@ export const DEFAULT_WORKDAY: WorkdaySettings = {
   morning_notice_hour: 8,
 };
 
+export const BLOCK_DURATIONS = [15, 30, 45, 60, 90, 120, 180] as const;
+
 export type WorkdayHours = Pick<WorkdaySettings, "start" | "end" | "lunch_start" | "lunch_minutes">;
 
 export interface BusySpan {
@@ -33,7 +35,6 @@ export interface FreeWindow {
 export interface SlotMatch {
   start: string;          // HH:MM
   fits: boolean;
-  window: FreeWindow | null;
 }
 
 export interface FitReadout {
@@ -45,11 +46,8 @@ export interface FitReadout {
 
 export interface PlanFitSummary {
   plannedMinutes: number;
-  freeMinutes: number | null;
   overBy: number;
   fits: boolean;
-  estimatedCount: number;
-  unestimatedCount: number;
 }
 
 export interface BlockTaskInput {
@@ -81,7 +79,14 @@ export function formatHM(minutes: number): string {
   return `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`;
 }
 
-export function formatHM12(hhmm: string): string {
+/** 12-hour time without AM/PM ("4:00") — Today's established compact clock format. */
+export function hm12(hhmm: string): string {
+  const [hh, mm] = hhmm.split(":").map(Number);
+  return `${hh % 12 || 12}:${String(mm).padStart(2, "0")}`;
+}
+
+/** 12-hour time with AM/PM ("4:00 PM") — for Settings selects, tooltips, and toasts. */
+export function clock12(hhmm: string): string {
   const [hh, mm] = hhmm.split(":").map(Number);
   return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
 }
@@ -104,6 +109,16 @@ export function blockLength(minutes: number | null | undefined): number {
   return minutes && minutes > 0 ? Math.min(180, Math.max(15, Math.ceil(minutes / 15) * 15)) : 60;
 }
 
+/** Whether a Today row already has a calendar focus block recorded. */
+export function isBlocked(item: Pick<TodayItem, "event_start" | "event_minutes">): boolean {
+  return Boolean(item.event_start && item.event_minutes && item.event_minutes > 0);
+}
+
+/** Issue IDs on Today that already have a focus block recorded. */
+export function blockedIssueIds(items: TodayItem[]): Set<string> {
+  return new Set(items.filter(isBlocked).map((t) => t.issue_id));
+}
+
 function localDayOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -112,12 +127,12 @@ function localDayOf(d: Date): string {
 export function blocksFromToday(items: TodayItem[], todayIso?: string): BusySpan[] {
   const out: BusySpan[] = [];
   for (const item of items) {
-    if (!item.event_start || !item.event_minutes || item.event_minutes <= 0) continue;
-    const start = new Date(item.event_start);
+    if (!isBlocked(item)) continue;
+    const start = new Date(item.event_start!);
     if (Number.isNaN(start.getTime())) continue;
     if (todayIso && localDayOf(start) !== todayIso) continue;
     const from = start.getHours() * 60 + start.getMinutes();
-    out.push({ from, to: from + item.event_minutes, title: "focus block" });
+    out.push({ from, to: from + item.event_minutes!, title: "focus block" });
   }
   return out;
 }
@@ -198,7 +213,8 @@ export function freeMinutesToday(
   return Math.max(0, hi - lo - taken);
 }
 
-/** Next free stretch long enough for ``minutes``, falling back to the next half-hour when none fits. */
+/** Next free stretch long enough for ``minutes``, respecting working hours, lunch, and existing blocks
+ *  (even when ``agenda`` is null), falling back to the next half-hour when none fits. */
 export function nextFreeSlot(
   minutes: number,
   agenda: AgendaEvent[] | null,
@@ -206,11 +222,10 @@ export function nextFreeSlot(
   now = new Date(),
   blocks: BusySpan[] = [],
 ): SlotMatch {
-  if (!agenda) return { start: nextHalfHour(now), fits: true, window: null };
-  const ws = freeWindows(agenda, workday, now, blocks);
-  const found = ws.find((w) => w.to - w.from >= minutes) ?? null;
-  if (!found) return { start: nextHalfHour(now), fits: false, window: null };
-  return { start: formatHM(found.from), fits: true, window: found };
+  const ws = freeWindows(agenda ?? [], workday, now, blocks);
+  const found = ws.find((w) => w.to - w.from >= minutes);
+  if (!found) return { start: nextHalfHour(now), fits: false };
+  return { start: formatHM(found.from), fits: true };
 }
 
 /** Where a task's estimate fits: in the stretch you're in now, or the next one long enough. */
@@ -238,7 +253,7 @@ export function fitFor(
   return {
     text: rightNow
       ? `~${formatDuration(minutes)} · fits the ${formatDuration(w.to - w.from)} ${before(w)}`
-      : `~${formatDuration(minutes)} · ${ws[0] && ws[0].from <= nowM + 5 ? "too long for now; " : ""}fits ${formatHM12(formatHM(w.from))}–${formatHM12(formatHM(w.to))}, ${before(w)}`,
+      : `~${formatDuration(minutes)} · ${ws[0] && ws[0].from <= nowM + 5 ? "too long for now; " : ""}fits ${hm12(formatHM(w.from))}–${hm12(formatHM(w.to))}, ${before(w)}`,
     over: !rightNow,
     pct: Math.min(100, Math.round((minutes / (w.to - w.from)) * 100)),
     start: formatHM(w.from),
@@ -251,26 +266,31 @@ export function planFit(
   freeMinutes: number | null,
 ): PlanFitSummary {
   let plannedMinutes = 0;
-  let estimatedCount = 0;
-  let unestimatedCount = 0;
   for (const t of tasks) {
     if (t.blocked) continue;
-    if (t.minutes && t.minutes > 0) {
-      plannedMinutes += t.minutes;
-      estimatedCount += 1;
-    } else {
-      unestimatedCount += 1;
-    }
+    if (t.minutes && t.minutes > 0) plannedMinutes += t.minutes;
   }
   const overBy = freeMinutes !== null && plannedMinutes > freeMinutes ? plannedMinutes - freeMinutes : 0;
-  return {
-    plannedMinutes,
-    freeMinutes,
-    overBy,
-    fits: overBy === 0,
-    estimatedCount,
-    unestimatedCount,
-  };
+  return { plannedMinutes, overBy, fits: overBy === 0 };
+}
+
+/** Check whether a proposed [start, start + minutes] interval conflicts with meetings, lunch, or other blocks. */
+export function slotConflict(
+  start: string,
+  minutes: number,
+  agenda: AgendaEvent[] | null,
+  workday: WorkdayHours = DEFAULT_WORKDAY,
+  blocks: BusySpan[] = [],
+): string | null {
+  if (!start || !/^\d{2}:\d{2}$/.test(start)) return "Pick a start time";
+  const from = parseHM(start);
+  const to = from + minutes;
+  for (const span of busySpans(agenda ?? [], workday, blocks)) {
+    if (from < span.to && to > span.from) {
+      return `Overlaps ${span.title ?? "another event"}`;
+    }
+  }
+  return null;
 }
 
 /** Greedily place several unblocked Today tasks into today's free stretches without overlapping meetings, lunch, or existing blocks. */

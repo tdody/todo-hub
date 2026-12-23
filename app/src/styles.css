@@ -1151,7 +1151,7 @@ main.fit { padding-bottom: 16px; }
   font: inherit; font-size: 15px; font-weight: 700; color: #2a2145; background: linear-gradient(180deg, #ffd79a, #f4a65c); }
 .start:hover { filter: brightness(1.05); }
 .tally { font-size: 13px; color: rgba(255,255,255,.86); }
-.tally-over { color: #ffd08a; font-weight: 600; }
+.tally-over { display: inline-block; padding: 1px 8px; border-radius: 999px; background: rgba(16, 14, 36, .62); color: #ffd08a; font-weight: 600; }
 .td-sky.cover kbd, .td-sky.dusk kbd { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); color: #fff; }
 .td-sky .start kbd { background: rgba(42,33,69,.12); border-color: transparent; color: #2a2145; }
 .td-sky.cover :focus-visible, .td-sky.dusk :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -1451,7 +1451,7 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
 .mb-title .ident { margin-right: 6px; }
 .mb-status { font-size: 11.5px; color: var(--muted); }
 .mb-status.warn { color: var(--warn-ink); }
-.mb-status.ok { color: var(--good); font-weight: 600; }
+.mb-status.ok { color: var(--s-done-ink); font-weight: 600; }
 .mb-status.bad { color: var(--bad); }
 .mb-time { width: 108px; }
 .mb-len { border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12.5px;

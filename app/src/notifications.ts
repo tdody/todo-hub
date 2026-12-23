@@ -50,14 +50,14 @@ export function sweepNotice(
 export function briefNotice(
   now: Date,
   prefs: NotificationSettings,
-  workday?: Pick<WorkdaySettings, "morning_notice_hour" | "note_hour" | "dusk_hour">,
+  workday?: Pick<WorkdaySettings, "morning_notice_hour" | "plan_end_hour" | "dusk_hour">,
 ): Notice | null {
   if (prefs.mode !== "each") return null;
   if (now.getDay() === 0 || now.getDay() === 6) return null;
   const todayIso = localDay(now);
   const hour = now.getHours();
   const morningStart = workday?.morning_notice_hour ?? 8;
-  const morningEnd = workday ? Math.max(morningStart + 1, Math.min(workday.note_hour, morningStart + 3)) : 11;
+  const morningEnd = workday?.plan_end_hour ?? 11;
   const eveningStart = workday?.dusk_hour ?? 17;
   const eveningEnd = Math.min(24, eveningStart + 3);
   if (prefs.morning && hour >= morningStart && hour < morningEnd) {

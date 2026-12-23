@@ -91,8 +91,9 @@ test("briefNotice respects morning/evening windows, off-window hours, toggles, m
   assert.equal(briefNotice(tueMorning, { ...DEFAULTS, mode: "off" }), null);
 
   // Follows custom working hours (7am-3pm -> morning 7..10, evening 14..17)
-  const early = { morning_notice_hour: 7, note_hour: 11, dusk_hour: 14 };
+  const early = { morning_notice_hour: 7, plan_end_hour: 10, dusk_hour: 14 };
   assert.equal(briefNotice(new Date("2026-12-22T07:15:00"), DEFAULTS, early)?.key, "brief-morning-2026-12-22");
+  assert.equal(briefNotice(new Date("2026-12-22T10:00:00"), DEFAULTS, early), null);
   assert.equal(briefNotice(new Date("2026-12-22T14:15:00"), DEFAULTS, early)?.key, "brief-evening-2026-12-22");
   assert.equal(briefNotice(new Date("2026-12-22T17:15:00"), DEFAULTS, early), null);
 });

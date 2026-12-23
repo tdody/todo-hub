@@ -160,6 +160,14 @@ DEFAULT_CHAT_PROMPT = (
     "Sum up the ask, then help me with it. Set the ticket to In Progress when we start the work. Do not close it."
 )
 
+WORK_START_DEFAULT = "08:30"
+WORK_END_DEFAULT = "18:00"
+LUNCH_START_DEFAULT = "12:00"
+LUNCH_MINUTES_DEFAULT = 60
+LUNCH_MINUTES_MAX = 180
+WORKDAY_MIN_MINUTES = 120                  # at least two hours between workday start and end
+_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
 
 @dataclass
 class Settings:
@@ -231,10 +239,10 @@ class Settings:
     schedule_start: int = 8          # first sweep of the day (hour)
     schedule_end: int = 16           # last possible sweep (hour)
     schedule_days: str = "weekdays"  # or "every day"
-    work_start: str = "08:30"        # Settings → Schedule: workday start (HH:MM)
-    work_end: str = "18:00"          # Settings → Schedule: workday end (HH:MM)
-    lunch_start: str = "12:00"       # Settings → Schedule: lunch start (HH:MM)
-    lunch_minutes: int = 60          # Settings → Schedule: lunch length in minutes (0 = no lunch)
+    work_start: str = WORK_START_DEFAULT        # Settings → Schedule: workday start (HH:MM)
+    work_end: str = WORK_END_DEFAULT            # Settings → Schedule: workday end (HH:MM)
+    lunch_start: str = LUNCH_START_DEFAULT      # Settings → Schedule: lunch start (HH:MM)
+    lunch_minutes: int = LUNCH_MINUTES_DEFAULT  # Settings → Schedule: lunch length in minutes (0 = no lunch)
     weekly_cap: float | None = None  # Settings → Schedule: sweeps pause once this week's runs cost this many US$
     notify_mode: str = "each"        # Settings → Notifications: "each", "digest", or "off"
     notify_sweep: bool = True        # new tasks after a sweep
@@ -438,13 +446,6 @@ SOURCE_STATES = ("on", "paused", "removed")
 SCHEDULE_EVERY = (1, 2, 3, 4)
 SCHEDULE_DAYS = ("weekdays", "every day")
 SCHEDULE_FIRST, SCHEDULE_LAST = 5, 22      # hours the schedule may start and end at
-WORK_START_DEFAULT = "08:30"
-WORK_END_DEFAULT = "18:00"
-LUNCH_START_DEFAULT = "12:00"
-LUNCH_MINUTES_DEFAULT = 60
-LUNCH_MINUTES_MAX = 180
-WORKDAY_MIN_MINUTES = 120                  # at least two hours between workday start and end
-_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
 def parse_hhmm(value: object) -> int | None:

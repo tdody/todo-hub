@@ -139,12 +139,15 @@ def test_missing_team():
 
 def test_shape_issue_buckets():
     settings = Settings()
-    client_issue = shape_issue(make_issue("ENG-1", "a", client="Globex"), settings)
+    raw_client = make_issue("ENG-1", "a", client="Globex")
+    raw_client["estimate"] = 3
+    client_issue = shape_issue(raw_client, settings)
     assert client_issue["list"] == "client"
+    assert client_issue["estimate"] == 3
     assert client_issue["created_at"] == "2026-10-20T12:00:00Z"
     assert client_issue["labels"] == [{"name": "Bug", "color": None}]
     shaped = shape_issue(make_issue("ENG-2", "b"), settings)
-    assert shaped["list"] == "dev" and shaped["client"] is None
+    assert shaped["list"] == "dev" and shaped["client"] is None and shaped["estimate"] is None
     assert shaped["labels"] == [{"name": "Bug", "color": None}]
 
 
@@ -238,7 +241,9 @@ def test_client_labels_of_returns_the_ones_in_the_client_group():
 def test_issues_carry_linears_branch_name():
     from todohub.linear import ISSUE_FIELDS
 
-    assert "branchName" in ISSUE_FIELDS.split()
+    fields = ISSUE_FIELDS.split()
+    assert "branchName" in fields
+    assert "estimate" in fields
 
 
 LABELS = ["Globex", "PiedPiper", "Initech dba Initrode", "Hooli (fka Nucleus)", "Umbrella (Cypress)",
