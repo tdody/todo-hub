@@ -140,7 +140,12 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
   const head = pageHead("Settings", { sub: "Saved as you change them. Nothing here can send anything." });
   if (!data) {
     return h("div", { class: "settings" }, head,
-      loadError ? h("div", { class: "banner error" }, `Couldn't load the settings: ${loadError}`)
+      loadError ? h("div", { class: "banner error", role: "alert" },
+        `Couldn't load the settings: ${loadError} `,
+        h("button", {
+          type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+          onclick: () => void loadSettings().then(ctx.rerender),
+        }, "Try again"))
         : h("p", { class: "muted" }, "Loading…"));
   }
   const sections: [string, string, () => HTMLElement][] = [
@@ -1137,19 +1142,25 @@ function notificationsSection(ctx: SettingsCtx): HTMLElement {
     }, label)));
 
   const details = n.mode === "each"
-    ? h("div", { class: "set-start-part" },
+    ? h("div", { class: "set-notify-body" },
         toggle("sweep", "New tasks after a sweep", "after a sweep adds tasks to the Inbox"),
         toggle("morning", "Morning brief", "weekdays at 8am, pointing to your morning plan"),
         toggle("evening", "Evening wrap-up", "weekdays at 5pm, to wrap up the day"),
         toggle("source_fail", "Failing sources", "when a source fails two sweeps in a row, at most once a day"))
     : n.mode === "digest"
-      ? h("div", { class: "set-start-part" },
+      ? h("div", { class: "set-notify-body" },
           h("div", { class: "set-row-inline" },
-            h("span", { class: "set-sub" }, "Send at"),
-            setSelect("notifications", "Daily digest time", n.digest_hour, DIGEST_HOURS,
-              (v) => set({ digest_hour: Number(v) }, `Daily digest at ${hourLabel(Number(v))}.`))),
-          h("p", { class: "set-sub" }, "One Mac notification a day with your Inbox count, urgent tasks, and any failing sources."))
-      : h("p", { class: "set-sub" }, "No Mac notifications. The menu bar still shows your Inbox count.");
+            h("label", { for: "set-notify-digest-hour", class: "set-sub" }, "Send at"),
+            h("select", {
+              id: "set-notify-digest-hour", class: "set-select", disabled: busy === "notifications",
+              "data-focus": "select-notifications-digest-hour",
+              onchange: (e: Event) => {
+                const hr = Number((e.target as HTMLSelectElement).value);
+                set({ digest_hour: hr }, `Daily digest at ${hourLabel(hr)}.`);
+              },
+            }, ...DIGEST_HOURS.map(([v, text]) => h("option", { value: String(v), selected: v === n.digest_hour }, text)))),
+          h("p", { class: "set-sub set-notify-note" }, "One Mac notification a day with your Inbox count, urgent tasks, and any failing sources."))
+      : h("p", { class: "set-sub set-notify-body" }, "No Mac notifications. The menu bar still shows your Inbox count.");
 
   return card("notifications", "Notifications",
     "Mac notifications from TodoHub. The menu bar always shows your Inbox count.", "",

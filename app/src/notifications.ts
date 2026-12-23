@@ -8,39 +8,35 @@ export interface Notice {
   body: string;
 }
 
-export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
-  mode: "each",
-  sweep: true,
-  morning: true,
-  evening: true,
-  source_fail: true,
-  digest_hour: 9,
-};
+const SWEEP_NOTICE_HOURS = 3;   // a sweep older than this isn't news any more (the app was closed)
+const FAIL_STREAK_ALERT = 2;    // sweeps in a row a source must fail before alerting
+const DIGEST_WINDOW_HOURS = 3;  // grace window after digest_hour in case the Mac woke up late
+const URGENT_DUE_DAYS = 2;      // due today, tomorrow, or the day after
 
-export const SWEEP_NOTICE_HOURS = 3;   // a sweep older than this isn't news any more (the app was closed)
-export const FAIL_STREAK_ALERT = 2;    // sweeps in a row a source must fail before alerting
-export const DIGEST_WINDOW_HOURS = 3;  // grace window after digest_hour in case the Mac woke up late
+function localDay(now: Date, offsetDays = 0): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
-/** Urgent = priority urgent or high, or due on/before ``urgentCutoffIso`` (two days from today). */
-export function isUrgentCandidate(c: Pick<Candidate, "priority" | "due_date">, urgentCutoffIso: string): boolean {
-  return c.priority === 1 || c.priority === 2 || (!!c.due_date && c.due_date <= urgentCutoffIso);
+/** Urgent = priority urgent or high, or due within two days (today, tomorrow, the day after). */
+export function isUrgentCandidate(c: Pick<Candidate, "priority" | "due_date">, now: Date): boolean {
+  return c.priority === 1 || c.priority === 2 || (!!c.due_date && c.due_date <= localDay(now, URGENT_DUE_DAYS));
 }
 
 /** One notification per sweep that added tasks, when mode is "each" and sweep notices are on. */
 export function sweepNotice(
   run: Run,
   pending: Candidate[],
-  nowMs: number,
-  urgentCutoffIso: string,
+  now: Date,
   prefs: NotificationSettings,
 ): Notice | null {
   if (prefs.mode !== "each" || !prefs.sweep) return null;
   if (run.status !== "ok" || !run.id || !run.finished_at) return null;
-  if (nowMs - Date.parse(run.finished_at) > SWEEP_NOTICE_HOURS * 3600_000) return null;
+  if (now.getTime() - Date.parse(run.finished_at) > SWEEP_NOTICE_HOURS * 3600_000) return null;
   const fresh = pending.filter((c) => c.run_id === run.id);
   if (!fresh.length) return null;
-  const urgent = fresh.filter((c) => isUrgentCandidate(c, urgentCutoffIso));
-  const ordered = [...urgent, ...fresh.filter((c) => !isUrgentCandidate(c, urgentCutoffIso))];
+  const urgent = fresh.filter((c) => isUrgentCandidate(c, now));
+  const ordered = [...urgent, ...fresh.filter((c) => !isUrgentCandidate(c, now))];
   const title = fresh.length === 1
     ? `TodoHub: ${urgent.length ? "urgent: " : ""}${fresh[0].title}`
     : `TodoHub: ${fresh.length} new tasks to review${urgent.length ? ` (${urgent.length} urgent)` : ""}`;
@@ -51,9 +47,10 @@ export function sweepNotice(
 }
 
 /** Weekday 8am morning brief or 5pm evening wrap-up reminder, when mode is "each" and that kind is on. */
-export function briefNotice(now: Date, todayIso: string, prefs: NotificationSettings): Notice | null {
+export function briefNotice(now: Date, prefs: NotificationSettings): Notice | null {
   if (prefs.mode !== "each") return null;
   if (now.getDay() === 0 || now.getDay() === 6) return null;
+  const todayIso = localDay(now);
   const hour = now.getHours();
   if (prefs.morning && hour >= 8 && hour < 11) {
     return {
@@ -75,13 +72,14 @@ export function briefNotice(now: Date, todayIso: string, prefs: NotificationSett
 /** One notice per failing source (2+ sweeps in a row, once per day), when mode is "each" and source_fail is on. */
 export function sourceFailNotices(
   run: Run,
-  todayIso: string,
+  now: Date,
   sourceNames: Record<string, string>,
   formatWhen: (iso: string) => string,
   prefs: NotificationSettings,
 ): Notice[] {
   if (prefs.mode !== "each" || !prefs.source_fail) return [];
   if (run.status === "running") return [];
+  const todayIso = localDay(now);
   const out: Notice[] = [];
   for (const o of run.source_overview ?? []) {
     if ((o.fail_streak ?? 0) < FAIL_STREAK_ALERT) continue;
@@ -99,8 +97,6 @@ export function sourceFailNotices(
 /** One daily digest notification at ``prefs.digest_hour`` (3-hour window), when mode is "digest". */
 export function dailyDigestNotice(
   now: Date,
-  todayIso: string,
-  urgentCutoffIso: string,
   pending: Candidate[],
   run: Run,
   sourceNames: Record<string, string>,
@@ -112,10 +108,10 @@ export function dailyDigestNotice(
   const isWeekend = now.getDay() === 0 || now.getDay() === 6;
   if (isWeekend && scheduleDays !== "every day") return null;
   const hour = now.getHours();
-  if (hour < prefs.digest_hour || hour >= Math.min(24, prefs.digest_hour + DIGEST_WINDOW_HOURS)) return null;
+  if (hour < prefs.digest_hour || hour >= prefs.digest_hour + DIGEST_WINDOW_HOURS) return null;
 
-  const urgent = pending.filter((c) => isUrgentCandidate(c, urgentCutoffIso));
-  const ordered = [...urgent, ...pending.filter((c) => !isUrgentCandidate(c, urgentCutoffIso))];
+  const urgent = pending.filter((c) => isUrgentCandidate(c, now));
+  const ordered = [...urgent, ...pending.filter((c) => !isUrgentCandidate(c, now))];
   const failing = (run.source_overview ?? [])
     .filter((o) => (o.fail_streak ?? 0) >= FAIL_STREAK_ALERT)
     .map((o) => sourceNames[o.source] ?? o.source);
@@ -138,5 +134,5 @@ export function dailyDigestNotice(
     lines.push("Your Inbox is clear. Open Today for your plan.");
   }
 
-  return { key: `daily-digest-${todayIso}`, title, body: lines.join("\n") };
+  return { key: `daily-digest-${localDay(now)}`, title, body: lines.join("\n") };
 }

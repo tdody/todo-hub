@@ -12,12 +12,12 @@ import {
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
-import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTab } from "./desktop";
+import { inTauri, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { activeAgentName, currentNotifications, currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
-import { briefNotice, dailyDigestNotice, sourceFailNotices } from "./notifications";
+import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
@@ -279,7 +279,9 @@ async function loadCandidates() {
   for (const id of state.selected) if (!ids.has(id)) state.selected.delete(id);
   if (state.focus !== null && !ids.has(state.focus)) state.focus = null;
   setTrayCount(pending.length);
-  void notifySweep(state.run, pending, currentNotifications());
+  const prefs = currentNotifications();
+  const notice = prefs ? sweepNotice(state.run, pending, new Date(), prefs) : null;
+  if (notice) void notifyOnce(notice.key, notice.title, notice.body);
 }
 
 async function loadIssues() {
@@ -313,6 +315,7 @@ async function loadRun() {
   if (before === "running" && state.run.status !== "running") {
     invalidateInsights();
     await loadCandidates();
+    briefReminders(true);
     const n = state.candidates.length;
     if (state.run.status === "ok") toast(`Sweep finished. ${n} task${n === 1 ? "" : "s"} to review.`);
     else toast(`Sweep failed: ${state.run.error ?? "unknown error"}`, undefined, true);
@@ -324,7 +327,7 @@ async function loadRun() {
 function sourceAlerts() {
   const prefs = currentNotifications();
   if (!prefs) return;
-  for (const n of sourceFailNotices(state.run, localToday(), SOURCE_NAME, shortWhen, prefs)) {
+  for (const n of sourceFailNotices(state.run, new Date(), SOURCE_NAME, shortWhen, prefs)) {
     void notifyOnce(n.key, n.title, n.body);
   }
 }
@@ -339,6 +342,8 @@ function editing(): boolean {
  *  the Inbox against Linear for suggestions handled there by hand. */
 async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") {
   if (meta === "force" && state.tab === "pulls") void loadPulls(true);     // GitHub too, alongside Linear
+  if (currentNotifications() === null) await loadSettings();                // recover from a transient launch failure
+  let freshData = false;
   try {
     // Linear may be unreachable (no key yet, offline); the queue still works without it.
     if (!state.meta || meta !== "keep") state.meta = await api.meta(meta === "force");
@@ -346,10 +351,13 @@ async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") 
     if (meta === "force") await api.recheck().catch(() => undefined);
     await Promise.all([loadCandidates(), loadRun(), loadToday(), all || state.tab !== "inbox" ? loadIssues() : null]);
     state.error = null;
+    freshData = true;
   } catch (e) {
     state.error = e instanceof ApiError ? e.message : String(e);
-    await Promise.allSettled([loadCandidates(), loadRun()]);
+    const settled = await Promise.allSettled([loadCandidates(), loadRun()]);
+    freshData = settled.every((r) => r.status === "fulfilled");
   }
+  briefReminders(freshData);
   if (!editing()) render();
 }
 
@@ -2608,20 +2616,14 @@ async function replan(btn?: HTMLButtonElement) {
   render();
 }
 
-/** Scheduled Mac notifications: 8am morning brief & 5pm wrap-up (in "each" mode), or one daily digest. */
-function briefReminders() {
+/** Scheduled Mac notifications: 8am morning brief & 5pm wrap-up (in "each" mode), or one daily digest on fresh data. */
+function briefReminders(freshData = false) {
   const prefs = currentNotifications();
   if (!prefs) return;
   const now = new Date();
-  const day = isoDay(now);
-  if (prefs.mode === "each") {
-    const notice = briefNotice(now, day, prefs);
-    if (notice) void notifyOnce(notice.key, notice.title, notice.body);
-  } else if (prefs.mode === "digest") {
-    const cutoff = isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2));
-    const notice = dailyDigestNotice(now, day, cutoff, state.candidates, state.run, SOURCE_NAME, currentSchedule()?.days, prefs);
-    if (notice) void notifyOnce(notice.key, notice.title, notice.body);
-  }
+  const notice = briefNotice(now, prefs)
+    ?? (freshData ? dailyDigestNotice(now, state.candidates, state.run, SOURCE_NAME, currentSchedule()?.days, prefs) : null);
+  if (notice) void notifyOnce(notice.key, notice.title, notice.body);
 }
 
 // ---- Today helpers -----------------------------------------------------------------------------
@@ -5273,8 +5275,6 @@ async function start() {
   if (currentSides().dev_tools) void loadPulls();          // for the sidebar's count
   pollWhileRunning();
   setInterval(() => void refresh(state.tab !== "inbox").then(pollWhileRunning), 60_000);
-  setInterval(briefReminders, 60_000);
-  briefReminders();
   window.addEventListener("focus", () => void refresh(state.tab !== "inbox", "reload").then(pollWhileRunning));
 }
 

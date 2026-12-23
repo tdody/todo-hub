@@ -3,9 +3,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import type { Candidate, NotificationSettings, Run } from "./api";
-import { isoDay } from "./issues";
-import { isUrgentCandidate, sweepNotice } from "./notifications";
 
 export const inTauri = () => "__TAURI_INTERNALS__" in window;
 
@@ -33,26 +30,6 @@ async function canNotify(): Promise<boolean> {
     }
   }
   return allowed;
-}
-
-function inDays(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return isoDay(d);
-}
-
-/** Urgent = priority urgent or high, or due within two days (today, tomorrow, the day after). */
-export function isUrgent(c: Candidate): boolean {
-  return isUrgentCandidate(c, inDays(2));
-}
-
-/** One notification per sweep that added tasks: "TodoHub: 4 new tasks to review (1 urgent)", with
- *  the first titles, urgent ones first. Sent once the sweep has finished, so tasks it adds one by
- *  one make one notification; once per sweep, across app restarts. Typed captures don't notify. */
-export async function notifySweep(run: Run, pending: Candidate[], prefs: NotificationSettings | null) {
-  if (!prefs) return;
-  const notice = sweepNotice(run, pending, Date.now(), inDays(2), prefs);
-  if (notice) await notifyOnce(notice.key, notice.title, notice.body);
 }
 
 /** A Mac notification at most once per key (e.g. "brief-morning-2026-11-04"). */
