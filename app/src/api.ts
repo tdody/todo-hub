@@ -4,8 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
   | "ask" | "commitment" | "action_item" | "deadline" | "manual" | "waiting_on" | "done" | "update"
-  | "meeting_prep" | "review_request" | "mention";
-export type Kind = "task" | "waiting" | "close" | "comment";
+  | "meeting_prep" | "review_request" | "mention"
+  | "stale_close" | "stale_redate" | "stale_lower" | "stale_ping";
+export type Kind = "task" | "waiting" | "close" | "comment" | "stale";
 
 export type DropReason = "not_mine" | "already_done" | "noise" | "duplicate" | "delegated" | "other";
 
@@ -739,6 +740,7 @@ export interface ApproveIn extends CandidateEdit {
   for_today?: boolean;     // also put the issue on today's Today list
   team_key?: string;       // the team the issue goes in; unset: the one the sweep recommends, else yours
   delegate_id?: string;    // a teammate's Linear user id: the issue is theirs, and you follow it
+  stale_action?: "close" | "cancel" | "redate" | "lower_priority";
 }
 
 export interface ApproveResult {

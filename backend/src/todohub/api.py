@@ -85,6 +85,7 @@ class ApproveIn(CandidateEdit):
     for_today: bool = False          # also put the issue on today's Today list
     delegate_id: str | None = None   # a teammate's Linear user id: the issue is theirs, and you follow it
     team_key: str | None = None      # the team the issue goes in; None: the one the sweep recommends, else yours
+    stale_action: Literal["close", "cancel", "redate", "lower_priority"] | None = None
 
 
 class MergeIn(ApproveIn):
@@ -489,6 +490,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         completed one."""
         completed = [s for s in states if s["type"] == "completed"]
         return next((s for s in completed if s["name"] == settings.done_state), None) or next(iter(completed), None)
+
+    def canceled_status(states: list[dict]) -> dict | None:
+        """The status canceling an issue moves it to: 'Canceled' when present, else the team's first canceled one."""
+        canceled = [s for s in states if s["type"] == "canceled"]
+        return next((s for s in canceled if s["name"].lower() == "canceled"), None) or next(iter(canceled), None)
 
     def issue_team_states(l: Linear, m: TeamMeta, team_id: str | None) -> list[dict]:
         """The statuses of an issue's team: the team's from the cache, another team's from Linear."""
@@ -1080,20 +1086,39 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         source = SOURCE_NAMES.get(c["source"], c["source"])
         return f"**Source:** [{source}]({c['source_url']})" if c.get("source_url") else f"**Source:** {source}"
 
-    def act_on_issue(c: dict, m: TeamMeta) -> dict:
-        """Approve a "close this issue" or "post this update" candidate."""
+    def remove_from_today(issue_id: str) -> dict | None:
+        """Take an issue off today's Today list when closed or canceled. Returns what undo needs to restore it."""
+        day = today_str()
+        ids = [i["issue_id"] for i in db.get_today(day)]
+        if issue_id not in ids:
+            return None
+        pos = ids.index(issue_id)
+        db.set_today(day, [x for x in ids if x != issue_id])
+        return {"day": day, "issue_id": issue_id, "position": pos}
+
+    def act_on_issue(c: dict, m: TeamMeta, edit: ApproveIn) -> dict:
+        """Approve a 'close', 'comment', or 'stale' candidate acting on an existing Linear issue."""
         warnings: list[str] = []
         undo: dict = {"comments": []}
+        closed_or_canceled = False
 
         def run(l: Linear) -> dict:
+            nonlocal closed_or_canceled
             target = l.get_issue(c["target_issue"])
             undo["issue"] = target["id"]
-            if c["kind"] == "close":
-                done = done_status(issue_team_states(l, m, (target.get("team") or {}).get("id")))
-                if not done:
-                    raise LinearError(f"{c['target_issue']}'s team has no completed status")
-                closed = l.update_issue(target["id"], {"stateId": done["id"]})
+
+            def move_status(picker, kind_name: str) -> dict:
+                nonlocal closed_or_canceled
+                dest = picker(issue_team_states(l, m, (target.get("team") or {}).get("id")))
+                if not dest:
+                    raise LinearError(f"{c['target_issue']}'s team has no {kind_name} status")
+                moved = l.update_issue(target["id"], {"stateId": dest["id"]})
                 undo["restore"] = {"stateId": target["state"]["id"]}
+                closed_or_canceled = True
+                return moved
+
+            if c["kind"] == "close":
+                closed = move_status(done_status, "completed")
                 quote = "\n".join("> " + line for line in (c.get("excerpt") or "").splitlines())
                 try:
                     undo["comments"].append(l.create_comment(target["id"], "\n\n".join(
@@ -1101,10 +1126,31 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 except LinearError as exc:
                     warnings.append(f"Closed, but the comment wasn't added: {exc}")
                 return closed
+            if c["kind"] == "stale":
+                action = edit.stale_action
+                if action == "close":
+                    return move_status(done_status, "completed")
+                if action == "cancel":
+                    return move_status(canceled_status, "canceled")
+                if action == "redate":
+                    updated_issue = l.update_issue(target["id"], {"dueDate": c["due_date"]})
+                    undo["restore"] = {"dueDate": target.get("dueDate")}
+                    return updated_issue
+                # action == "lower_priority"
+                current_prio = int(target.get("priority") or 0)
+                new_prio = int(edit.priority) if "priority" in edit.model_fields_set and edit.priority is not None else (
+                    3 if current_prio == 1 else 4
+                )
+                updated_issue = l.update_issue(target["id"], {"priority": new_prio})
+                undo["restore"] = {"priority": current_prio}
+                return updated_issue
             undo["comments"].append(l.create_comment(target["id"], f"{c['comment']}\n\n{source_line(c)}"))
             return target
 
         issue = linear_call(run)
+        if closed_or_canceled:
+            if removed := remove_from_today(issue["id"]):
+                undo["restore_today"] = removed
         updated = db.decide(c["id"], "approved", issue["identifier"], issue["url"])
         undo["comments"] = [x for x in undo["comments"] if x]
         db.set_undo(c["id"], undo)
@@ -1137,6 +1183,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
         edit = edit or ApproveIn()
+        if c["kind"] == "stale" and not edit.stale_action:
+            raise HTTPException(400, "stale_action is required for stale issue cards")
         if edit.model_fields_set:
             c = edit_candidate(cid, edit)
         if not db.claim(cid):
@@ -1151,8 +1199,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta()
         if not settings.quote_excerpt:
             c = {**c, "excerpt": None}      # a local copy: the card keeps its excerpt
-        if c["kind"] in ("close", "comment"):
-            return act_on_issue(c, m)
+        if c["kind"] in ("close", "comment", "stale"):
+            return act_on_issue(c, m, edit)
 
         warnings: list[str] = []
         if edit.delegate_id:      # the issue is the teammate's: not on your Today list
@@ -1686,6 +1734,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             if record.get("today"):          # the Today list that approve put the issue on
                 day, issue_id = record["today"]["day"], record["today"]["issue_id"]
                 db.set_today(day, [i["issue_id"] for i in db.get_today(day) if i["issue_id"] != issue_id])
+            if record.get("restore_today"):  # the Today list that close/cancel took the issue off
+                day = record["restore_today"]["day"]
+                issue_id = record["restore_today"]["issue_id"]
+                pos = record["restore_today"]["position"]
+                ids = [i["issue_id"] for i in db.get_today(day) if i["issue_id"] != issue_id]
+                if len(ids) < TODAY_MAX:
+                    ids.insert(min(max(0, pos), len(ids)), issue_id)
+                    db.set_today(day, ids)
             db.set_undo(cid, None)
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 

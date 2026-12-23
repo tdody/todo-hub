@@ -272,6 +272,7 @@ def _planner(tmp_path, monkeypatch, save=True):
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(sweep, "Linear", lambda key: FakeLinear())
     monkeypatch.setattr(plan, "Linear", lambda key: FakeLinear())
+    monkeypatch.setattr(sweep.stale, "stale_due", lambda db, *a, **kw: False)
     s = load_settings()
     s.claude_path = str(fake)
     return s

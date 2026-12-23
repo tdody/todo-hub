@@ -68,6 +68,7 @@ test("sweepNotice filters run_id, skips non-ok/incomplete/stale runs, and orders
   assert.equal(sweepNotice(okRun(), items, now, { ...DEFAULTS, mode: "off" }), null);
   assert.equal(sweepNotice(okRun(), items, new Date(now.getTime() + 4 * 3600_000), DEFAULTS), null);
   assert.equal(isUrgentCandidate({ priority: 4, due_date: "2026-12-25" }, now), false);
+  assert.equal(isUrgentCandidate({ kind: "stale", priority: 1, due_date: "2026-12-22" }, now), false);
 });
 
 test("briefNotice respects morning/evening windows, off-window hours, toggles, mode, and weekends", () => {

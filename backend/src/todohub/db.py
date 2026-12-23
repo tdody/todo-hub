@@ -185,7 +185,7 @@ MIGRATIONS = {
     "team_key": "ALTER TABLE candidates ADD COLUMN team_key TEXT",
     "team_reason": "ALTER TABLE candidates ADD COLUMN team_reason TEXT",
 }
-KINDS = ("task", "waiting", "close", "comment")
+KINDS = ("task", "waiting", "close", "comment", "stale")
 # A source that a sweep stopped at the card limit (Settings.max_cards): not an error, and not read to the end, so the
 # next sweep reads it again from its last full read.
 CARD_LIMIT_DETAIL = "Stopped at the card limit: the next sweep reads on from here"
@@ -301,7 +301,9 @@ class DB:
 
     def count_candidates_for_run(self, run_id: int) -> int:
         with self.connect() as c:
-            return c.execute("SELECT COUNT(*) FROM candidates WHERE run_id = ?", (run_id,)).fetchone()[0]
+            return c.execute(
+                "SELECT COUNT(*) FROM candidates WHERE run_id = ? AND kind != 'stale'", (run_id,)
+            ).fetchone()[0]
 
     def latest_run(self, kind: str = "sweep") -> dict | None:
         """Latest sweep (scheduled or manual), or latest capture when kind="capture"."""
@@ -651,10 +653,10 @@ class DB:
         with self.connect() as c:
             kept = c.execute(
                 "SELECT title, source, signal FROM candidates WHERE status = 'approved' AND source != 'manual' "
-                "ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
+                "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
             dropped = c.execute(
                 "SELECT title, source, signal, drop_reason FROM candidates WHERE status = 'dropped' "
-                "ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
+                "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
         return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped]}
 
     def watched_issues(self, open_identifiers: list[str], limit: int = 40) -> list[dict]:
@@ -693,12 +695,23 @@ class DB:
                 "ORDER BY decided_at").fetchall()
         return {r["linear_identifier"]: r["category"] for r in rows}
 
+    def latest_stale_decisions(self) -> dict[str, str]:
+        """Most recent decision timestamp per target_issue for decided stale-issue cards."""
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT target_issue, MAX(decided_at) AS decided_at FROM candidates "
+                "WHERE kind = 'stale' AND status IN ('approved', 'dropped') "
+                "AND target_issue IS NOT NULL AND decided_at IS NOT NULL "
+                "GROUP BY target_issue"
+            ).fetchall()
+        return {r["target_issue"]: r["decided_at"] for r in rows}
+
     def decisions_since(self, since_iso: str) -> list[dict]:
         """Approved and dropped cards, for Insights and the digest. A Delegated drop was a real task: it counts as kept."""
         with self.connect() as c:
             rows = c.execute(
                 "SELECT source, CASE WHEN drop_reason = 'delegated' THEN 'approved' ELSE status END AS status, "
                 "drop_reason, decided_at, COALESCE(client_label, new_client_label) AS client FROM candidates "
-                "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND decided_at >= ?",
+                "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND kind != 'stale' AND decided_at >= ?",
                 (since_iso,)).fetchall()
         return [dict(r) for r in rows]

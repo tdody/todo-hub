@@ -25,9 +25,9 @@ import httpx
 
 from .config import Settings, get_linear_key, load_settings
 from .db import CARD_LIMIT_DETAIL, DB, now_iso
-from .linear import Linear, LinearError, card_teams, client_label_of
+from .linear import Linear, LinearError, card_teams
 from .selfcmd import self_command
-from . import connectors, handled, mutes, note, outage, plan, sources, stats, wrapup
+from . import connectors, handled, mutes, note, outage, plan, sources, stale, stats, wrapup
 
 log = logging.getLogger("todohub.sweep")
 
@@ -399,20 +399,20 @@ def replied_section(replied: list[dict] | None) -> str:
                      for r in replied)
 
 
-STALE_BACKLOG_DAYS = 30
 MAX_PROMPT_ISSUES = 120
 
 
 def prompt_issues(open_issues: list[dict], now: datetime | None = None) -> list[dict]:
     """The open issues worth showing the sweep, to keep its prompt short: everything except
-    backlog issues untouched for a month that have no client and no due date. Those rarely
-    match anything new, and duplicates of them are still accepted."""
-    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=STALE_BACKLOG_DAYS)).isoformat()
+    backlog issues untouched for stale.STALE_DAYS (14) that have no client and no due date. Uses
+    the same stale threshold as the weekly stale-issue sweep (stale.py)."""
 
     def keep(i: dict) -> bool:
         if i.get("state_type") != "backlog" or i.get("client") or i.get("due_date"):
             return True
-        return (i.get("updated_at") or "9999") >= cutoff   # older caches have no dates: keep
+        if not i.get("updated_at"):
+            return True          # older caches have no dates: keep
+        return not stale.is_stale(i.get("updated_at"), now)
 
     kept = [i for i in open_issues if keep(i)]
     return sorted(kept, key=lambda i: i.get("updated_at") or "", reverse=True)[:MAX_PROMPT_ISSUES]
@@ -684,7 +684,8 @@ def run_claude_code(settings: Settings, cmd: list[str], timeout: int, trigger: s
 
 
 def refresh_linear_context(settings: Settings, db: DB) -> list[dict]:
-    """Cache client labels and open issues for the prompt. Falls back to the last cache on error."""
+    """Cache client labels and open issues for the prompt. Falls back to the last cache on error,
+    recording ``open_issues_fresh`` in meta so callers know whether Linear was reached."""
     try:
         client = Linear(get_linear_key())
         try:
@@ -698,20 +699,14 @@ def refresh_linear_context(settings: Settings, db: DB) -> list[dict]:
         db.set_meta("client_labels", [l["name"] for l in meta.client_labels])
         db.set_meta("projects", [p["name"] for p in meta.projects])
         db.set_meta("milestones", meta.milestones)
-        slim = [
-            {"identifier": i["identifier"], "title": i["title"],
-             "client": client_label_of(i, settings.client_label_group),
-             "project": i["project"]["name"] if i.get("project") else None,
-             "milestone": i["projectMilestone"]["name"] if i.get("projectMilestone") else None,
-             "state_type": (i.get("state") or {}).get("type"), "updated_at": i.get("updatedAt"),
-             "due_date": i.get("dueDate"), "url": i.get("url"), "created_at": i.get("createdAt")}
-            for i in issues
-        ]
+        slim = stale.slim_open_issues(issues, settings.client_label_group)
         db.set_meta("open_issues", slim)
         db.set_meta("open_issue_identifiers", [i["identifier"] for i in slim])
+        db.set_meta("open_issues_fresh", True)
         return slim
     except (LinearError, RuntimeError, httpx.HTTPError) as exc:
         log.warning("Linear unavailable, using cached labels and issues: %s", exc)
+        db.set_meta("open_issues_fresh", False)
         return db.get_meta("open_issues", [])
 
 
@@ -841,8 +836,8 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         settings = settings.only(only)
     with _exclusive(settings, "sweep"):
         db = DB(settings.db_path)
-        stale = datetime.now(timezone.utc) - timedelta(minutes=settings.timeout_minutes + 5)
-        db.mark_stale_runs(stale.replace(microsecond=0).isoformat())
+        stale_run_cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.timeout_minutes + 5)
+        db.mark_stale_runs(stale_run_cutoff.replace(microsecond=0).isoformat())
         if paused := week_cost(settings, db)["paused"]:
             log.info(paused)
             return {"status": "paused", "error": paused}
@@ -860,7 +855,9 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         if only in missing:                 # a Check now with nothing left to read
             db.finish_run(run_id, "error", error=missing[only])
             return db.get_run(run_id, with_sources=True) or {}
+        db.set_meta("open_issues_fresh", False)
         open_issues = refresh_linear_context(settings, db)
+        linear_fresh = bool(db.get_meta("open_issues_fresh", False))
         recheck_pending(settings, db, open_issues)
         if settings.github_reviews:
             sources.sync_github(settings, db, run_id, _env())
@@ -896,6 +893,10 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
                               wrapup_section=wrapup.section(wrap_ctx, user.first_name) if wrap_ctx else None,
                               note_section=note.section(note_ctx, user.first_name, agenda_from_this_run) if note_ctx else None)
         out = agents.invoke_sweep(settings, run_id, prompt, log_path, f"sweep {run_id}, since {since.isoformat()}")
+        # Run the weekly stale-issue check after the LLM sweep so housekeeping cards never pollute the
+        # sweep prompt's pending list or consume max_cards.
+        if not only and linear_fresh and stale.stale_due(db):
+            stale.sync_stale(settings, db, run_id, open_issues)
 
         statuses = {s["source"]: s for s in db.get_run(run_id, with_sources=True)["sources"]}
         hit_card_limit = db.has_hit_card_limit(run_id)
@@ -1100,6 +1101,26 @@ def run_capture(settings: Settings, text: str) -> dict:
         return db.get_run(run_id) or {}
 
 
+def run_stale(settings: Settings) -> dict:
+    """Run the weekly stale-issue sweep on demand with zero LLM calls."""
+    with _exclusive(settings, "sweep"):
+        db = DB(settings.db_path)
+        run_id = db.start_run("stale", now_iso())
+        db.set_meta("open_issues_fresh", False)
+        open_issues = refresh_linear_context(settings, db)
+        if not db.get_meta("open_issues_fresh", False):
+            db.finish_run(run_id, "error", cost_usd=0.0, num_turns=0,
+                          error="Couldn't read Linear for the stale-issue sweep.")
+            return db.get_run(run_id, with_sources=True) or {}
+        try:
+            stale.sync_stale(settings, db, run_id, open_issues, force=True, raise_on_error=True)
+        except (LinearError, RuntimeError, httpx.HTTPError) as exc:
+            db.finish_run(run_id, "error", cost_usd=0.0, num_turns=0, error=str(exc))
+            return db.get_run(run_id, with_sources=True) or {}
+        db.finish_run(run_id, "ok", cost_usd=0.0, num_turns=0)
+        return db.get_run(run_id, with_sources=True) or {}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one TodoHub sweep, or capture one pasted item.")
     parser.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
@@ -1107,6 +1128,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan", action="store_true", help="plan the day instead of sweeping")
     parser.add_argument("--wrapup", action="store_true", help="write the day's wrap-up instead of sweeping")
     parser.add_argument("--note", action="store_true", help="write the midday note instead of sweeping")
+    parser.add_argument("--stale", action="store_true", help="run the weekly stale-issue sweep now")
     parser.add_argument("--source", choices=["slack", "gmail", "grain", "calendar", "hubspot", "linear", "github"],
                         help="sweep only this source")
     args = parser.parse_args(argv)
@@ -1117,6 +1139,7 @@ def main(argv: list[str] | None = None) -> int:
                else run_plan(settings) if args.plan
                else run_wrapup(settings) if args.wrapup
                else run_note(settings) if args.note
+               else run_stale(settings) if args.stale
                else run_sweep(settings, args.trigger, args.source))
     except AlreadyRunning as exc:
         print(exc, file=sys.stderr)

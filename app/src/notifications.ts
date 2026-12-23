@@ -18,8 +18,10 @@ function localDay(now: Date, offsetDays = 0): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Urgent = priority urgent or high, or due within two days (today, tomorrow, the day after). */
-export function isUrgentCandidate(c: Pick<Candidate, "priority" | "due_date">, now: Date): boolean {
+/** Urgent = priority urgent or high, or due within two days (today, tomorrow, the day after).
+ *  Weekly stale-issue housekeeping cards are never urgent alerts. */
+export function isUrgentCandidate(c: Pick<Candidate, "priority" | "due_date"> & Partial<Pick<Candidate, "kind">>, now: Date): boolean {
+  if (c.kind === "stale") return false;
   return c.priority === 1 || c.priority === 2 || (!!c.due_date && c.due_date <= localDay(now, URGENT_DUE_DAYS));
 }
 
