@@ -866,10 +866,27 @@ def test_issue_answers_keep_the_type_you_approved(env):
 def test_logos_endpoint(env, monkeypatch):
     from todohub import logos
     client, *_ = env
-    monkeypatch.setattr(logos, "logo_data_uri", lambda s, d, c=None: f"data:image/png;base64,{d}")
-    (load_settings().home / "client_domains.json").write_text('{"Globex": "globex.example", "Hooli": null}')
+    assert client.get("/api/settings").json()["client_logos"] is False
+    monkeypatch.setattr(logos, "_download", lambda d, c: b"\x89PNG\r\n\x1a\n" + b"\0" * 200)
+    (load_settings().home / "client_domains.json").write_text(
+        '{"Globex": "globex.example", "Initech": "initech.example", "Hooli": null}'
+    )
+    # Off by default: no web lookup, uncached domains stay null.
     r = client.get("/api/logos", params={"clients": "Globex|Hooli|Unknown Co"}).json()
-    assert r == {"Globex": "data:image/png;base64,globex.example", "Hooli": None, "Unknown Co": None}
+    assert r == {"Globex": None, "Hooli": None, "Unknown Co": None}
+    # Opting in via Settings enables the download and persists the setting.
+    s = client.put("/api/settings/client-logos", json={"client_logos": True})
+    assert s.status_code == 200 and s.json()["client_logos"] is True
+    assert load_settings().client_logos is True
+    r2 = client.get("/api/logos", params={"clients": "Globex|Hooli|Unknown Co"}).json()
+    assert r2["Globex"] and r2["Globex"].startswith("data:image/png;base64,")
+    assert r2["Hooli"] is None and r2["Unknown Co"] is None
+    # Turning it back off serves cached Globex and leaves uncached Initech null without hitting the web.
+    assert client.put("/api/settings/client-logos", json={"client_logos": False}).json()["client_logos"] is False
+    assert load_settings().client_logos is False
+    monkeypatch.setattr(logos, "_download", lambda d, c: (_ for _ in ()).throw(AssertionError("unexpected network call")))
+    r3 = client.get("/api/logos", params={"clients": "Globex|Initech|Hooli"}).json()
+    assert r3["Globex"] == r2["Globex"] and r3["Initech"] is None and r3["Hooli"] is None
 
 
 # ---- undo ---------------------------------------------------------------------------------------

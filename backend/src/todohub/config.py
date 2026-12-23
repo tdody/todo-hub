@@ -121,6 +121,7 @@ client_side = true
 dev_tools = true
 hours = false
 client_target = 0          # the % of the issues you close that should be client work; 0 = no target
+client_logos = false       # look up client site icons on the web (Google and DuckDuckGo); off by default
 # Daylight theme: where sunset is worked out. Leave the coordinates out to use the city your
 # Mac's time zone is named after (America/New_York -> New York).
 # daylight_place = "Springfield, IL"
@@ -209,6 +210,7 @@ class Settings:
     dev_tools: bool = True           # Settings → You: off, no Pull requests, review cards or coding agents
     hours: bool = False              # Settings → You: on, TodoHub estimates your hours from Claude Code's session files
     client_target: int = 50          # % of closed issues that should be client work; 0 = none. A new config.toml says 0
+    client_logos: bool = False       # Settings → Appearance: look up client logos on the web; off uses only cached files
     max_cards: int = 15
     gh_path: str = "gh"
     calendar_tools: list[str] = field(default_factory=lambda: list(DEFAULT_CALENDAR_TOOLS))
@@ -425,6 +427,8 @@ def load_settings() -> Settings:
     s.daylight_place = str(app.get("daylight_place", s.daylight_place))
     s.daylight_latitude = _coord(app.get("daylight_latitude"), 90)
     s.daylight_longitude = _coord(app.get("daylight_longitude"), 180)
+    if isinstance(app.get("client_logos"), bool):
+        s.client_logos = app["client_logos"]
     s.periscope_url = str(app.get("periscope_url", s.periscope_url))
     s.periscope_app_id = str(app.get("periscope_app_id", s.periscope_app_id))
     apply_overrides(s, read_overrides())
@@ -580,6 +584,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.about_me = data["about_me"].strip()
     if isinstance(data.get("meeting_prep"), bool):     # Settings → Sources → Calendar
         s.meeting_prep = data["meeting_prep"]
+    if isinstance(data.get("client_logos"), bool):     # Settings → Appearance → Client logos
+        s.client_logos = data["client_logos"]
     if isinstance(data.get("slack_groups"), list):
         s.slack_groups = [g for g in data["slack_groups"] if isinstance(g, str)]
     for key in ("every_source_rules", "team_rule"):

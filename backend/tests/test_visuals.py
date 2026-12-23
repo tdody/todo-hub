@@ -36,8 +36,37 @@ def test_categorize_by_source():
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 200
 
 
+def test_logo_no_web_lookup_by_default(tmp_home):
+    settings = load_settings()
+    assert settings.client_logos is False
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, content=PNG)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert logos.logo_data_uri(settings, "globex.example", client) is None
+    assert calls == []
+    assert not (tmp_home / "logos").exists()   # no cache dir or .missing created while off
+
+    # Turning web lookup on downloads and caches the icon.
+    settings.client_logos = True
+    uri = logos.logo_data_uri(settings, "globex.example", client)
+    assert uri and uri.startswith("data:image/png;base64,")
+    assert len(calls) == 1
+
+    # Turning web lookup back off still serves the already-cached local icon with zero network calls.
+    settings.client_logos = False
+    assert logos.logo_data_uri(settings, "globex.example", client) == uri
+    assert len(calls) == 1
+    assert logos.logo_data_uri(settings, "hooli.example", client) is None
+    assert len(calls) == 1
+
+
 def test_logo_download_cache_and_miss(tmp_home):
     settings = load_settings()
+    settings.client_logos = True
     calls = []
 
     def handler(request):
