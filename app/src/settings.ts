@@ -723,7 +723,7 @@ const NEEDS: Record<string, string> = {
   since_utc: "does not know where to start reading",
   prep_day: "does not know which day to prepare",
   prep_date: "does not know which day to prepare",
-  today: "does not know today's date for the agenda",
+  today: "does not know today's date",
   in_30_days: "does not know the 30-day window for HubSpot deals and tasks",
   hubspot_task_grain_rule: "may duplicate tasks that Grain already reads",
   time_zone: "reads the calendar in the wrong time zone",

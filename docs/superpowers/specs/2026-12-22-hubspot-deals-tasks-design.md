@@ -7,7 +7,7 @@ Surface HubSpot deals with upcoming close or renewal dates (next 30 days), stage
 ## Scope
 
 In:
-1. **Deals and renewals** owned by the user whose close (or renewal) date falls within the next 30 days (`today` through `in_30_days`), excluding closed stages, plus stage changes on those deals.
+1. **Deals and renewals** owned by the user whose `closedate` falls within the next 30 days (`today` through `in_30_days`), excluding closed stages, plus stage changes on those deals. When `deal:<id>` is added (non-`"limit"`), the sweep also calls `mark_seen` on `deal:<id>#stage:<stage_id>` so the initial stage is recorded as the baseline.
 2. **Tasks** owned by the user that are not `COMPLETED`, due within the next 30 days or created since the last sweep window. Skip Grain-synced copies (`hs_object_source_detail_1 = "Grain"`) only when Grain is enabled.
 3. **Follow-ups:** re-check approved Linear issues created from `deal:` and `task:` sources (in addition to `ticket:`):
    - closed deal stage → `propose_close` (`deal:<id>#closed`);

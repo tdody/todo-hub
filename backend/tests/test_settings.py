@@ -107,6 +107,16 @@ def test_settings_api_sources():
     assert client.put("/api/settings/sources/slack", json={"state": "off"}).status_code == 422
 
 
+def test_toggling_grain_updates_hubspot_task_grain_rule_value():
+    client, _, _ = client_for()
+    hubspot = lambda body: next(x for x in body["sources"] if x["key"] == "hubspot")
+    assert "Grain" in hubspot(client.get("/api/settings").json())["prompt"]["values"]["hubspot_task_grain_rule"]
+    paused = client.put("/api/settings/sources/grain", json={"state": "paused"}).json()
+    assert hubspot(paused)["prompt"]["values"]["hubspot_task_grain_rule"] == ""
+    resumed = client.put("/api/settings/sources/grain", json={"state": "on"}).json()
+    assert "Grain" in hubspot(resumed)["prompt"]["values"]["hubspot_task_grain_rule"]
+
+
 def test_settings_api_schedule_reloads_launchd():
     client, settings, sched = client_for()
     r = client.put("/api/settings/schedule", json={"every": 1, "start": 9, "end": 17, "days": "weekdays"})

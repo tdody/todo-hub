@@ -105,7 +105,7 @@ def add_candidate(
     """Add one candidate task to the user's review queue. The user approves or drops it later.
 
     source_id: "<channel id>:<message ts>" for Slack, the Gmail message id, the Grain meeting id, or
-        "ticket:<id>" or "note:<id>" for HubSpot.
+        "ticket:<id>", "note:<id>", "deal:<id>", or "task:<id>" for HubSpot.
     title: a short imperative task title, e.g. "Send Sam the Q1 review deck".
     signal: ask (someone asked the user), commitment (the user promised it), action_item (Grain), deadline,
         or waiting_on (the USER asked someone else for something and is waiting for it; title it

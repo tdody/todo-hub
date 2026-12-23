@@ -193,13 +193,15 @@ SOURCE_PROMPTS = {
         "information to one of {first_name}'s open issues, `propose_update`; if it's an FYI or a status note, "
         "`mark_seen`.\n"
         "- **Deals and renewals owned by {first_name}:** `DEAL` where `hubspot_owner_id` is that owner id and "
-        "`closedate` (or a renewal date property if the portal has one) is from `{today}` through `{in_30_days}`; "
+        "`closedate` is from `{today}` through `{in_30_days}`; "
         "properties `dealname`, `dealstage`, `pipeline`, `closedate`, `amount`, `hs_lastmodifieddate`. "
         "If any come back, get the deal pipelines with `discover_hubspot_schema` (`GET_PIPELINES` for `DEAL`) "
         "to resolve stage names and skip deals in a closed stage. For each open deal: call `is_seen` on "
         '`deal:<id>` — if not seen, `add_candidate` with `signal` "deadline", source_id `deal:<id>`, '
-        "`due_date` as the close or renewal date (`YYYY-MM-DD`), a title naming the deal and close or renewal, "
-        "and the stage name, close date, and amount (if set) as the excerpt. If `deal:<id>` was already seen "
+        "`due_date` as `closedate` (`YYYY-MM-DD`), a title naming the deal and close or renewal, "
+        "and the stage name, close date, and amount (if set) as the excerpt; if `add_candidate` succeeds "
+        '(status other than "limit"), also call `mark_seen` on `deal:<id>#stage:<stage_id>` so its initial '
+        "stage is not reported as a stage change later. If `deal:<id>` was already seen "
         "and `hs_lastmodifieddate` is on or after the start, check `is_seen` on `deal:<id>#stage:<stage_id>`: "
         "if not seen and the deal is not already in the Follow-ups list below, call `propose_update` if one of "
         "{first_name}'s open issues covers that deal, else `add_candidate` with `signal` \"deadline\" and "
