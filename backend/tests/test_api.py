@@ -355,6 +355,29 @@ def test_drop_reason_and_stats(env):
     assert week["drop_reasons"] == {"other": 1}
 
 
+def test_drop_other_note_and_feedback(env):
+    from todohub import sweep as sweep_mod
+
+    client, db, *_ = env
+    a = seed(db, title="Weekly standup")
+    b = seed(db, title="Noise item")
+    c = seed(db, title="Long note item")
+
+    dropped = client.post(f"/api/candidates/{a}/drop", json={"reason": "other", "note": "  weekly standup,\nnever a task  "})
+    assert dropped.status_code == 200 and dropped.json()["drop_note"] == "weekly standup, never a task"
+    # Note is ignored for non-'other' reasons
+    assert client.post(f"/api/candidates/{b}/drop", json={"reason": "noise", "note": "ignored"}).json()["drop_note"] is None
+    # Exposed in /api/decided and fed back into sweep.feedback_section
+    decided = {item["id"]: item for item in client.get("/api/decided").json()["items"]}
+    assert decided[a]["drop_note"] == "weekly standup, never a task"
+    fb = sweep_mod.feedback_section(db.recent_decisions())
+    assert "(dropped: other: weekly standup, never a task)" in fb
+    assert "(dropped: noise)" in fb
+    # Over 200 chars rejected; restore clears drop_note
+    assert client.post(f"/api/candidates/{c}/drop", json={"reason": "other", "note": "x" * 201}).status_code == 422
+    assert client.post(f"/api/candidates/{a}/restore").json()["drop_note"] is None
+
+
 def test_approve_waiting_goes_to_pending(env):
     client, db, fake, _ = env
     cid = seed(db, title="Waiting on Sam: customer key", signal="waiting_on", asked_on="2026-11-05")

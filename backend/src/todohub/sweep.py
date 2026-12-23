@@ -357,12 +357,18 @@ REASON_TEXT = {"not_mine": "not mine", "already_done": "already done", "noise": 
                "duplicate": "duplicate", "delegated": "delegated", "other": "other"}
 
 
+def _drop_label(d: dict) -> str:
+    reason = REASON_TEXT.get(d["drop_reason"] or "other", "other")
+    note = " ".join((d.get("drop_note") or "").split())
+    return f"{reason}: {note}" if note else reason
+
+
 def feedback_section(decisions: dict | None) -> str:
     if not decisions or not (decisions["approved"] or decisions["dropped"]):
         return "(no decisions yet)"
     kept = "\n".join(f"  - [{d['source']}, {d['signal']}] {d['title']}" for d in decisions["approved"]) or "  (none)"
     dropped = "\n".join(
-        f"  - [{d['source']}, {d['signal']}] {d['title']} (dropped: {REASON_TEXT.get(d['drop_reason'] or 'other')})"
+        f"  - [{d['source']}, {d['signal']}] {d['title']} (dropped: {_drop_label(d)})"
         for d in decisions["dropped"]
     ) or "  (none)"
     return f"Kept:\n{kept}\n\nDropped:\n{dropped}"

@@ -270,6 +270,7 @@ class SnoozeIn(BaseModel):
 
 class DropIn(BaseModel):
     reason: Literal["not_mine", "already_done", "noise", "duplicate", "delegated", "other"] = "other"
+    note: str | None = Field(default=None, max_length=200)
 
 
 class CaptureIn(BaseModel):
@@ -1497,7 +1498,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         c = candidate_or_404(cid)
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
-        return db.decide(cid, "dropped", drop_reason=(body.reason if body else "other"))
+        reason = body.reason if body else "other"
+        note = (" ".join((body.note or "").split())[:200] or None) if (body and reason == "other") else None
+        return db.decide(cid, "dropped", drop_reason=reason, drop_note=note)
 
     def utc(at: datetime) -> str:
         return at.astimezone(timezone.utc).replace(microsecond=0).isoformat()
@@ -1745,8 +1748,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             db.set_undo(cid, None)
         return {"candidate": db.decide(cid, "pending"), "warnings": warnings, "kept_label": kept_label}
 
-    DECIDED_FIELDS = ("id", "title", "status", "kind", "drop_reason", "decided_at", "source", "source_url", "who",
-                      "client_label", "linear_identifier", "linear_url", "target_issue", "why", "replied", "delegate")
+    DECIDED_FIELDS = ("id", "title", "status", "kind", "drop_reason", "drop_note", "decided_at", "source", "source_url",
+                      "who", "client_label", "linear_identifier", "linear_url", "target_issue", "why", "replied", "delegate")
 
     @app.get("/api/decided", dependencies=auth)
     def decided(days: int = 30, limit: int = 300) -> dict:

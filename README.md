@@ -72,7 +72,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
   - A card that Claude recommended for a team that Settings no longer lists says so in the Team box, and its issue goes to the team that the box shows.
   - If you remove a team in Settings, a card that had it goes to your team. If the team has no Todo or Pending status, the issue gets its first not-started status, and a message says so.
 - **For today:** tick it on a task or waiting card, and Approve also puts the issue on today's Today list, with the subtasks it adds. With Merge picked, the issue you merge into goes on Today. It is off by default. When Today has 30 issues already, the issue stays off it and a message says so.
-- Dropped reasons and recent decisions are fed back into the next sweep.
+- Dropped reasons (including an optional one-line note when dropping as **Other**) and recent decisions are fed back into the next sweep.
 - **Mute rules:** after you drop several items from the same sender, Slack channel or GitHub repo (3 in 30 days, none approved, not counting "already done" or "duplicate"), TodoHub offers to stop proposing them. "Not now" is remembered. The Drop menu also has **Drop and mute …** (linked cards have no Drop menu).
   - Muting also drops cards already waiting from that source, and Undo brings them back.
   - Muted sources are listed under **Muted** at the bottom of the Inbox, with how many items each has blocked and an **Unmute** button.
