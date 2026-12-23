@@ -303,21 +303,21 @@ class StartWith(BaseModel):
 
 
 class CheckinGroup(BaseModel):
-    mission: str = Field(description="a mission name exactly as listed, or \"Other\"")
+    mission: str = Field(description="an initiative project or project name, or \"Other\"")
     items: list[str] = Field(description="plain first-person accomplishments, as the check-in rules define them, each ending with the issue identifier in parentheses")
 
 
 class CheckinHealth(BaseModel):
-    mission: str = Field(description="a mission the user leads, exactly as listed")
+    mission: str = Field(description="a listed initiative project the user leads, exact name")
     status: Literal["on_track", "at_risk", "off_track"]
     why: str = Field(description="one sentence")
 
 
 class Checkin(BaseModel):
-    work: list[CheckinGroup] = Field(default_factory=list, description="accomplishments this week, by mission; no meetings or communication")
+    work: list[CheckinGroup] = Field(default_factory=list, description="accomplishments this week, grouped as instructed in the wrap-up prompt")
     next_week: list[str] = Field(default_factory=list, description="results the user expects next week, plain lines with identifiers")
-    review: list[str] = Field(default_factory=list, description="documents, decks or dashboards to look at, \"title: link\"; never a pull request")
-    health: list[CheckinHealth] = Field(default_factory=list, description="one per mission the user leads")
+    review: list[str] = Field(default_factory=list, description="documents, decks, proposals or dashboards to look at, \"title: link\"")
+    health: list[CheckinHealth] = Field(default_factory=list, description="one per listed initiative project the user leads")
 
 
 @server.tool()

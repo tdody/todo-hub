@@ -476,7 +476,7 @@ def test_a_repo_path_in_a_worktree_adds_nothing_new(git_repo):
 
 def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     s = load_settings()                                   # a new config.toml
-    assert (s.client_side, s.dev_tools, s.client_target) == (True, True, 0)
+    assert (s.client_side, s.dev_tools, s.client_target, s.weekly_checkin, s.missions_initiative) == (True, True, 0, False, "")
     (tmp_home / "config.toml").write_text('[app]\nperiscope_url = "http://127.0.0.1:17374"\n')      # from before the keys
     assert load_settings().client_target == 50
     monkeypatch.setattr(cursor, "is_installed", lambda: True)
@@ -485,7 +485,8 @@ def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     meta = client.get("/api/meta").json()
     assert (meta["periscope"], meta["claude_code"]) == (True, True)
     body = client.put("/api/settings/sides", json={"dev_tools": False}).json()
-    assert body["sides"] == {"client_side": True, "dev_tools": False, "hours": False, "client_target": 50}
+    assert body["sides"] == {"client_side": True, "dev_tools": False, "hours": False,
+                             "weekly_checkin": False, "missions_initiative": "", "client_target": 50}
     assert "github" not in [x["key"] for x in body["sources"]] and not settings.github_reviews
     meta = client.get("/api/meta").json()
     assert (meta["periscope"], meta["claude_code"]) == (False, False)
@@ -497,10 +498,35 @@ def test_sides_turn_off_their_parts(tmp_home, git_repo, monkeypatch):
     (tmp_home / "config.toml").write_text("[app]\nclient_target = 150\n")       # out of range: the default
     assert load_settings().client_target == 50
     body = client.put("/api/settings/sides", json={"client_side": False, "client_target": 40}).json()
-    assert body["sides"] == {"client_side": False, "dev_tools": False, "hours": False, "client_target": 40}
+    assert body["sides"] == {"client_side": False, "dev_tools": False, "hours": False,
+                             "weekly_checkin": False, "missions_initiative": "", "client_target": 40}
     assert body["meeting_prep"] is False and load_settings().meeting_prep is False
     body = client.put("/api/settings/sides", json={"client_side": True, "dev_tools": True}).json()
     assert body["meeting_prep"] is True and "github" in [x["key"] for x in body["sources"]]     # back as they were
+
+
+def test_weekly_checkin_setting_and_initiatives(tmp_home):
+    s = load_settings()
+    assert s.weekly_checkin is False and s.missions_initiative == ""
+    (tmp_home / "config.toml").write_text('[linear]\nmissions_initiative = "Legacy Goals"\n[app]\nweekly_checkin = true\n')
+    s = load_settings()
+    assert s.weekly_checkin is True and s.missions_initiative == "Legacy Goals"
+
+    client, settings, _ = client_for()
+    inits = client.get("/api/initiatives")
+    assert inits.status_code == 200
+    assert [i["name"] for i in inits.json()] == ["2027 Goals", "Platform Modernization"]
+
+    body = client.put("/api/settings/sides", json={"weekly_checkin": True, "missions_initiative": "  2027 Goals  "}).json()
+    assert body["sides"]["weekly_checkin"] is True and body["sides"]["missions_initiative"] == "2027 Goals"
+    assert settings.weekly_checkin is True and settings.missions_initiative == "2027 Goals"
+    assert load_settings().missions_initiative == "2027 Goals"
+
+    # Clearing missions_initiative to "" overrides config.toml and groups by project
+    body = client.put("/api/settings/sides", json={"missions_initiative": ""}).json()
+    assert body["sides"]["missions_initiative"] == "" and load_settings().missions_initiative == ""
+    body = client.put("/api/settings/sides", json={"weekly_checkin": False}).json()
+    assert body["sides"]["weekly_checkin"] is False and load_settings().weekly_checkin is False
 
 
 def test_agent_defaults_and_config_toml(tmp_home):

@@ -281,10 +281,30 @@ class Linear:
                                "next": not done and all(x["done"] for x in milestones)})
         return by_project
 
+    def initiatives(self) -> list[dict]:
+        """Active and planned Linear initiatives, Active first then by name: [{id, name, status}]."""
+        nodes = self._paginate(
+            """
+            query($after: String) {
+              initiatives(first: 100, after: $after) {
+                nodes { id name status }
+                pageInfo { hasNextPage endCursor }
+              }
+            }
+            """,
+            ["initiatives"],
+        )
+        keep = [
+            {"id": n["id"], "name": n["name"], "status": n.get("status") or ""}
+            for n in nodes
+            if n.get("name") and str(n.get("status") or "").lower() != "completed"
+        ]
+        return sorted(keep, key=lambda i: (0 if i["status"].lower() == "active" else 1, i["name"].lower()))
+
     def initiative_projects(self, ref: str) -> list[dict]:
-        """Projects in an initiative, found by its name or id (``Q4 Missions``, or an id Linear
-        accepts): [{name, mine (I lead it), status}], canceled ones left out. [] when the initiative
-        isn't found or the query fails: the weekly check-in draft then groups by project instead."""
+        """Projects in an initiative, found by its name or id: [{name, mine (I lead it), status}],
+        canceled ones left out. [] when the initiative isn't found or the query fails: the weekly
+        check-in draft then groups by project instead."""
         fields = "projects(first: 100) { nodes { name lead { isMe } status { type name } } }"
         attempts = (
             (f"query($ref: String!) {{ initiative(id: $ref) {{ {fields} }} }}", lambda d: [d.get("initiative")]),

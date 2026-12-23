@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
+import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, Initiative, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -52,9 +52,9 @@ export function currentWorkday(): WorkdaySettings {
   return data?.workday ?? DEFAULT_WORKDAY;
 }
 
-/** Settings → You → Your work, once loaded; until then both sides are on, Hours is off and there is no target. */
+/** Settings → You → Your work, once loaded; until then both sides are on, Hours and Weekly check-in are off and there is no target. */
 export function currentSides(): Sides {
-  return data?.sides ?? { client_side: true, dev_tools: true, hours: false, client_target: 0 };
+  return data?.sides ?? { client_side: true, dev_tools: true, hours: false, weekly_checkin: false, missions_initiative: "", client_target: 0 };
 }
 
 /** Settings → Notifications, once loaded; null before the first load so muted users are not notified at launch. */
@@ -78,6 +78,19 @@ function loadTeams(ctx: SettingsCtx) {
     .then((t) => { teams = t; })
     .catch((e) => { teamsError = e instanceof ApiError ? e.message : String(e); })
     .finally(() => { teamsLoading = false; ctx.rerender(); });
+}
+
+let initiatives: Initiative[] | null = null;
+let initiativesError = "";
+let initiativesLoading = false;
+
+function loadInitiatives(ctx: SettingsCtx) {
+  initiativesLoading = true;
+  initiativesError = "";
+  api.initiatives()
+    .then((list) => { initiatives = list; })
+    .catch((e) => { initiativesError = e instanceof ApiError ? e.message : String(e); })
+    .finally(() => { initiativesLoading = false; ctx.rerender(); });
 }
 
 let agentStatuses: Record<AgentProvider, AgentStatus> | null = null;
@@ -233,11 +246,36 @@ function youSection(ctx: SettingsCtx): HTMLElement {
   const sides = data!.sides;
   const setSides = (change: Partial<Sides>, done: string) =>
     void save("sides", ctx, async () => { const s = await api.setSides(change); ctx.metaChanged(); return s; }, done);
-  const side = (key: "client_side" | "dev_tools" | "hours", label: string, sub: string) =>
+  const side = (key: "client_side" | "dev_tools" | "hours" | "weekly_checkin", label: string, sub: string) =>
     h("label", { class: "set-side", title: sub },
       h("input", { type: "checkbox", class: "set-check", checked: sides[key], disabled: busy === "sides", "data-focus": `side-${key}`,
         onchange: () => setSides({ [key]: !sides[key] }, `${label} ${sides[key] ? "off" : "on"}.`) }),
       h("span", {}, h("b", {}, label), h("span", { class: "set-sub" }, ` · ${sub}`)));
+  if (sides.weekly_checkin && !initiatives && !initiativesLoading && !initiativesError) loadInitiatives(ctx);
+  const initiativeRow = (): HTMLElement | "" => {
+    if (!sides.weekly_checkin) return "";
+    const saved = sides.missions_initiative;
+    if (initiatives) {
+      const matched = saved ? initiatives.find((i) => i.id === saved || i.name.toLowerCase() === saved.toLowerCase()) : undefined;
+      const selected = matched ? matched.name : saved;
+      const opts: [string, string][] = [
+        ["", "None (group by project)"],
+        ...(selected && !matched ? [[selected, `${selected} (not found in Linear)`] as [string, string]] : []),
+        ...initiatives.map((i): [string, string] => [
+          i.name,
+          i.status && i.status.toLowerCase() !== "active" ? `${i.name} (${i.status})` : i.name,
+        ]),
+      ];
+      return h("div", { class: "set-row-inline set-target" },
+        h("span", { class: "set-sub" }, "Initiative"),
+        setSelect("sides", "Weekly check-in initiative", selected, opts,
+          (v) => setSides({ missions_initiative: v }, v ? `Weekly check-in initiative: ${v}.` : "Weekly check-in will group by project.")));
+    }
+    return h("div", { class: "set-row-inline set-target" },
+      h("span", { class: "set-sub" }, initiativesLoading ? "Reading initiatives from Linear…"
+        : `Linear has not answered, so initiatives can't be listed: ${initiativesError} `),
+      initiativesError ? h("button", { type: "button", class: "link-btn", onclick: () => loadInitiatives(ctx) }, "Try again") : "");
+  };
   return card("you", "You", `Whose tasks the sweep looks for. Each ${activeAgentName()} run starts with your name, then what you do.`, "",
     h("div", { class: "set-start-part" },
       h("div", { class: "set-label" }, "Name"),
@@ -255,7 +293,9 @@ function youSection(ctx: SettingsCtx): HTMLElement {
           (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
       side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor"),
       side("hours", "Hours", "an estimate of your hours by client, and a question in Wrap my day. TodoHub reads the prompts you typed "
-        + "in Claude Code's session files on this Mac; only matched Linear issue IDs are sent to Linear to look up each ticket, and prompt text stays on the Mac")),
+        + "in Claude Code's session files on this Mac; only matched Linear issue IDs are sent to Linear to look up each ticket, and prompt text stays on the Mac"),
+      side("weekly_checkin", "Weekly check-in", "a weekly summary drafted by each afternoon wrap-up, shaped by your sides and grouped by a Linear initiative or by project"),
+      initiativeRow()),
     field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
     field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")

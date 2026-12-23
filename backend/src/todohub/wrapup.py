@@ -1,20 +1,19 @@
-"""The wrap-up: Claude looks back on the day and drafts the weekly mission check-in.
+"""The wrap-up: looks back on the day and, when enabled, drafts a weekly check-in.
 
-The 4 PM sweep of a working day also writes the wrap-up, using what it just read; "Redo" in the app
-runs one on its own (``todohub sweep --wrapup``). Either way Claude only suggests: it saves the
+The afternoon sweep of a working day also writes the wrap-up, using what it just read; "Redo" in the app
+runs one on its own (``todohub sweep --wrapup``). Either way the agent only suggests: it saves the
 wrap-up with the ``report_wrapup`` tool, and nothing is carried, re-dated, closed or sent until
 the user clicks.
 
-What Claude writes:
+What it writes:
   - a short summary of the day (what moved, what's stuck, how the next day starts);
-  - a next step for each open item on the day's list (Claude's picks, then the rest of Today):
+  - a next step for each open item on the day's list (the morning's picks, then the rest of Today):
     carry it to the next working day, move its due date, ask someone (a message to copy), or close
-    it when what Claude read shows it's done;
+    it when what it read shows it's done;
   - the issue to start the next working day with (the next morning's plan sees it);
-  - a few lines on what got done today, kept for the week;
-  - the week's mission check-in draft (work by mission, next week, deliverables to review, health
-    of the missions the user leads), rebuilt each day from the week so far. The user pastes it into the
-    /mission-checkin skill, which posts the words as they are.
+  - when weekly check-in is on (Settings → You): short notes on what got done today, and the week's
+    check-in draft (accomplishments by initiative project or project, next week, deliverables to
+    review, health of projects the user leads), rebuilt each day from the week so far.
 """
 
 from __future__ import annotations
@@ -80,11 +79,12 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
             except LinearError as exc:
                 log.warning("No due-date history for the wrap-up: %s", exc)
                 slips = {}
-            try:
-                missions = client.initiative_projects(settings.missions_initiative) if settings.missions_initiative else []
-            except (LinearError, KeyError, TypeError) as exc:
-                log.warning("Couldn't read the missions initiative: %s", exc)
-                missions = []
+            missions: list[dict] = []
+            if settings.weekly_checkin and settings.missions_initiative:
+                try:
+                    missions = client.initiative_projects(settings.missions_initiative)
+                except (LinearError, KeyError, TypeError) as exc:
+                    log.warning("Couldn't read the weekly check-in initiative: %s", exc)
         finally:
             client.close()
     except (LinearError, RuntimeError, httpx.HTTPError) as exc:
@@ -130,7 +130,8 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         "agenda_today": agendas.get(day), "agenda_next": agendas.get(nxt.isoformat()),
         "missions": missions, "initiative": settings.missions_initiative, "notes": notes,
         "client_done": sum(1 for i in done if i["list"] == "client"), "done": len(done),
-        "client_side": settings.client_side,
+        "client_side": settings.client_side, "dev_tools": settings.dev_tools,
+        "weekly_checkin": settings.weekly_checkin,
     }
 
 
@@ -148,12 +149,62 @@ def _events(agenda: list[dict] | None) -> str:
                      for e in agenda) or "  (no meetings)"
 
 
+def _accomplishment_rules(client_side: bool, dev_tools: bool) -> tuple[str, str, str]:
+    """What counts, plain-language guidance, and review guidance for the weekly check-in, shaped by the user's sides."""
+    parts: list[str] = []
+    if dev_tools:
+        parts.append(
+            "**Shipped work**: code, fixes, or systems that shipped (merged, released, or live), "
+            "described by what they change for users or the team, not how they work."
+        )
+    if client_side:
+        parts.append(
+            "**Client outcomes**: deliverables handed over, renewals or deals progressed or closed, "
+            "key client meetings with concrete outcomes, decks or analyses delivered, or client issues resolved."
+        )
+    if dev_tools:
+        parts.append("**Internal outcomes**: finished designs, docs, decisions, or project milestones.")
+        leave_out = (
+            "Leave out routine check-ins, prep, casual emails and Slack replies, reviewing someone else's work "
+            "without a completed outcome, minor admin, and work that only started."
+        )
+        plain = (
+            "no pull request numbers or links, no repository, branch, function, table or API names, "
+            "no internal jargon. Say what changed and who it helps, e.g. \"Checkout now retries timed-out "
+            "payments automatically, cutting failed orders (ENG-123)\" rather than \"Merged retry middleware\". "
+            "Keep the Linear issue identifier in parentheses at the end of each line."
+        )
+        review = (
+            "documents, decks or dashboards {first_name} finished this week that the reader should look at, "
+            "each \"title: link\". Never a pull request or code link. Empty if none."
+        )
+    else:
+        parts.append(
+            "**Key outcomes**: finished decks, memos, plans, decisions, partner or leadership meetings with "
+            "concrete outcomes, or operational milestones."
+        )
+        leave_out = (
+            "Leave out routine scheduling, casual emails and Slack replies, minor admin, and work that only started."
+        )
+        plain = (
+            "concrete outcomes, what moved forward and who it helps, no internal jargon. "
+            "Keep the Linear issue identifier in parentheses at the end of each line."
+        )
+        review = (
+            "documents, decks, proposals or dashboards {first_name} finished this week that the reader should "
+            "look at, each \"title: link\". Empty if none."
+        )
+    return " ".join(parts) + " " + leave_out, plain, review
+
+
 def section(ctx: dict, first_name: str) -> str:
     """The "wrap up the day" part of the prompt."""
     today: date = ctx["today"]
     nxt: date = ctx["next_day"]
     next_name = nxt.strftime("%A")
     friday = today.weekday() == 4
+    checkin_on = bool(ctx.get("weekly_checkin"))
+    dev_tools = bool(ctx.get("dev_tools", True))
 
     rows = []
     for i in ctx["still_open"]:
@@ -168,22 +219,77 @@ def section(ctx: dict, first_name: str) -> str:
                  + "\n".join(f"  - {x['identifier']}: {x.get('why', '')}" for x in p.get("picks", []))
                  if p else "No plan was made this morning.")
     done_today = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']}" for i in ctx["done_today"]) or "  (none yet)"
-    done_week = "\n".join(
-        f"  - {i['identifier']} {_tag(i)} {i['title']} (closed {stats.local_date(i['completed_at']).strftime('%a')})"
-        for i in ctx["done_week"]) or "  (none)"
-    notes = "\n".join(f"  - {datetime.fromisoformat(d).strftime('%a')}: " + " / ".join(n) for d, n in ctx["notes"]) or "  (none)"
-    upcoming = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']} | {plan._due_note(i.get('due_date'), today)} | {i['state']['name']}"
-                         for i in ctx["upcoming"]) or "  (none)"
-    if ctx["missions"]:
-        missions = "\n".join(f"  - {m['name']}" + (f" ({first_name} leads it: give its health)" if m["mine"] else "")
-                             + (f" [{m['status']}]" if m.get("status") else "") for m in ctx["missions"])
-        missions_note = f"Missions (projects in the \"{ctx['initiative']}\" initiative):\n{missions}"
-    else:
-        missions_note = (f"The \"{ctx['initiative']}\" missions couldn't be read from Linear. Group the work by "
-                         "each issue's project name, and leave `health` empty.")
     balance = plan.week_balance(ctx)
-    week_word = (f"Today is the last working day of the week, so this is the draft {first_name} will paste."
-                 if friday else "The week isn't over: write it as the week so far; it's rebuilt each day.")
+
+    checkin_spec = ""
+    checkin_data = ""
+    if checkin_on:
+        done_week = "\n".join(
+            f"  - {i['identifier']} {_tag(i)} {i['title']} (closed {stats.local_date(i['completed_at']).strftime('%a')})"
+            for i in ctx["done_week"]) or "  (none)"
+        notes = "\n".join(f"  - {datetime.fromisoformat(d).strftime('%a')}: " + " / ".join(n) for d, n in ctx["notes"]) or "  (none)"
+        upcoming = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']} | {plan._due_note(i.get('due_date'), today)} | {i['state']['name']}"
+                             for i in ctx["upcoming"]) or "  (none)"
+        initiative = (ctx.get("initiative") or "").strip()
+        if ctx["missions"]:
+            missions = "\n".join(f"  - {m['name']}" + (f" ({first_name} leads it: give its health)" if m["mine"] else "")
+                                 + (f" [{m['status']}]" if m.get("status") else "") for m in ctx["missions"])
+            missions_note = f"Projects in the \"{initiative}\" initiative:\n{missions}"
+            group_rule = (
+                "groups, one per initiative project (use the project names below exactly; accomplishments that are "
+                "in none of them go in one group named \"Other\"). Each group lists those lines. A project with no "
+                "accomplishment this week gets no group. Use the closed issues, the notes from earlier days and what "
+                "you read."
+            )
+            health_rule = (
+                f"for each listed project {first_name} leads, `status` (on_track, at_risk or off_track) and `why` in "
+                f"one plain sentence, which {first_name} confirms or changes."
+            )
+        elif initiative:
+            missions_note = (f"The \"{initiative}\" initiative couldn't be read from Linear (or has no active projects). "
+                             "Group the work by each issue's project name (or \"Other\"), and leave `health` empty.")
+            group_rule = (
+                "groups, one per project name (accomplishments with no project go in one group named \"Other\"). "
+                "Each group lists those lines. Use the closed issues, the notes from earlier days and what you read."
+            )
+            health_rule = "leave empty because no initiative projects were loaded."
+        else:
+            missions_note = ("No initiative is selected. Group the work by each issue's project name "
+                             "(and \"Other\" for work with no project), and leave `health` empty.")
+            group_rule = (
+                "groups, one per project name (accomplishments with no project go in one group named \"Other\"). "
+                "Each group lists those lines. Use the closed issues, the notes from earlier days and what you read."
+            )
+            health_rule = "leave empty because no initiative is selected."
+
+        what_counts, plain_rule, review_rule = _accomplishment_rules(bool(ctx["client_side"]), dev_tools)
+        week_word = (f"Today is the last working day of the week, so this is the draft {first_name} will share."
+                     if friday else "The week isn't over: write it as the week so far; it's rebuilt each day.")
+        checkin_spec = (
+            f"- `notes`: zero to three short first-person lines on what {first_name} accomplished today, each naming the "
+            "issue identifier. Accomplishments only, as defined under `checkin`; leave it empty on a day without "
+            "one. Kept for the week's check-in.\n"
+            f"- `checkin`: {first_name}'s weekly check-in draft, Monday to today, rebuilt from scratch, for a broad "
+            f"audience that isn't necessarily technical. Write in {first_name}'s voice, first person, plain and short, "
+            "no hype, nothing you can't back up, so that anyone at the company understands every line.\n"
+            f"  - What counts: real accomplishments only. {what_counts}\n"
+            f"  - Plain language: {plain_rule}\n"
+            f"  - `work`: {group_rule}\n"
+            f"  - `next_week`: short plain lines with identifiers: the results {first_name} expects to deliver by next "
+            "Friday (from what's open and due, or in flight), worded the same way.\n"
+            f"  - `review`: {review_rule.format(first_name=first_name)}\n"
+            f"  - `health`: {health_rule}\n"
+            f"  {week_word}\n"
+            f"Don't write how the week went, help needed, highlights or shoutouts: {first_name} writes those.\n"
+        )
+        checkin_data = (
+            f"\n\nClosed this week:\n{done_week}\n\n"
+            f"Notes from earlier wrap-ups this week:\n{notes}\n\n"
+            f"Open and due by next Friday, or in progress:\n{upcoming}\n\n"
+            f"{missions_note}"
+        )
+    else:
+        checkin_spec = "Weekly check-in is off: omit `notes` and `checkin` when calling `report_wrapup`.\n"
 
     return (
         f"### Wrap up the day ({today.strftime('%A %Y-%m-%d')})\n"
@@ -203,47 +309,14 @@ def section(ctx: dict, first_name: str) -> str:
         "characters, from what you read (\"Rerun the export with the new bins\"). The next morning's cover shows it.\n"
         f"- `start_with`: the one open issue to start {next_name} with, and `why` in one sentence. "
         f"{next_name}'s morning plan will see it.\n"
-        f"- `notes`: zero to three short first-person lines on what {first_name} accomplished today, each naming the "
-        "issue identifier. Accomplishments only, as defined under `checkin`; leave it empty on a day without "
-        "one. Kept for the week's check-in.\n"
-        f"- `checkin`: {first_name}'s weekly mission check-in draft, Monday to today, rebuilt from scratch, which {first_name} "
-        "pastes into a check-in that posts the words exactly as written, and the main reader is a leader who "
-        f"isn't technical. Write in {first_name}'s voice, first person, plain and short, no hype, nothing you can't back "
-        "up, so that anyone at the company understands every line.\n"
-        "  - What counts: real accomplishments only. **Releases**: code that shipped (merged and released, or "
-        "live), described by what it does for clients or the team, not how it works. "
-        + ("**Client results**: something a client received or a result they got (scores or a model delivered, an "
-           "analysis handed over, a lift or match rate). " if ctx["client_side"] else "")
-        + "Leave out meetings, calls, prep, emails and Slack replies, sharing a "
-        "deck, reviewing someone else's work, internal admin, and work that only started.\n"
-        "  - Plain language: no pull request numbers or links, no repository, branch, function, table or "
-        "API names, no acronyms a salesperson wouldn't know. Say what changed and who it helps, e.g. "
-        "\"Reports now show how confident each score is, so clients can see which predictions to "
-        "trust (ENG-123)\" rather than \"Shipped calibration diagnostics\". Keep the Linear issue identifier "
-        "in parentheses at the end of each line: the check-in uses it to file the line under the right "
-        "mission.\n"
-        "  - `work`: groups, one per mission (use the mission names below exactly; accomplishments that are "
-        "in no mission go in one group named \"Other\"). Each group lists those lines. A mission with no "
-        "accomplishment this week gets no group. Use the closed issues, the notes from earlier days and what "
-        "you read.\n"
-        f"  - `next_week`: short plain lines with identifiers: the results {first_name} expects to deliver by next "
-        "Friday (from what's open and due, or in flight), worded the same way.\n"
-        f"  - `review`: documents, decks or dashboards {first_name} finished this week that the reader should look at, "
-        "each \"title: link\". Never a pull request or code link. Empty if none.\n"
-        f"  - `health`: for each mission {first_name} leads, `status` (on_track, at_risk or off_track) and `why` in one "
-        f"plain sentence, which {first_name} confirms or changes.\n"
-        f"  {week_word}\n"
-        f"Don't write how the week went, help needed, highlights or shoutouts: {first_name} writes those.\n"
+        f"{checkin_spec}"
         "You may open a Slack thread, email or Grain meeting to check an item (read-only). Wrapping up never "
         "adds candidates.\n\n"
         f"{plan_text}\n\n"
         f"Done today:\n{done_today}\n\n"
         f"Still open (today's list):\n{still_open}\n\n"
         f"Today's meetings:\n{_events(ctx['agenda_today'])}\n\n"
-        f"{next_name}'s meetings:\n{_events(ctx['agenda_next'])}\n\n"
-        + (f"{balance}\n\n" if balance else "") +
-        f"Closed this week:\n{done_week}\n\n"
-        f"Notes from earlier wrap-ups this week:\n{notes}\n\n"
-        f"Open and due by next Friday, or in progress:\n{upcoming}\n\n"
-        f"{missions_note}"
+        f"{next_name}'s meetings:\n{_events(ctx['agenda_next'])}"
+        + (f"\n\n{balance}" if balance else "")
+        + checkin_data
     )

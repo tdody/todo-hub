@@ -243,7 +243,14 @@ class FakeLinear:
         self.fetched = getattr(self, "fetched", 0) + 1
         return b"\x89PNG", "image/png"
 
+    def initiatives(self):
+        return list(getattr(self, "initiative_list", [
+            {"id": "init-1", "name": "2027 Goals", "status": "Active"},
+            {"id": "init-2", "name": "Platform Modernization", "status": "Planned"},
+        ]))
+
     def initiative_projects(self, ref):
+        self.initiative_asked = getattr(self, "initiative_asked", []) + [ref]
         return getattr(self, "missions", [])
 
     def due_date_history(self):

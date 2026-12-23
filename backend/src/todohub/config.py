@@ -79,7 +79,7 @@ waiting_state = "Pending"  # status for "waiting on someone" items
 done_state = "Done"        # completed status for Mark done, ticked sub-issues and approved closes
 followup_days = 3          # working days before a "waiting on" item comes due
 default_priority = 4       # 0 none, 1 urgent, 2 high, 3 medium, 4 low
-missions_initiative = "Q4 Missions"   # the initiative your missions live in (weekly check-in draft)
+missions_initiative = ""   # Linear initiative name or id for the weekly check-in (blank groups by project)
 
 # Your team's Linear labels -> task type (code, analysis, model, review, meeting, email,
 # writing, admin). Checked before the title. Bug, Feature and Improvement are built in.
@@ -120,6 +120,7 @@ port = 8765
 client_side = true
 dev_tools = true
 hours = false
+weekly_checkin = false     # draft a weekly check-in during the afternoon wrap-up (Settings → You)
 client_target = 0          # the % of the issues you close that should be client work; 0 = no target
 client_logos = false       # look up client site icons on the web (Google and DuckDuckGo); off by default
 # Daylight theme: where sunset is worked out. Leave the coordinates out to use the city your
@@ -182,7 +183,7 @@ class Settings:
     done_state: str = "Done"
     followup_days: int = 3
     default_priority: int = 4
-    missions_initiative: str = "Q4 Missions"
+    missions_initiative: str = ""
     label_types: dict[str, str] = field(default_factory=dict)
     agent: str = "claude"
     claude_path: str = "claude"
@@ -209,6 +210,7 @@ class Settings:
     client_side: bool = True         # Settings → You: off, no Client tab, balance or meeting prep; every issue is Internal
     dev_tools: bool = True           # Settings → You: off, no Pull requests, review cards or coding agents
     hours: bool = False              # Settings → You: on, TodoHub estimates your hours from Claude Code's session files
+    weekly_checkin: bool = False     # Settings → You: on, the afternoon wrap-up drafts a weekly check-in
     client_target: int = 50          # % of closed issues that should be client work; 0 = none. A new config.toml says 0
     client_logos: bool = False       # Settings → Appearance: look up client logos on the web; off uses only cached files
     max_cards: int = 15
@@ -373,7 +375,7 @@ def load_settings() -> Settings:
     s.done_state = linear.get("done_state", s.done_state)
     s.followup_days = int(linear.get("followup_days", s.followup_days))
     s.default_priority = int(linear.get("default_priority", s.default_priority))
-    s.missions_initiative = str(linear.get("missions_initiative", s.missions_initiative))
+    s.missions_initiative = str(linear.get("missions_initiative", s.missions_initiative)).strip()
     s.label_types = {k.lower(): v for k, v in linear.get("label_types", {}).items()}
     agent = sweep.get("agent")
     if isinstance(agent, str) and agent.strip() in VALID_AGENTS:
@@ -423,6 +425,7 @@ def load_settings() -> Settings:
     s.client_side = bool(app.get("client_side", s.client_side))
     s.dev_tools = bool(app.get("dev_tools", s.dev_tools))
     s.hours = bool(app.get("hours", s.hours))
+    s.weekly_checkin = bool(app.get("weekly_checkin", s.weekly_checkin))
     s.client_target = _percent(app.get("client_target"), s.client_target)
     s.daylight_place = str(app.get("daylight_place", s.daylight_place))
     s.daylight_latitude = _coord(app.get("daylight_latitude"), 90)
@@ -624,9 +627,11 @@ def apply_overrides(s: Settings, data: dict) -> None:
         }
     sides = data.get("sides")
     if isinstance(sides, dict):          # Settings → You → Your work
-        for key in ("client_side", "dev_tools", "hours"):
+        for key in ("client_side", "dev_tools", "hours", "weekly_checkin"):
             if isinstance(sides.get(key), bool):
                 setattr(s, key, sides[key])
+        if isinstance(sides.get("missions_initiative"), str):
+            s.missions_initiative = sides["missions_initiative"].strip()[:120]
         s.client_target = _percent(sides.get("client_target"), s.client_target)
     notif = data.get("notifications")
     if isinstance(notif, dict):          # Settings → Notifications

@@ -1580,6 +1580,10 @@ def test_brief_has_the_wrapup_and_checkin_and_redo_starts_a_run(env):
     db.set_meta("wrapups", {today.isoformat(): {"day": today.isoformat(), "summary": "S", "items": []}})
     db.set_meta("checkins", {week: {"week": week, "work": [], "next_week": [], "review": [], "health": []}})
     b = client.get("/api/brief").json()
+    # Weekly check-in is off by default, so saved check-ins stay hidden until enabled
+    assert b["wrapup"]["summary"] == "S" and b["checkin"] is None
+    assert client.put("/api/settings/sides", json={"weekly_checkin": True}).status_code == 200
+    b = client.get("/api/brief").json()
     assert b["wrapup"]["summary"] == "S" and b["checkin"]["week"] == week
     assert client.post("/api/wrapup").status_code == 202 and launched[-1] == ["--wrapup"]
     run_id = db.start_run("wrapup", "x")
