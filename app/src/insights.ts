@@ -9,6 +9,7 @@ import type { HoursCtx } from "./hours";
 import { INTERNAL, itemSource, NO_TICKET, reportByClient, reportLead, tenths } from "./hours-rows";
 import { addDays, monday, periodOf, weeksBetween, weeksOf } from "./insights-range";
 import { linesByRepo, scaleTop } from "./insights-lines";
+import { signalLabel, summarizeSignals, topReasonSummary } from "./insights-signals";
 import type { Period, Range, Weeks } from "./insights-range";
 import { localToday } from "./issues";
 import { currentSides } from "./settings";
@@ -220,6 +221,40 @@ function reasonBars(a: ApprovalStats): Node {
     h("div", { class: "reason" }, h("span", {}, REASONS[k] ?? k),
       h("span", { class: "reason-bar", style: `width:${Math.max(4, (v / max) * 100)}%` }),
       h("span", { class: "muted small" }, String(v)))));
+}
+
+function topReasonCell(dropped: number, reasons: Record<string, number>): HTMLElement {
+  const top = topReasonSummary(dropped, reasons, REASONS);
+  if (!top) return h("td", { class: "muted" }, "–");
+  return h("td", { title: top.title },
+    top.label, top.share ? h("span", { class: "muted small" }, ` ${top.share}`) : "");
+}
+
+function signalTable(a: ApprovalStats): Node {
+  const rows = a.signals ?? [];
+  if (!rows.length) return h("p", { class: "muted small" }, "No decisions yet.");
+  const all = summarizeSignals(rows);
+  return h("div", { class: "tbl-wrap" }, h("table", { class: "stats by-signal" },
+    h("thead", {}, h("tr", {},
+      h("th", {}, "Signal"),
+      h("th", { class: "num" }, "Approved"),
+      h("th", { class: "num" }, "Dropped"),
+      h("th", { class: "num" }, "Rate"),
+      h("th", {}, "Top drop reason"))),
+    h("tbody", {},
+      ...rows.map((r) => h("tr", {},
+        h("td", {}, signalLabel(r.signal)),
+        h("td", { class: "num" }, String(r.approved)),
+        h("td", { class: "num" }, String(r.dropped)),
+        h("td", { class: "num" }, pct(r.rate)),
+        topReasonCell(r.dropped, r.drop_reasons))),
+      h("tr", { class: "total" },
+        h("td", {}, "All"),
+        h("td", { class: "num" }, String(all.approved)),
+        h("td", { class: "num" }, String(all.dropped)),
+        h("td", { class: "num" }, pct(all.rate)),
+        topReasonCell(all.dropped, all.drop_reasons))),
+  ));
 }
 
 // ---- runs ---------------------------------------------------------------------------------------
@@ -554,10 +589,14 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
       then.all ? ` ${pct(then.rate)} in the ${w.weeks} weeks before.` : ""),
     rateChart("Weekly approval rate, all sources", a.weeks.map((wk) => ({ week: wk.week, rate: wk.sources.all.rate,
       tip: wk.sources.all.rate === null ? "no decisions" : `${pct(wk.sources.all.rate)} (${wk.sources.all.approved} kept, ${wk.sources.all.dropped} dropped)` }))),
-    more("approval", "By source and why you dropped",
+    more("approval", "By source, signal, and why you dropped",
       h("div", { class: "two-col" },
         h("div", {}, h("h3", {}, "By source, the last 4 weeks shown"), approvalTable(a)),
         h("div", {}, h("h3", {}, "Why you dropped"), reasonBars(a)),
+      ),
+      h("div", { class: "signal-breakdown" },
+        h("h3", {}, w.weeks === 1 ? "By signal, 1 week shown" : `By signal, all ${w.weeks} weeks shown`),
+        signalTable(a),
       )),
     h("p", { class: "muted small" }, "Approved ÷ (approved + dropped), for candidates decided that week. Captured notes aren't counted. "
       + "A candidate is client work when its card has a client label."),

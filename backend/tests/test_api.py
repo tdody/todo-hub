@@ -758,18 +758,37 @@ def test_stats_take_the_end_of_the_range(env):
     assert (fake.issue_dates_since[:10], fake.issue_dates_before[:10]) == ("2026-10-26", "2026-11-09")
     client.post(f"/api/candidates/{seed(db)}/drop", json={"reason": "noise"})          # decided now, after the range
     approval = client.get("/api/stats/approval?weeks=2&end=2026-11-04").json()["all"]
-    assert approval["drop_reasons"] == {} and approval["weeks"][1]["week"] == "2026-11-02"
+    assert approval["drop_reasons"] == {} and approval["signals"] == [] and approval["weeks"][1]["week"] == "2026-11-02"
     assert client.get("/api/stats/issues?end=soon").status_code == 422
 
 
 def test_approval_stats_for_each_list(env):
     client, db, *_ = env
-    a, b = seed(db), seed(db, title="Something else", client_label=None)
+    a = seed(db, signal="ask")
+    b = seed(db, title="Something else", client_label=None, signal="mention")
+    c = seed(db, title="Another mention", client_label=None, signal="mention")
+    manual = seed(db, title="Manual note", source="manual", signal="manual")
+    _, stale = db.add_candidate(None, source="linear", source_id="ENG-9:stale", title="Stale issue",
+                                signal="stale_close", kind="stale", target_issue="ENG-9")
     client.post(f"/api/candidates/{a}/approve")
     client.post(f"/api/candidates/{b}/drop", json={"reason": "noise"})
+    client.post(f"/api/candidates/{c}/drop", json={"reason": "noise"})
+    client.post(f"/api/candidates/{manual}/approve")
+    client.post(f"/api/candidates/{stale}/drop", json={"reason": "other"})
     body = client.get("/api/stats/approval?weeks=1").json()
     assert body["client"]["weeks"][0]["sources"]["all"] == {"approved": 1, "dropped": 0, "rate": 1.0}
-    assert body["dev"]["drop_reasons"] == {"noise": 1} and body["all"]["weeks"][0]["sources"]["all"]["rate"] == 0.5
+    assert body["client"]["signals"] == [
+        {"signal": "ask", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+    ]
+    assert body["dev"]["drop_reasons"] == {"noise": 2}
+    assert body["dev"]["signals"] == [
+        {"signal": "mention", "approved": 0, "dropped": 2, "rate": 0.0, "top_drop_reason": "noise", "drop_reasons": {"noise": 2}},
+    ]
+    assert body["all"]["weeks"][0]["sources"]["all"]["rate"] == round(1 / 3, 3)
+    assert body["all"]["signals"] == [
+        {"signal": "mention", "approved": 0, "dropped": 2, "rate": 0.0, "top_drop_reason": "noise", "drop_reasons": {"noise": 2}},
+        {"signal": "ask", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
+    ]
 
 
 def run_at(db, at, usd):

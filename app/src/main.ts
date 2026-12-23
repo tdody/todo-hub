@@ -11,6 +11,7 @@ import {
 } from "./display";
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
+import { SIGNAL_NAME } from "./insights-signals";
 import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
 import { inTauri, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
@@ -56,12 +57,6 @@ const PRIORITIES = [
 const SOURCE_NAME: Record<Source, string> = {
   slack: "Slack", gmail: "Email", grain: "Grain", calendar: "Calendar", linear: "Linear", github: "GitHub",
   hubspot: "HubSpot", manual: "Captured",
-};
-const SIGNAL_NAME = {
-  ask: "Asked of you", commitment: "You committed", action_item: "Action item", deadline: "Deadline", manual: "Your note",
-  waiting_on: "Waiting on", done: "Looks done", update: "Issue update", followup: "Follow up", meeting_prep: "Meeting prep",
-  review_request: "Review requested", mention: "Mentioned you",
-  stale_close: "Stale issue", stale_redate: "Slipped due date", stale_lower: "Stale priority", stale_ping: "Stale follow-up",
 };
 const DECIDED_PAGE = 50;                          // "Recently decided" rows shown at a time
 const SCHEDULE_HOURS = [8, 10, 12, 14, 16];     // until the settings load
