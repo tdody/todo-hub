@@ -402,13 +402,22 @@ def watched_section(
     by_ident = {i["identifier"]: i for i in (open_issues or [])}
     today_iso = (today or datetime.now(stats.local_tz()).date()).isoformat()
     seen_followups = existing_followups or set()
+    # Pick at most one non-merged originating Slack/Gmail thread per waiting-on issue to annotate,
+    # preferring a card originally created as kind='waiting' over a task later moved to Pending.
+    origin_idx: dict[str, int] = {}
+    for idx, w in enumerate(rows):
+        if w["source"] not in THREAD_SOURCES or w["linear_identifier"] == w.get("possible_duplicate"):
+            continue
+        ident = w["linear_identifier"]
+        if ident not in origin_idx or (w["kind"] == "waiting" and rows[origin_idx[ident]]["kind"] != "waiting"):
+            origin_idx[ident] = idx
 
-    def line(w: dict) -> str:
+    def line(idx: int, w: dict) -> str:
         ident = w["linear_identifier"]
         issue = by_ident.get(ident)
         is_waiting = (issue.get("state_name") == waiting_state) if (issue and issue.get("state_name")) else (w["kind"] == "waiting")
         note = ""
-        if w["source"] in THREAD_SOURCES and is_waiting and issue and issue.get("due_date"):
+        if origin_idx.get(ident) == idx and is_waiting and issue and issue.get("due_date"):
             due = issue["due_date"]
             if due <= today_iso:
                 if (ident, due) in seen_followups:
@@ -421,7 +430,7 @@ def watched_section(
             f"{w['title']} | approved {w['decided_at'][:10]} | {w['source']} {w['source_id']} | {w['source_url']}{note}"
         )
 
-    return "\n".join(line(w) for w in rows)
+    return "\n".join(line(idx, w) for idx, w in enumerate(rows))
 
 
 def replied_section(replied: list[dict] | None) -> str:
@@ -986,7 +995,7 @@ def recheck_pending(settings: Settings, db: DB, open_issues: list[dict]) -> int:
     except (LinearError, RuntimeError, httpx.HTTPError) as exc:
         log.warning("Couldn't read closed issues; skipping the handled check: %s", exc)
         return 0
-    return handled.recheck(db, open_issues, closed)
+    return handled.recheck(db, open_issues, closed, waiting_state=settings.waiting_state)
 
 
 def agenda_step(user: User, today: date, settings: Settings | None = None) -> str:

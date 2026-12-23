@@ -509,13 +509,21 @@ def test_approve_close_and_comment(env):
 
 def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home):
     from datetime import datetime as dt, timedelta
-    from todohub import stats
+    from todohub import gmail_draft, handled, stats
 
     settings = load_settings()
     db = DB(settings.db_path)
     today = dt.now(stats.local_tz()).date()
     overdue = (today - timedelta(days=2)).isoformat()
     expected_next = tools.add_working_days(today, settings.followup_days).isoformat()
+
+    # Original waiting-on card categorized as "analysis": approving a follow-up must NOT overwrite it to "email".
+    orig = tools.add_candidate(
+        db, None, source="gmail", source_id="msg18a1b2c3", source_url="",
+        title="Waiting on Sam: Q1 data", signal="waiting_on", why="Asked Sam", excerpt="Can you send Q1 data?",
+        category="analysis",
+    )["id"]
+    db.decide(orig, "approved", "ENG-7", "https://linear.app/x/ENG-7")
 
     fake = FakeLinear()
     fake.issues = [make_issue("ENG-7", "Waiting on Sam: Q1 data", state="Pending", due=overdue)]
@@ -525,12 +533,19 @@ def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home)
     }])
     draft_calls = []
 
-    def fake_draft(message_id: str, body: str) -> str:
-        draft_calls.append((message_id, body))
+    def fake_draft(message_id: str, body: str, followup: bool = False) -> str:
+        draft_calls.append((message_id, body, followup))
         return "https://mail.google.com/mail/u/0/#drafts/d123"
 
     app = create_app(settings, db, linear_factory=lambda: fake, draft_fn=fake_draft)
     client = TestClient(app)
+
+    # Verify real gmail_draft prompts address sent follow-ups to the To recipient (both Claude & Antigravity)
+    claude_fu = gmail_draft.draft_prompt("msg18a1b2c3", "Quick nudge!", followup=True)
+    assert "From, To, and Subject" in claude_fu and "To address(es)" in claude_fu
+    agy_fu = gmail_draft.agy_draft_prompt("msg18a1b2c3", followup=True)
+    assert "gmail readonly get msg18a1b2c3" in agy_fu and "--to" in agy_fu
+    assert "From address of that message, only" in gmail_draft.draft_prompt("msg18a1b2c3", "Reply", followup=False)
 
     cid = tools.propose_followup(
         db, None, source="gmail", source_id="msg18a1b2c3", source_url="",
@@ -538,10 +553,23 @@ def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home)
         why=f"Due {overdue} with no reply yet.", today=today,
     )["id"]
 
-    # Save as Gmail draft strips the #followup:<date> suffix so Gmail receives the real message ID
+    # Inbox candidate still shows "email" icon via categorization while stored category stays None
+    listed = {c["id"]: c for c in client.get("/api/candidates").json()}
+    assert listed[cid]["category"] == "email"
+
+    # Save as Gmail draft strips #followup:<date> and passes followup=True
     dr = client.post(f"/api/candidates/{cid}/reply-draft", json={"body": "Hi Sam, quick nudge on the Q1 data!"})
     assert dr.status_code == 200 and dr.json()["url"].endswith("#drafts/d123")
-    assert draft_calls == [("msg18a1b2c3", "Hi Sam, quick nudge on the Q1 data!")]
+    assert draft_calls == [("msg18a1b2c3", "Hi Sam, quick nudge on the Q1 data!", True)]
+
+    # handled.match flags a pending follow-up if the open issue left Pending or was already pushed later
+    fu_row = db.get_candidate(cid)
+    assert handled.match(
+        fu_row, [{"identifier": "ENG-7", "title": "Waiting on Sam: Q1 data", "state_name": "In Progress", "due_date": overdue}], []
+    )["how"] == "updated"
+    assert handled.match(
+        fu_row, [{"identifier": "ENG-7", "title": "Waiting on Sam: Q1 data", "state_name": "Pending", "due_date": expected_next}], []
+    )["how"] == "updated"
 
     # Approve moves Linear dueDate forward by followup_days working days (no new issue created)
     ap = client.post(f"/api/candidates/{cid}/approve", json={"reply_draft": "Hi Sam, quick nudge on the Q1 data!"})
@@ -550,6 +578,9 @@ def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home)
     assert fake.updated[-1] == ("id-ENG-7", {"dueDate": expected_next})
     assert ap.json()["issue"]["due_date"] == expected_next
     assert ap.json()["candidate"]["status"] == "approved" and ap.json()["candidate"]["kind"] == "followup"
+    # Linear issue preserves its original "analysis" category rather than getting overwritten to "email"
+    issues = {i["identifier"]: i for i in client.get("/api/issues").json()}
+    assert issues["ENG-7"]["category"] == "analysis"
     decided = {i["id"]: i for i in client.get("/api/decided").json()["items"]}
     assert decided[cid]["kind"] == "followup"
 
@@ -558,6 +589,14 @@ def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home)
     assert un.status_code == 200, un.text
     assert fake.updated[-1] == ("id-ENG-7", {"dueDate": overdue})
     assert un.json()["candidate"]["status"] == "pending"
+
+    # Guard: if Linear already has a later due date than next_due, approving keeps it with a warning
+    far_future = (today + timedelta(days=20)).isoformat()
+    fake.issues = [make_issue("ENG-7", "Waiting on Sam: Q1 data", state="Pending", due=far_future)]
+    updates_before = len(fake.updated)
+    ap_keep = client.post(f"/api/candidates/{cid}/approve")
+    assert ap_keep.status_code == 200 and len(fake.updated) == updates_before
+    assert any(far_future in w for w in ap_keep.json()["warnings"])
 
 
 def test_project_suggestion_flows_to_linear(env):

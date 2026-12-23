@@ -458,7 +458,6 @@ def propose_followup(
         kind="followup",
         target_issue=issue["identifier"],
         reply_draft=draft,
-        category="email",
     )
     return {"status": "added" if added else "already_in_queue", **({"id": cid} if cid else {})}
 

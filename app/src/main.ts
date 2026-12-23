@@ -1227,8 +1227,8 @@ function bulkBar(): HTMLElement | "" {
   return h("div", { class: "bulk" },
     h("span", {}, `${picked.length} selected`),
     left ? h("span", { class: "muted small" }, approvable
-      ? `${left} stale, linked, or new-label card${left === 1 ? "" : "s"} left out`
-      : "Decide stale, linked, and new-label cards one at a time") : "",
+      ? `${left} stale, follow-up, linked, or new-label card${left === 1 ? "" : "s"} left out`
+      : "Decide stale, follow-up, linked, and new-label cards one at a time") : "",
     unlisted ? h("span", { class: "muted small" },
       `${unlisted} for a team that Settings no longer lists: decide ${unlisted === 1 ? "it" : "them"} one at a time`) : "",
     where && h("span", { class: "muted small" }, where),
@@ -1584,7 +1584,8 @@ function handledWhen(iso: string | null | undefined): string {
 }
 
 function handledLine(hd: Handled): string {
-  const verb = hd.how === "opened" ? "was opened" : hd.how === "canceled" ? "was canceled" : "was closed";
+  const verb = hd.how === "opened" ? "was opened" : hd.how === "canceled" ? "was canceled"
+    : hd.how === "updated" ? "was updated" : "was closed";
   return `${hd.identifier} ${verb} ${handledWhen(hd.at)}`.trim();
 }
 

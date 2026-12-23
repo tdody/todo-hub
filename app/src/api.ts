@@ -148,7 +148,7 @@ export interface Handled {
   identifier?: string;
   title?: string;
   url?: string | null;
-  how?: "closed" | "canceled" | "opened";
+  how?: "closed" | "canceled" | "opened" | "updated";
   at?: string | null;
   why?: string;
   kept?: string[];

@@ -555,11 +555,31 @@ def test_one_source_check_leaves_other_sources_threads_alone(settings):
     assert urls["slack"] in argv[argv.index("-p") + 1] and full["status"] == "ok"
 
 
-def test_watched_section_annotates_overdue_waiting_and_skips_already_proposed():
+def test_watched_section_annotates_overdue_waiting_and_skips_already_proposed(tmp_path):
     from datetime import date
+    from todohub import tools
 
     today = date(2026, 12, 23)
+    db = DB(tmp_path / "todohub.db")
+    db.set_meta("open_issues", [
+        {"identifier": "ENG-4", "title": "Waiting on Kim: already nudged", "state_name": "Pending", "due_date": "2026-12-19"},
+    ])
+    # Seed pending, dropped, and null-due followup rows to verify db.followup_keys()
+    tools.propose_followup(
+        db, None, source="slack", source_id="C1:4", source_url="https://example.slack.com/archives/C1/p4",
+        target_issue="ENG-4", reply_draft="Quick check-in", why="Overdue", today=today,
+    )
+    db.add_candidate(None, source="slack", source_id="C1:null", source_url="https://example.slack.com/archives/C1/p0",
+                     title="Follow up null", signal="followup", kind="followup", target_issue="ENG-4", due_date=None)
+    keys = db.followup_keys(["ENG-1", "ENG-2", "ENG-3", "ENG-4", "ENG-5", "ENG-6", "ENG-7"])
+    assert keys == {("ENG-4", "2026-12-19")}
+
     watched = [
+        # Merged side-thread comes first (newer decided_at), originating waiting thread second:
+        # merged thread must NOT steal the follow-up annotation.
+        {"linear_identifier": "ENG-1", "title": "Extra note on Sam's file", "kind": "task",
+         "source": "slack", "source_id": "C1:99", "source_url": "https://example.slack.com/archives/C1/p99",
+         "decided_at": "2026-12-16T10:00:00+00:00", "possible_duplicate": "ENG-1"},
         {"linear_identifier": "ENG-1", "title": "Waiting on Sam: file", "kind": "waiting",
          "source": "slack", "source_id": "C1:1", "source_url": "https://example.slack.com/archives/C1/p1",
          "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
@@ -572,8 +592,11 @@ def test_watched_section_annotates_overdue_waiting_and_skips_already_proposed():
         {"linear_identifier": "ENG-4", "title": "Waiting on Kim: already nudged", "kind": "waiting",
          "source": "slack", "source_id": "C1:4", "source_url": "https://example.slack.com/archives/C1/p4",
          "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
-        {"linear_identifier": "ENG-5", "title": "Normal task", "kind": "task",
+        {"linear_identifier": "ENG-5", "title": "Waiting on Alex: moved out of Pending", "kind": "waiting",
          "source": "slack", "source_id": "C1:5", "source_url": "https://example.slack.com/archives/C1/p5",
+         "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
+        {"linear_identifier": "ENG-6", "title": "Waiting on Dana: grain meeting", "kind": "waiting",
+         "source": "grain", "source_id": "g1", "source_url": "https://grain.com/share/recording/1",
          "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
     ]
     open_issues = [
@@ -581,19 +604,25 @@ def test_watched_section_annotates_overdue_waiting_and_skips_already_proposed():
         {"identifier": "ENG-2", "state_name": "Pending", "due_date": "2026-12-23"},
         {"identifier": "ENG-3", "state_name": "Pending", "due_date": "2026-12-29"},
         {"identifier": "ENG-4", "state_name": "Pending", "due_date": "2026-12-19"},
-        {"identifier": "ENG-5", "state_name": "Todo", "due_date": "2026-12-18"},
+        {"identifier": "ENG-5", "state_name": "In Progress", "due_date": "2026-12-18"},
+        {"identifier": "ENG-6", "state_name": "Pending", "due_date": "2026-12-18"},
     ]
     text = sweep.watched_section(
-        watched, ["slack", "gmail"],
+        watched, ["slack", "gmail", "grain"],
         open_issues=open_issues, waiting_state="Pending", today=today,
-        existing_followups={("ENG-4", "2026-12-19")},
+        existing_followups=keys,
     )
-    by_id = {line.split()[1]: line for line in text.splitlines()}
-    assert "overdue" in by_id["ENG-1"] and "propose_followup" in by_id["ENG-1"]
+    lines = text.splitlines()
+    eng1_lines = [line for line in lines if line.startswith("  - ENG-1 ")]
+    assert len(eng1_lines) == 2
+    assert "propose_followup" not in eng1_lines[0]                               # merged side-thread not annotated
+    assert "overdue" in eng1_lines[1] and "propose_followup" in eng1_lines[1]    # originating waiting thread annotated
+    by_id = {line.split()[1]: line for line in lines if not line.startswith("  - ENG-1 ")}
     assert "due today" in by_id["ENG-2"] and "propose_followup" in by_id["ENG-2"]
     assert "propose_followup" not in by_id["ENG-3"]
     assert "follow-up already proposed" in by_id["ENG-4"] and "call propose_followup" not in by_id["ENG-4"]
-    assert "propose_followup" not in by_id["ENG-5"]
+    assert "propose_followup" not in by_id["ENG-5"]                              # moved out of Pending
+    assert "ENG-6" not in by_id                                                  # Grain never in watched_section
     assert "mcp__todo-db__propose_followup" in sweep.TODO_DB_TOOLS
 
 

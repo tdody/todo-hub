@@ -187,7 +187,7 @@ MIGRATIONS = {
     "team_key": "ALTER TABLE candidates ADD COLUMN team_key TEXT",
     "team_reason": "ALTER TABLE candidates ADD COLUMN team_reason TEXT",
 }
-KINDS = ("task", "waiting", "close", "comment", "stale")
+KINDS = ("task", "waiting", "close", "comment", "stale", "followup")
 # A source that a sweep stopped at the card limit (Settings.max_cards): not an error, and not read to the end, so the
 # next sweep reads it again from its last full read.
 CARD_LIMIT_DETAIL = "Stopped at the card limit: the next sweep reads on from here"
@@ -222,6 +222,11 @@ class DB:
             for column, sql in MIGRATIONS.items():
                 if column not in have:
                     c.execute(sql)
+            c.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_candidates_followup_once "
+                "ON candidates (target_issue, due_date) "
+                "WHERE kind = 'followup' AND target_issue IS NOT NULL AND due_date IS NOT NULL"
+            )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -713,11 +718,12 @@ class DB:
 
     def categories_by_identifier(self) -> dict[str, str]:
         """Task type of each Linear issue with an approved card, so lists show the same icon. A merge gives an issue
-        another card: the latest approval wins."""
+        another card: the latest approval wins. Action cards (close, comment, stale, followup) never overwrite it."""
         with self.connect() as c:
             rows = c.execute(
                 "SELECT linear_identifier, category FROM candidates "
-                "WHERE status = 'approved' AND linear_identifier IS NOT NULL AND category IS NOT NULL "
+                "WHERE status = 'approved' AND kind IN ('task', 'waiting') "
+                "AND linear_identifier IS NOT NULL AND category IS NOT NULL "
                 "ORDER BY decided_at").fetchall()
         return {r["linear_identifier"]: r["category"] for r in rows}
 

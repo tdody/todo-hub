@@ -106,6 +106,9 @@ def test_classify_all_four_suggestions_and_waiting_branches():
     assert c_pending["signal"] == "stale_ping" and "Waiting on someone for 21 days" in c_pending["why"]
     c_title = stale.classify(_issue("ENG-4B", "Waiting on Jordan: security review", updated_at=old, state_name="Todo"), None, "Pending", now)
     assert c_title["signal"] == "stale_ping"
+    # Waiting-on issues whose due date was bumped twice by follow-ups are NOT flagged as stale_redate
+    assert stale.classify(_issue("ENG-4C", "Waiting on Sam: file", updated_at=fresh, state_name="Pending"), slip, "Pending", now) is None
+    assert stale.classify(_issue("ENG-4D", "Waiting on Sam: file", updated_at=old, state_name="Pending"), slip, "Pending", now)["signal"] == "stale_ping"
 
     # Urgent / High untouched 14+ days -> stale_lower, storing actual issue priority
     c_urg = stale.classify(_issue("ENG-5", "Refactor cache", updated_at=old, priority=1), None, "Pending", now)

@@ -2,7 +2,7 @@ import pytest
 
 from todohub import tools
 from todohub.config import load_settings
-from todohub.db import CARD_LIMIT_DETAIL, DB
+from todohub.db import CARD_LIMIT_DETAIL, DB, KINDS
 
 
 @pytest.fixture
@@ -252,10 +252,20 @@ def test_propose_followup_validates_sources_due_date_and_dedup(db):
     )
     assert r1["status"] == "added"
     c1 = db.get_candidate(r1["id"])
-    assert c1["kind"] == "followup" and c1["signal"] == "followup" and c1["category"] == "email"
+    assert c1["kind"] == "followup" and c1["signal"] == "followup" and c1["category"] is None
+    assert "followup" in KINDS
     assert c1["target_issue"] == "ENG-10" and c1["due_date"] == "2026-12-18"
     assert c1["client_label"] == "Globex" and c1["source_id"] == "C1:10#followup:2026-12-18"
     assert c1["reply_draft"] == "Hey Sam, checking in on the lead export when you have a moment!"
+
+    # Partial unique index enforces at-most-one follow-up atomically at the DB layer even with a new source_id
+    added_raw, cid_raw = db.add_candidate(
+        None, source="gmail", source_id="different#followup:2026-12-18",
+        source_url="https://mail.google.com/mail/u/0/#all/different",
+        title="Follow up on ENG-10: another title", signal="followup",
+        due_date="2026-12-18", kind="followup", target_issue="ENG-10", reply_draft="dup",
+    )
+    assert added_raw is False and cid_raw is None
 
     # At most one follow-up per issue per follow-up date (even with a different source_id, or after drop/approve)
     dup = tools.propose_followup(

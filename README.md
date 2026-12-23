@@ -354,7 +354,7 @@ backend/src/todohub/
   sweep.py            sweep and capture runs: window, prompt, agent dispatch, results
   sweep_prompt.md     sweep instructions (edit to tune what counts as a task)
   capture_prompt.md   instructions for a pasted link
-  mcp_server.py       todo-db MCP server: is_seen, mark_seen, add_candidate, propose_close, propose_update, report_source_status
+  mcp_server.py       todo-db MCP server: is_seen, mark_seen, add_candidate, propose_close, propose_update, propose_followup, report_source_status
   tools.py            validation behind those tools
   sources.py          GitHub review requests and Linear mentions
   capture.py          typed notes and link routing

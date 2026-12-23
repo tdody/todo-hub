@@ -7,6 +7,7 @@ request must then carry it in the X-TodoHub-Token header.
 from __future__ import annotations
 
 import argparse
+import inspect
 import logging
 import os
 import re
@@ -1059,7 +1060,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             return ([handled.slim(i, group) for i in l.my_open_issues()],
                     [handled.slim(i, group) for i in l.my_closed_issues(since)])
         open_issues, closed = linear_call(fetch)
-        return {"flagged": handled.recheck(db, open_issues, closed)}
+        return {"flagged": handled.recheck(db, open_issues, closed, waiting_state=settings.waiting_state)}
 
     @app.post("/api/candidates/{cid}/keep", dependencies=auth)
     def keep_candidate(cid: int) -> dict:
@@ -1183,8 +1184,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 return updated_issue
             if c["kind"] == "followup":
                 next_due = tools.add_working_days(date.fromisoformat(today_str()), settings.followup_days).isoformat()
+                current_due = target.get("dueDate")
+                if current_due and current_due >= next_due:
+                    warnings.append(f"{target['identifier']} is already due {current_due}, so its due date was kept.")
+                    return target
                 updated_issue = l.update_issue(target["id"], {"dueDate": next_due})
-                undo["restore"] = {"dueDate": target.get("dueDate")}
+                undo["restore"] = {"dueDate": current_due}
                 return updated_issue
             undo["comments"].append(l.create_comment(target["id"], f"{c['comment']}\n\n{source_line(c)}"))
             return target
@@ -1476,7 +1481,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": updated, "issue": shape_issues([target])[0], "subtasks": created,
                 "warnings": warnings}
 
-    save_draft = draft_fn or (lambda message_id, body: gmail_draft.save_reply_draft(settings, message_id, body))
+    def call_save_draft(message_id: str, body: str, *, followup: bool) -> str:
+        if draft_fn is None:
+            return gmail_draft.save_reply_draft(settings, message_id, body, followup=followup)
+        if "followup" in inspect.signature(draft_fn).parameters:
+            return draft_fn(message_id, body, followup=followup)
+        return draft_fn(message_id, body)
 
     @app.post("/api/candidates/{cid}/reply-draft", dependencies=auth)
     def reply_draft(cid: int, body: ReplyDraftIn) -> dict:
@@ -1487,7 +1497,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         db.update_candidate(cid, reply_draft=body.body.strip())
         message_id = (c["source_id"] or "").split("#", 1)[0]
         try:
-            url = save_draft(message_id, body.body)
+            url = call_save_draft(message_id, body.body, followup=c["kind"] == "followup")
         except gmail_draft.DraftError as exc:
             raise HTTPException(502, str(exc))
         return {"url": url}

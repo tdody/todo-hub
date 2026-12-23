@@ -36,7 +36,8 @@ def slim(issue: dict, client_group: str = "client") -> dict:
     state = issue.get("state") or {}
     return {"identifier": issue["identifier"], "title": issue["title"], "url": issue.get("url"),
             "client": client_label_of(issue, client_group), "state_type": state.get("type"),
-            "state_name": state.get("name"), "created_at": issue.get("createdAt"),
+            "state_name": state.get("name"), "due_date": issue.get("dueDate"),
+            "created_at": issue.get("createdAt"), "updated_at": issue.get("updatedAt"),
             "closed_at": issue.get("completedAt") or issue.get("canceledAt") or issue.get("updatedAt")}
 
 
@@ -56,13 +57,25 @@ def _closed(issue: dict, why: str) -> dict:
             "how": how, "at": issue.get("closed_at"), "why": why}
 
 
-def match(c: dict, open_issues: list[dict], closed: list[dict]) -> dict | None:
+def match(c: dict, open_issues: list[dict], closed: list[dict], waiting_state: str = "Pending") -> dict | None:
     kept = set((c.get("handled") or {}).get("kept") or [])
     by_ident = {i["identifier"]: i for i in closed}
     for ident, why in ((c.get("target_issue"), "the issue this suggestion is about"),
                        (c.get("possible_duplicate"), "the possible duplicate")):
         if ident and ident in by_ident and ident not in kept:
             return _closed(by_ident[ident], why)
+    if c.get("kind") == "followup" and (ident := c.get("target_issue")) and ident not in kept:
+        open_by_ident = {i["identifier"]: i for i in open_issues}
+        if target := open_by_ident.get(ident):
+            state_name = target.get("state_name")
+            if state_name and waiting_state and state_name != waiting_state:
+                return {"identifier": target["identifier"], "title": target["title"], "url": target.get("url"),
+                        "how": "updated", "at": target.get("updated_at"),
+                        "why": f"moved to {state_name} in Linear"}
+            if c.get("due_date") and target.get("due_date") and target["due_date"] > c["due_date"]:
+                return {"identifier": target["identifier"], "title": target["title"], "url": target.get("url"),
+                        "how": "updated", "at": target.get("updated_at"),
+                        "why": f"due date already moved to {target['due_date']}"}
     best: tuple[float, dict | None] = (0.0, None)
     if c.get("kind") in ("task", "waiting"):
         for i in closed:
@@ -81,11 +94,11 @@ def match(c: dict, open_issues: list[dict], closed: list[dict]) -> dict | None:
     return best[1]
 
 
-def recheck(db: DB, open_issues: list[dict], closed: list[dict]) -> int:
+def recheck(db: DB, open_issues: list[dict], closed: list[dict], waiting_state: str = "Pending") -> int:
     """Update the ``handled`` flag on every pending candidate. Returns how many are flagged."""
     flagged = 0
     for c in db.list_candidates("pending"):
-        hit = match(c, open_issues, closed)
+        hit = match(c, open_issues, closed, waiting_state=waiting_state)
         kept = (c.get("handled") or {}).get("kept") or []
         new = {**hit, "kept": kept} if hit else ({"kept": kept} if kept else None)
         if new != c.get("handled"):

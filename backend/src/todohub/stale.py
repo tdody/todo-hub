@@ -116,7 +116,10 @@ def classify(issue: dict, slip: dict | None, waiting_state: str, now: datetime |
     """Return candidate fields for an open issue that needs a weekly check-in, or None."""
     age = age_days(issue.get("updated_at"), now)
     stale = age is not None and age >= STALE_DAYS
-    slipping = bool(slip and slip.get("count", 0) >= SLIP_MIN_COUNT)
+    waiting = _is_waiting(issue, waiting_state)
+    # Waiting-on issues advance their due date whenever a follow-up is sent, so don't misclassify
+    # those scheduled follow-up bumps as slipped commitments.
+    slipping = bool(slip and slip.get("count", 0) >= SLIP_MIN_COUNT) and not waiting
     if not stale and not slipping:
         return None
 
