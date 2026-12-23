@@ -500,6 +500,18 @@ export interface Sides {
   client_target: number;          // the % of closed issues that should be client work; 0 = no target
 }
 
+export type NotificationMode = "each" | "digest" | "off";
+
+/** Settings → Notifications: delivery mode, per-kind toggles, and daily digest hour (6..21). */
+export interface NotificationSettings {
+  mode: NotificationMode;
+  sweep: boolean;
+  morning: boolean;
+  evening: boolean;
+  source_fail: boolean;
+  digest_hour: number;
+}
+
 export interface AppSettings {
   sources: SettingsSource[];
   every_source: SourcePrompt;     // rules Claude reads after the prompts of all sources; empty by default
@@ -511,6 +523,7 @@ export interface AppSettings {
   slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
   meeting_prep: boolean;          // Settings → Sources → Calendar: a prep card for each meeting with people from outside
   sides: Sides;                   // Settings → You → Your work
+  notifications: NotificationSettings;  // Settings → Notifications
   linear: LinearSettings;
   start: StartSettings;
   agent: AgentSettings;
@@ -919,6 +932,8 @@ export const api = {
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
   setMeetingPrep: (meeting_prep: boolean) => call<AppSettings>("PUT", "/api/settings/meeting-prep", { meeting_prep }),
   setSides: (change: Partial<Sides>) => call<AppSettings>("PUT", "/api/settings/sides", change),
+  setNotifications: (change: Partial<NotificationSettings>) =>
+    call<AppSettings>("PUT", "/api/settings/notifications", change),
   setLinear: (change: Partial<LinearSettings>) => call<AppSettings>("PUT", "/api/settings/linear", change),
   /** The Linear teams you can see; it works when the saved team is gone. */
   teams: () => call<Team[]>("GET", "/api/teams"),
