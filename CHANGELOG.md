@@ -2,6 +2,14 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.24.0
+
+- **Working hours and lunch in Settings → Schedule:** set your workday start and end (default 8:30 AM–6:00 PM) and lunch length and start (default 1 h at 12:00 PM, or No lunch). Your morning plan, midday note, wrap-up, dusk view, weekday reminder notifications, Today's free time, and **Block time** defaults all follow these hours, and the schedule grid now marks the midday note sweep alongside the morning plan and wrap-up.
+- **Fit Today to free calendar time & Block free slots:** Today's daytime band shows the free time left before the end of your workday (without double-subtracting meetings that overlap lunch), and both the morning cover and daytime queue warn when estimated tasks exceed remaining free time. **Block time ▾** defaults to the next free gap long enough for the chosen duration (respecting meetings, lunch, working hours, and existing focus blocks), and **Block free slots…** lets you preview, adjust, re-pack, and place several unblocked Today tasks into free calendar slots at once (nothing is created until you click). Linear issue estimates are now passed to the morning planner too.
+- **Notification settings:** **Settings → Notifications** lets you choose **As they happen** (with separate toggles for **New tasks after a sweep**, **Morning brief**, **Evening wrap-up**, and **Failing sources**), **One daily digest** at a chosen hour, or **Off**. The menu bar always shows your Inbox count.
+- **HubSpot deals, renewals, and tasks:** sweeps now surface HubSpot deals and renewals closing in the next 30 days (including stage changes and closes on watched deals) and HubSpot tasks you own, alongside tickets and notes.
+- **Insights → Time:** refresh errors now stay visible in a warning banner even when cached rows are already shown.
+
 ## v0.23.0
 
 - **Time in Insights:** with **Hours** on, Insights has a **Time** tab: your hours by client for a week or a month, with tiles, the tickets and folders of each client, and what you confirmed in Wrap my day. **Belongs to…** gives the prompts of a folder, or of every folder around it, to a client. Click a day of the week to answer for that day. **Copy for the report** copies one line for each client.
