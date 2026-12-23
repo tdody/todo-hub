@@ -18,7 +18,7 @@ log = logging.getLogger("todohub.linear")
 API_URL = "https://api.linear.app/graphql"
 
 ISSUE_FIELDS = """
-    id identifier title url branchName priority dueDate createdAt updatedAt completedAt canceledAt
+    id identifier title url branchName priority estimate dueDate createdAt updatedAt completedAt canceledAt
     state { id name type }
     project { id name }
     projectMilestone { id name }
@@ -703,6 +703,7 @@ def shape_issue(issue: dict, settings: Settings) -> dict:
         "title": issue["title"],
         "url": issue["url"],
         "priority": issue["priority"],
+        "estimate": issue.get("estimate"),
         "due_date": issue["dueDate"],
         "created_at": issue["createdAt"],
         "updated_at": issue["updatedAt"],

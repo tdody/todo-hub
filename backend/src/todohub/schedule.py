@@ -9,9 +9,7 @@ import sys
 from pathlib import Path
 
 from .config import Settings
-from .plan import PLAN_END_HOUR, PLAN_START_HOUR
 from .selfcmd import self_command
-from .wrapup import WRAPUP_HOUR
 
 LABEL = "com.todohub.sweep"
 WEEKDAYS = (1, 2, 3, 4, 5)   # launchd: 0 and 7 are Sunday
@@ -89,13 +87,15 @@ def uninstall() -> None:
 
 
 def describe(settings: Settings, is_installed: bool | None = None) -> dict:
-    """The schedule as the Settings page shows it, with the runs that bring the plan and wrap-up."""
+    """The schedule as the Settings page shows it, with the runs that bring the plan, note, and wrap-up."""
     hours = settings.schedule_hours()
+    w = settings.workday_windows()
     return {
         "every": settings.schedule_every, "start": settings.schedule_start, "end": settings.schedule_end,
         "days": settings.schedule_days, "hours": hours,
-        "plan_hour": next((h for h in hours if PLAN_START_HOUR <= h < PLAN_END_HOUR), None),
-        "wrapup_hour": next((h for h in hours if h >= WRAPUP_HOUR), None),
+        "plan_hour": next((h for h in hours if w["plan_start_hour"] <= h < w["plan_end_hour"]), None),
+        "note_hour": next((h for h in hours if w["note_hour"] <= h < w["wrapup_hour"]), None),
+        "wrapup_hour": next((h for h in hours if h >= w["wrapup_hour"]), None),
         "installed": installed() if is_installed is None else is_installed,
         "supported": supported(),
     }

@@ -1,6 +1,6 @@
 // Notification rules and copy, free of DOM and Tauri APIs so node --test can test every branch
 // (app/test/notifications.test.ts). Uses type-only imports from ./api, which Node strips.
-import type { Candidate, NotificationSettings, Run, Schedule } from "./api";
+import type { Candidate, NotificationSettings, Run, Schedule, WorkdaySettings } from "./api";
 
 export interface Notice {
   key: string;
@@ -46,20 +46,28 @@ export function sweepNotice(
   return { key: `sweep-new-${run.id}`, title, body };
 }
 
-/** Weekday 8am morning brief or 5pm evening wrap-up reminder, when mode is "each" and that kind is on. */
-export function briefNotice(now: Date, prefs: NotificationSettings): Notice | null {
+/** Weekday morning brief or evening wrap-up reminder (following working hours), when mode is "each" and that kind is on. */
+export function briefNotice(
+  now: Date,
+  prefs: NotificationSettings,
+  workday?: Pick<WorkdaySettings, "morning_notice_hour" | "plan_end_hour" | "dusk_hour">,
+): Notice | null {
   if (prefs.mode !== "each") return null;
   if (now.getDay() === 0 || now.getDay() === 6) return null;
   const todayIso = localDay(now);
   const hour = now.getHours();
-  if (prefs.morning && hour >= 8 && hour < 11) {
+  const morningStart = workday?.morning_notice_hour ?? 8;
+  const morningEnd = workday?.plan_end_hour ?? 11;
+  const eveningStart = workday?.dusk_hour ?? 17;
+  const eveningEnd = Math.min(24, eveningStart + 3);
+  if (prefs.morning && hour >= morningStart && hour < morningEnd) {
     return {
       key: `brief-morning-${todayIso}`,
       title: "TodoHub: morning brief",
       body: "Today's meetings, what's due, and a suggested plan are in the Today tab.",
     };
   }
-  if (prefs.evening && hour >= 17 && hour < 20) {
+  if (prefs.evening && hour >= eveningStart && hour < eveningEnd) {
     return {
       key: `brief-evening-${todayIso}`,
       title: "TodoHub: wrap up your day",

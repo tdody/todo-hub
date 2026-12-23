@@ -1114,9 +1114,9 @@ def test_run_sweep_skips_llm_when_all_sources_missing(tmp_home, monkeypatch):
     monkeypatch.setattr(agents, "skip_missing_sources", fake_skip)
     monkeypatch.setattr(sweep, "refresh_linear_context", lambda settings, db: [])
     monkeypatch.setattr(sweep, "recheck_pending", lambda settings, db, open_issues: 0)
-    monkeypatch.setattr(sweep.plan, "plan_due", lambda db: False)
-    monkeypatch.setattr(sweep.note, "note_due", lambda db: False)
-    monkeypatch.setattr(sweep.wrapup, "wrapup_due", lambda db: False)
+    monkeypatch.setattr(sweep.plan, "plan_due", lambda db, **kw: False)
+    monkeypatch.setattr(sweep.note, "note_due", lambda db, **kw: False)
+    monkeypatch.setattr(sweep.wrapup, "wrapup_due", lambda db, **kw: False)
     monkeypatch.setattr(agents, "invoke_sweep", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("LLM must not run")))
 
     run = sweep.run_sweep(s, trigger="manual")

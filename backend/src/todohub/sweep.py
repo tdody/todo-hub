@@ -874,11 +874,11 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         if settings.calendar_tools and not read_calendar:
             db.report_source_status(run_id, "calendar", True, "Calendar already read today", 0)
         # The first sweep of a working morning also plans the day (see plan.py).
-        plan_ctx = plan.gather(settings, db) if not only and plan.plan_due(db) else None
-        # The first sweep from noon, before the wrap-up, also writes the midday note (see note.py).
-        note_ctx = note.gather(settings, db) if not only and note.note_due(db) else None
-        # The first sweep from 3 PM (the 4 PM one) also writes the wrap-up (see wrapup.py).
-        wrap_ctx = wrapup.gather(settings, db) if not only and wrapup.wrapup_due(db) else None
+        plan_ctx = plan.gather(settings, db) if not only and plan.plan_due(db, settings=settings) else None
+        # The first sweep from the midday note hour, before the wrap-up, also writes the midday note (see note.py).
+        note_ctx = note.gather(settings, db) if not only and note.note_due(db, settings=settings) else None
+        # The first sweep from the wrap-up hour also writes the wrap-up (see wrapup.py).
+        wrap_ctx = wrapup.gather(settings, db) if not only and wrapup.wrapup_due(db, settings=settings) else None
         if missing and not settings.enabled_sources() and not (plan_ctx or note_ctx or wrap_ctx):
             db.finish_run(run_id, "error", error="; ".join(missing.values())[:500])
             return db.get_run(run_id, with_sources=True) or {}

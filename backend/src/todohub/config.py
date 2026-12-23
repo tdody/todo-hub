@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -159,6 +160,14 @@ DEFAULT_CHAT_PROMPT = (
     "Sum up the ask, then help me with it. Set the ticket to In Progress when we start the work. Do not close it."
 )
 
+WORK_START_DEFAULT = "08:30"
+WORK_END_DEFAULT = "18:00"
+LUNCH_START_DEFAULT = "12:00"
+LUNCH_MINUTES_DEFAULT = 60
+LUNCH_MINUTES_MAX = 180
+WORKDAY_MIN_MINUTES = 120                  # at least two hours between workday start and end
+_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
 
 @dataclass
 class Settings:
@@ -230,6 +239,10 @@ class Settings:
     schedule_start: int = 8          # first sweep of the day (hour)
     schedule_end: int = 16           # last possible sweep (hour)
     schedule_days: str = "weekdays"  # or "every day"
+    work_start: str = WORK_START_DEFAULT        # Settings → Schedule: workday start (HH:MM)
+    work_end: str = WORK_END_DEFAULT            # Settings → Schedule: workday end (HH:MM)
+    lunch_start: str = LUNCH_START_DEFAULT      # Settings → Schedule: lunch start (HH:MM)
+    lunch_minutes: int = LUNCH_MINUTES_DEFAULT  # Settings → Schedule: lunch length in minutes (0 = no lunch)
     weekly_cap: float | None = None  # Settings → Schedule: sweeps pause once this week's runs cost this many US$
     notify_mode: str = "each"        # Settings → Notifications: "each", "digest", or "off"
     notify_sweep: bool = True        # new tasks after a sweep
@@ -270,6 +283,10 @@ class Settings:
     def schedule_hours(self) -> list[int]:
         """The hours the sweep runs at, e.g. [8, 10, 12, 14, 16]."""
         return list(range(self.schedule_start, self.schedule_end + 1, self.schedule_every))
+
+    def workday_windows(self) -> dict[str, int]:
+        """Derived plan, midday note, wrap-up, and dusk hours from the user's working hours and lunch."""
+        return workday_windows(self.work_start, self.work_end, self.lunch_start, self.lunch_minutes)
 
     def only(self, source: str) -> "Settings":
         """A copy with every source but ``source`` turned off, for a one-source sweep."""
@@ -429,6 +446,61 @@ SOURCE_STATES = ("on", "paused", "removed")
 SCHEDULE_EVERY = (1, 2, 3, 4)
 SCHEDULE_DAYS = ("weekdays", "every day")
 SCHEDULE_FIRST, SCHEDULE_LAST = 5, 22      # hours the schedule may start and end at
+
+
+def parse_hhmm(value: object) -> int | None:
+    """Minutes since midnight for a strict HH:MM string (00:00..23:59), else None."""
+    if not isinstance(value, str) or not _HHMM_RE.fullmatch(value):
+        return None
+    hh, mm = value.split(":")
+    return int(hh) * 60 + int(mm)
+
+
+def workday_windows(
+    work_start: str = WORK_START_DEFAULT,
+    work_end: str = WORK_END_DEFAULT,
+    lunch_start: str = LUNCH_START_DEFAULT,
+    lunch_minutes: int = LUNCH_MINUTES_DEFAULT,
+) -> dict[str, int]:
+    """Derive morning plan, midday note, wrap-up, and dusk hours from working hours and lunch.
+
+    Default 08:30–18:00 with 12:00 lunch (60m) yields the original windows:
+    plan 6..11, note 12..15, wrap-up >= 15, dusk >= 17, morning notice 8.
+    Early schedule 07:00–15:00 yields: plan 5..10, note 11/12..13, wrap-up >= 13, dusk >= 14.
+    """
+    start_m = parse_hhmm(work_start)
+    end_m = parse_hhmm(work_end)
+    if start_m is None or end_m is None or end_m - start_m < WORKDAY_MIN_MINUTES:
+        start_m = parse_hhmm(WORK_START_DEFAULT)
+        end_m = parse_hhmm(WORK_END_DEFAULT)
+        assert start_m is not None and end_m is not None
+    lunch_m = parse_hhmm(lunch_start)
+    span_m = end_m - start_m
+    start_h = start_m // 60
+
+    plan_start_hour = max(4, start_h - 2)
+    # Wrap-up starts in the last ~28% of the workday (capped at 3 h before end):
+    # 08:30–18:00 -> 15, 09:00–17:00 -> 15, 07:00–15:00 -> 13.
+    wrapup_hour = round((end_m - min(180, span_m * 0.28)) / 60)
+    wrapup_hour = max(plan_start_hour + 2, min(22, wrapup_hour))
+
+    # Midday note follows lunch when lunch sits inside the workday, else the workday midpoint.
+    if lunch_minutes > 0 and lunch_m is not None and start_m + 60 <= lunch_m <= end_m - 60:
+        raw_note = lunch_m // 60
+    else:
+        raw_note = round((start_m + end_m) / 120)
+    note_hour = max(plan_start_hour + 1, min(wrapup_hour - 1, raw_note))
+    plan_end_hour = min(note_hour, max(plan_start_hour + 1, start_h + 3))
+    dusk_hour = max(wrapup_hour, min(23, (end_m - 60) // 60))
+    morning_notice_hour = max(plan_start_hour, min(plan_end_hour - 1, start_h))
+    return {
+        "plan_start_hour": plan_start_hour,
+        "plan_end_hour": plan_end_hour,
+        "note_hour": note_hour,
+        "wrapup_hour": wrapup_hour,
+        "dusk_hour": dusk_hour,
+        "morning_notice_hour": morning_notice_hour,
+    }
 NOTIFICATION_MODES = ("each", "digest", "off")
 NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST = 6, 21  # hours for the daily digest notification
 
@@ -472,6 +544,18 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.schedule_every, s.schedule_start, s.schedule_end = every, start, end
     if sched.get("days") in SCHEDULE_DAYS:
         s.schedule_days = sched["days"]
+    wd = data.get("workday")
+    if isinstance(wd, dict):
+        ws = wd.get("start") if parse_hhmm(wd.get("start")) is not None else s.work_start
+        we = wd.get("end") if parse_hhmm(wd.get("end")) is not None else s.work_end
+        ws_m, we_m = parse_hhmm(ws), parse_hhmm(we)
+        if ws_m is not None and we_m is not None and we_m - ws_m >= WORKDAY_MIN_MINUTES:
+            s.work_start, s.work_end = ws, we
+        if parse_hhmm(wd.get("lunch_start")) is not None:
+            s.lunch_start = wd["lunch_start"]
+        lm = wd.get("lunch_minutes")
+        if type(lm) is int and 0 <= lm <= LUNCH_MINUTES_MAX:
+            s.lunch_minutes = lm
     cap = data.get("weekly_cap")
     if type(cap) in (int, float) and cap > 0:
         s.weekly_cap = float(cap)

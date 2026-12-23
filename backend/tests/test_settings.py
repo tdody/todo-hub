@@ -158,6 +158,73 @@ def test_settings_api_schedule_reloads_launchd():
     assert client.put("/api/settings/schedule", json={"every": 2, "start": 2, "end": 9}).status_code == 422
 
 
+def test_settings_api_workday_and_schedule_windows():
+    client, settings, _ = client_for()
+    body = client.get("/api/settings").json()
+    assert body["workday"] == {
+        "start": "08:30", "end": "18:00", "lunch_start": "12:00", "lunch_minutes": 60,
+        "plan_start_hour": 6, "plan_end_hour": 11, "note_hour": 12, "wrapup_hour": 15,
+        "dusk_hour": 17, "morning_notice_hour": 8,
+    }
+    assert body["schedule"]["plan_hour"] == 8
+    assert body["schedule"]["note_hour"] == 12
+    assert body["schedule"]["wrapup_hour"] == 16
+
+    # Early schedule: 7 AM to 3 PM with 11:30 lunch, sweeps 7, 9, 11, 13, 15.
+    client.put("/api/settings/schedule", json={"every": 2, "start": 7, "end": 15, "days": "weekdays"})
+    r = client.put("/api/settings/workday", json={"start": "07:00", "end": "15:00", "lunch_start": "11:30"})
+    assert r.status_code == 200, r.text
+    wd = r.json()["workday"]
+    assert wd["plan_start_hour"] == 5 and wd["plan_end_hour"] == 10
+    assert wd["note_hour"] == 11 and wd["wrapup_hour"] == 13 and wd["dusk_hour"] == 14
+    assert r.json()["schedule"]["plan_hour"] == 7
+    assert r.json()["schedule"]["note_hour"] == 11
+    assert r.json()["schedule"]["wrapup_hour"] == 13
+    assert settings.work_start == "07:00" and settings.work_end == "15:00" and settings.lunch_start == "11:30"
+
+    # Partial update: turn lunch off without losing start/end.
+    r = client.put("/api/settings/workday", json={"lunch_minutes": 0})
+    assert r.status_code == 200
+    assert r.json()["workday"]["start"] == "07:00" and r.json()["workday"]["lunch_minutes"] == 0
+    assert r.json()["workday"]["note_hour"] == 11
+
+    # Validation rejects bad times, nulls, or workdays under 2 hours.
+    assert client.put("/api/settings/workday", json={"start": "7:00"}).status_code == 400
+    assert client.put("/api/settings/workday", json={"start": "14:00", "end": "15:00"}).status_code == 400
+    assert client.put("/api/settings/workday", json={"start": None}).status_code == 400
+    assert client.put("/api/settings/workday", json={"lunch_minutes": 200}).status_code == 422
+
+    # Corrupt overrides in settings.json are ignored safely on load, and a partial PUT replaces the corrupt sibling.
+    config.write_overrides({"workday": {"start": "18:00", "end": "08:00", "lunch_start": "noon", "lunch_minutes": True}})
+    reloaded = config.load_settings()
+    assert (reloaded.work_start, reloaded.work_end, reloaded.lunch_start, reloaded.lunch_minutes) == ("08:30", "18:00", "12:00", 60)
+    client_corrupt, _, _ = client_for()
+    r = client_corrupt.put("/api/settings/workday", json={"start": "09:00"})
+    assert r.status_code == 200
+    assert r.json()["workday"]["start"] == "09:00" and r.json()["workday"]["end"] == "18:00"
+    assert config.load_settings().work_start == "09:00"
+
+
+def test_workday_windows_edge_cases():
+    # No-lunch fallback uses workday midpoint instead of lunch_start.
+    with_lunch = config.workday_windows("08:30", "18:00", "10:30", 60)
+    no_lunch = config.workday_windows("08:30", "18:00", "10:30", 0)
+    assert with_lunch["note_hour"] == 10 and no_lunch["note_hour"] == 13
+
+    # Late shift where default 12:00 lunch falls outside the workday uses midpoint (17:00).
+    late = config.workday_windows("13:00", "21:00", "12:00", 60)
+    assert late["plan_start_hour"] == 11 and late["note_hour"] == 17 and late["wrapup_hour"] == 19 and late["dusk_hour"] == 20
+
+    # Short 2-hour minimum workdays keep strictly ordered non-empty windows.
+    for start, end in (("10:00", "12:00"), ("04:00", "06:00")):
+        w = config.workday_windows(start, end, "12:00", 60)
+        assert 4 <= w["plan_start_hour"] < w["plan_end_hour"] <= w["note_hour"] < w["wrapup_hour"] <= w["dusk_hour"] <= 23
+
+    # Malformed start/end falls back to default windows.
+    assert config.workday_windows("bad", "18:00", "12:00", 60) == config.workday_windows()
+    assert config.workday_windows("16:00", "17:00", "12:00", 60) == config.workday_windows()
+
+
 def test_settings_api_schedule_not_installed_and_failure():
     client, _, sched = client_for(FakeScheduler(installed=False))
     client.put("/api/settings/schedule", json={"every": 2, "start": 8, "end": 16})

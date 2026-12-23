@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
+import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -11,6 +11,7 @@ import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
+import { DEFAULT_WORKDAY, clock12, formatDuration, formatHM, parseHM } from "./workday";
 
 export interface SettingsCtx {
   rerender: () => void;              // this page
@@ -43,6 +44,11 @@ export function loadSettings(): Promise<void> {
 /** The sweep's schedule, once loaded: for "next 12pm" in the sidebar. */
 export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
+}
+
+/** Settings → Schedule → Working hours and lunch, once loaded; until then the defaults. */
+export function currentWorkday(): WorkdaySettings {
+  return data?.workday ?? DEFAULT_WORKDAY;
 }
 
 /** Settings → You → Your work, once loaded; until then both sides are on, Hours is off and there is no target. */
@@ -921,13 +927,30 @@ function openPrompt(key: string, name: string, p: SourcePrompt, ctx: SettingsCtx
 // ---- schedule -----------------------------------------------------------------------------------
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+function halfHourOptions(fromHour: number, toHour: number, include?: string): [string, string][] {
+  const vals = new Set<string>();
+  for (let m = fromHour * 60; m <= toHour * 60; m += 30) vals.add(formatHM(m));
+  if (include) vals.add(include);
+  return [...vals].sort().map((hm) => [hm, clock12(hm)]);
+}
+
 function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
   const cost = data!.cost;
+  const w = data!.workday;
   const change = (patch: Partial<Schedule>) => {
     const next = { every: s.every, start: s.start, end: s.end, days: s.days, ...patch };
     if (next.end < next.start) next.end = next.start;
     void save("schedule", ctx, () => api.setSchedule(next),
       s.installed ? "Schedule saved. The Mac uses the new hours from now on." : "Schedule saved.");
+  };
+  const changeWorkday = (patch: Partial<Pick<WorkdaySettings, "start" | "end" | "lunch_start" | "lunch_minutes">>, done: string) => {
+    const next = { ...patch };
+    const startM = parseHM(next.start ?? w.start);
+    const endM = parseHM(next.end ?? w.end);
+    if (endM - startM < 120) {
+      next.end = formatHM(Math.min(23 * 60, startM + 120));
+    }
+    void save("workday", ctx, () => api.setWorkday(next), done);
   };
   const select = (label: string, value: string | number, options: [string | number, string][], onPick: (v: string) => void) =>
     setSelect("schedule", label, value, options, onPick);
@@ -962,17 +985,56 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
       const runs = weekday || s.days === "every day";
       return [h("span", { class: "set-week-d" }, day), ...cols.map((c) => {
         const run = runs && s.hours.includes(c);
-        const kind = !run ? "" : weekday && c === s.plan_hour ? " plan" : weekday && c === s.wrapup_hour ? " wrap" : " on";
+        const kind = !run ? "" : weekday && c === s.plan_hour ? " plan"
+          : weekday && c === s.note_hour ? " note"
+          : weekday && c === s.wrapup_hour ? " wrap" : " on";
         return h("i", { class: `set-cell${kind}`, title: run ? `${day} ${hourLabel(c)}${kind === " plan" ? ": sweep and morning plan"
+          : kind === " note" ? ": sweep and midday note"
           : kind === " wrap" ? ": sweep and wrap-up" : ": sweep"}` : "" });
       })];
     }));
   const notes: string[] = [];
-  if (s.plan_hour === null) notes.push("No sweep between 6am and 11am, so the morning plan won't come on its own: use ↻ Re-plan on Today.");
-  if (s.wrapup_hour === null) notes.push(`No sweep at 3pm or later, so the wrap-up won't come on its own: use Ask ${activeAgentName()} to wrap up on Today.`);
+  if (s.plan_hour === null) {
+    notes.push(`No sweep between ${hourLabel(w.plan_start_hour)} and ${hourLabel(w.plan_end_hour)}, so the morning plan won't come on its own: use ↻ Re-plan on Today.`);
+  }
+  if (s.note_hour === null) {
+    notes.push(`No sweep between ${hourLabel(w.note_hour)} and ${hourLabel(w.wrapup_hour)}, so the midday note won't come on its own: use ↻ Redo on Today.`);
+  }
+  if (s.wrapup_hour === null) {
+    notes.push(`No sweep at ${hourLabel(w.wrapup_hour)} or later, so the wrap-up won't come on its own: use Ask ${activeAgentName()} to wrap up on Today.`);
+  }
   if (data!.agent.provider === "antigravity") {
     notes.push("Antigravity runs don't report USD cost; the weekly cap only counts runs with a reported cost.");
   }
+
+  const startOptions = halfHourOptions(5, 13, w.start);
+  const minEndM = parseHM(w.start) + 120;
+  const endOptions = halfHourOptions(10, 23, w.end).filter(([hm]) => parseHM(hm) >= minEndM);
+  const lunchLengths: [number, string][] = [
+    [0, "No lunch"],
+    ...[...new Set([30, 45, 60, 90, w.lunch_minutes])].filter((m) => m > 0).sort((a, b) => a - b)
+      .map((m): [number, string] => [m, formatDuration(m)]),
+  ];
+  const lunchStartOptions = halfHourOptions(10, 15, w.lunch_start);
+  const workdayBlock = h("div", { class: "set-workday" },
+    h("div", { class: "set-label" }, "Working hours and lunch"),
+    h("p", { class: "set-sub" }, "Your morning plan, midday note, wrap-up, Today's free time, and Block time all follow these hours."),
+    h("div", { class: "set-workday-rows" },
+      h("div", { class: "set-f" }, h("label", {}, "Workday"),
+        setSelect("workday", "Workday start", w.start, startOptions,
+          (v) => changeWorkday({ start: v }, "Working hours saved.")),
+        h("span", {}, "to"),
+        setSelect("workday", "Workday end", w.end, endOptions,
+          (v) => changeWorkday({ end: v }, "Working hours saved."))),
+      h("div", { class: "set-f" }, h("label", {}, "Lunch"),
+        setSelect("workday", "Lunch length", w.lunch_minutes, lunchLengths,
+          (v) => changeWorkday({ lunch_minutes: Number(v) }, Number(v) ? "Lunch saved." : "Lunch turned off.")),
+        w.lunch_minutes > 0 ? h("span", {}, "at") : "",
+        w.lunch_minutes > 0 ? setSelect("workday", "Lunch start", w.lunch_start, lunchStartOptions,
+          (v) => changeWorkday({ lunch_start: v }, "Lunch saved.")) : "")),
+    h("p", { class: "set-sub set-workday-windows" },
+      `Plan ${hourLabel(w.plan_start_hour)}–${hourLabel(w.plan_end_hour)} · midday note ${hourLabel(w.note_hour)}–${hourLabel(w.wrapup_hour)} · wrap-up from ${hourLabel(w.wrapup_hour)}.`));
+
   const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run all.")
     : !s.installed ? h("div", { class: "banner warn set-install" },
         h("span", {}, "The schedule isn't set up on this Mac, so sweeps only run when you start one."),
@@ -987,9 +1049,11 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
       h("div", {}, grid,
         h("div", { class: "set-legend" },
           s.plan_hour !== null ? h("span", {}, h("i", { class: "set-cell plan" }), "with morning plan") : "",
+          s.note_hour !== null ? h("span", {}, h("i", { class: "set-cell note" }), "with midday note") : "",
           h("span", {}, h("i", { class: "set-cell on" }), "sweep"),
           s.wrapup_hour !== null ? h("span", {}, h("i", { class: "set-cell wrap" }), "with wrap-up") : ""))),
-    ...notes.map((n) => h("p", { class: "set-sub set-note" }, n)));
+    ...notes.map((n) => h("p", { class: "set-sub set-note" }, n)),
+    workdayBlock);
 }
 
 // ---- agent tools --------------------------------------------------------------------------------
@@ -1141,11 +1205,12 @@ function notificationsSection(ctx: SettingsCtx): HTMLElement {
       onclick: () => { if (n.mode !== id) set({ mode: id }, `Notifications: ${label.toLowerCase()}.`); },
     }, label)));
 
+  const w = data!.workday;
   const details = n.mode === "each"
     ? h("div", { class: "set-notify-body" },
         toggle("sweep", "New tasks after a sweep", "after a sweep adds tasks to the Inbox"),
-        toggle("morning", "Morning brief", "weekdays at 8am, pointing to your morning plan"),
-        toggle("evening", "Evening wrap-up", "weekdays at 5pm, to wrap up the day"),
+        toggle("morning", "Morning brief", `weekdays at ${hourLabel(w.morning_notice_hour)}, pointing to your morning plan`),
+        toggle("evening", "Evening wrap-up", `weekdays at ${hourLabel(w.dusk_hour)}, to wrap up the day`),
         toggle("source_fail", "Failing sources", "when a source fails two sweeps in a row, at most once a day"))
     : n.mode === "digest"
       ? h("div", { class: "set-notify-body" },

@@ -15,21 +15,20 @@ from datetime import date, datetime, timezone
 
 import httpx
 
-from .config import Settings, get_linear_key
+from .config import Settings, get_linear_key, workday_windows
 from .db import DB
 from .linear import Linear, LinearError, shape_issue
 from . import plan, stats, wrapup
 
 log = logging.getLogger("todohub.note")
 
-NOTE_HOUR = 12              # the first sweep from noon, before the wrap-up hour, writes the note, once
 
-
-def note_due(db: DB, now: datetime | None = None) -> bool:
-    """A working day from noon until the wrap-up hour, with no note saved for today yet."""
+def note_due(db: DB, now: datetime | None = None, settings: Settings | None = None) -> bool:
+    """A working day from the note hour until the wrap-up hour, with no note saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    if local.weekday() >= 5 or not (NOTE_HOUR <= local.hour < wrapup.WRAPUP_HOUR):
+    w = settings.workday_windows() if settings else workday_windows()
+    if local.weekday() >= 5 or not (w["note_hour"] <= local.hour < w["wrapup_hour"]):
         return False
     return local.date().isoformat() not in (db.get_meta("notes", {}) or {})
 

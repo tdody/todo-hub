@@ -103,6 +103,45 @@ def test_free_minutes():
     # 8:30–18:00 = 570 min; busy 8:30–8:45 (15), 9:30–10 (30), 14:00–15:00 (60), 16:00–16:30 (30); lunch 60
     assert plan.free_minutes(agenda) == 570 - 135 - 60
     assert plan.free_minutes([]) == 510 and plan.free_minutes(None) is None
+    # A meeting during lunch does not double-subtract lunch.
+    assert plan.free_minutes([{"start": "12:00", "end": "12:30"}]) == 510
+    assert plan.free_minutes([{"start": "11:30", "end": "12:30"}]) == 480
+    # Custom working hours and lunch (7:00–15:00 = 480 min, 30 min lunch at 11:30).
+    assert plan.free_minutes([], start="07:00", end="15:00", lunch_start="11:30", lunch_minutes=30) == 450
+    assert plan.free_minutes([], start="07:00", end="15:00", lunch_start="12:00", lunch_minutes=0) == 480
+
+
+def test_due_windows_follow_early_workday(db):
+    from todohub import note, wrapup
+    ny = stats.local_tz()
+    s = load_settings()
+    s.work_start, s.work_end, s.lunch_start, s.lunch_minutes = "07:00", "15:00", "11:30", 60
+    # Plan: 5..10, note: 11..13, wrap-up: >= 13.
+    assert plan.plan_due(db, datetime(2026, 11, 5, 5, 30, tzinfo=ny), settings=s)
+    assert plan.plan_due(db, datetime(2026, 11, 5, 7, 0, tzinfo=ny), settings=s)
+    assert not plan.plan_due(db, datetime(2026, 11, 5, 10, 0, tzinfo=ny), settings=s)
+    assert note.note_due(db, datetime(2026, 11, 5, 11, 0, tzinfo=ny), settings=s)
+    assert not note.note_due(db, datetime(2026, 11, 5, 13, 0, tzinfo=ny), settings=s)
+    assert wrapup.wrapup_due(db, datetime(2026, 11, 5, 13, 0, tzinfo=ny), settings=s)
+    assert wrapup.wrapup_due(db, datetime(2026, 11, 5, 14, 0, tzinfo=ny), settings=s)
+    assert not wrapup.wrapup_due(db, datetime(2026, 11, 5, 12, 0, tzinfo=ny), settings=s)
+
+
+def test_plan_section_uses_configured_workday_and_estimate(monkeypatch):
+    db = DB(load_settings().db_path)
+    fake = FakeLinear()
+    fake.completed = []
+    fake.issues[0]["dueDate"] = "2026-11-05"
+    fake.issues[0]["estimate"] = 3
+    monkeypatch.setattr(plan, "Linear", lambda key: fake)
+    db.set_meta("agendas", {"2026-11-05": [{"start": "09:00", "end": "10:00", "title": "Standup"}]})
+    s = load_settings()
+    s.work_start, s.work_end, s.lunch_start, s.lunch_minutes = "07:00", "15:00", "11:30", 30
+    ctx = plan.gather(s, db, datetime(2026, 11, 5, 7, 0, tzinfo=stats.local_tz()))
+    assert ctx["free"] == 480 - 60 - 30
+    text = plan.section(ctx, "Ada", agenda_from_this_run=False)
+    assert "between 07:00 and 15:00, after meetings and 30 minutes for lunch at 11:30." in text
+    assert "estimate 3" in text
 
 
 def test_plan_due(db):
@@ -264,12 +303,12 @@ def test_run_plan_without_saving_is_an_error(tmp_path, monkeypatch):
 def test_morning_sweep_plans_the_day(tmp_path, monkeypatch):
     s = _planner(tmp_path, monkeypatch)
     s.gh_path = "/nonexistent/gh"
-    monkeypatch.setattr(plan, "plan_due", lambda db: True)
+    monkeypatch.setattr(plan, "plan_due", lambda db, **kw: True)
     sweep.run_sweep(s, "schedule")
     prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
     assert "### Plan the day" in prompt
     assert prompt.index("### Google Calendar") < prompt.index("### Plan the day")
-    monkeypatch.setattr(plan, "plan_due", lambda db: False)
+    monkeypatch.setattr(plan, "plan_due", lambda db, **kw: False)
     sweep.run_sweep(s, "schedule")
     prompt = (lambda a: a[a.index("-p") + 1])(json.loads((s.home / "argv.json").read_text()))
     assert "### Plan the day" not in prompt
@@ -277,9 +316,9 @@ def test_morning_sweep_plans_the_day(tmp_path, monkeypatch):
 
 def _only_plan_due(monkeypatch):
     from todohub import note, wrapup
-    monkeypatch.setattr(plan, "plan_due", lambda db: True)
-    monkeypatch.setattr(note, "note_due", lambda db: False)
-    monkeypatch.setattr(wrapup, "wrapup_due", lambda db: False)
+    monkeypatch.setattr(plan, "plan_due", lambda db, **kw: True)
+    monkeypatch.setattr(note, "note_due", lambda db, **kw: False)
+    monkeypatch.setattr(wrapup, "wrapup_due", lambda db, **kw: False)
 
 
 def test_a_sweep_that_runs_out_of_turns_before_the_plan_plans_in_its_own_run(tmp_path, monkeypatch):
