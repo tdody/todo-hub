@@ -20,6 +20,8 @@ import { activeAgentName, currentNotifications, currentSchedule, currentSides, c
 import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
 import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, clock12, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, hm12, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
+import { recommendedStaleAction, STALE_ACTIONS, staleActionLabel, staleChipText, staleNudge, staleOutcomeText, stripIdentPrefix, suggestedLowerPriority } from "./stale";
+import type { StaleAction } from "./stale";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
@@ -59,11 +61,12 @@ const SIGNAL_NAME = {
   ask: "Asked of you", commitment: "You committed", action_item: "Action item", deadline: "Deadline", manual: "Your note",
   waiting_on: "Waiting on", done: "Looks done", update: "Issue update", meeting_prep: "Meeting prep",
   review_request: "Review requested", mention: "Mentioned you",
+  stale_close: "Stale issue", stale_redate: "Slipped due date", stale_lower: "Stale priority", stale_ping: "Stale follow-up",
 };
 const DECIDED_PAGE = 50;                          // "Recently decided" rows shown at a time
 const SCHEDULE_HOURS = [8, 10, 12, 14, 16];     // until the settings load
 const KIND_NAME: Record<string, string | undefined> = {
-  waiting: "Waiting on", close: "Looks done", comment: "Issue update",
+  waiting: "Waiting on", close: "Looks done", comment: "Issue update", stale: "Stale issue",
 };
 
 const FOLDED = "todohub.folded";        // the rows whose sub-issues are hidden in Client and Internal: "<id> <id>"
@@ -612,8 +615,10 @@ async function drop(c: Candidate, reason: DropReason = "other") {
     await api.drop(c.id, reason);
     state.candidates = state.candidates.filter((x) => x.id !== c.id);
     await swipeAway(c.id, "drop");
-    offerUndo(`Dropped "${c.title}"`, `"${c.title}" is back in the Inbox`, () => undoDecisions([c.id], false));
-    void suggestMute(c);
+    const label = c.kind === "stale" ? (c.target_issue ?? c.title) : `"${c.title}"`;
+    const banner = c.kind === "stale" ? `Kept ${label} as is` : `Dropped ${label}`;
+    offerUndo(banner, `${label} is back in the Inbox`, () => undoDecisions([c.id], false));
+    if (c.kind !== "stale") void suggestMute(c);
   } catch (e) {
     fail(e);
   } finally {
@@ -1078,10 +1083,10 @@ function hasUnlistedTeam(c: Candidate): boolean {
   return makesNewIssue(c) && !state.drafts.get(c.id)?.team_key && !!unlistedTeamKey(c);
 }
 
-/** A card bulk Approve leaves out: a linked card's merge plan needs a look, and a new client label or a team that
- *  is not listed needs its own click. */
+/** A card bulk Approve leaves out: a linked card's merge plan or stale card's chosen action needs a look,
+ *  and a new client label or a team that is not listed needs its own click. */
 function needsOwnApprove(c: Candidate): boolean {
-  return isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
+  return c.kind === "stale" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
 }
 
 async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
@@ -1125,8 +1130,8 @@ function bulkBar(): HTMLElement | "" {
   return h("div", { class: "bulk" },
     h("span", {}, `${picked.length} selected`),
     left ? h("span", { class: "muted small" }, approvable
-      ? `${left} linked card${left === 1 ? "" : "s"} or new client label${left === 1 ? "" : "s"} left out`
-      : "Decide linked cards and new client labels one at a time") : "",
+      ? `${left} stale, linked, or new-label card${left === 1 ? "" : "s"} left out`
+      : "Decide stale, linked, and new-label cards one at a time") : "",
     unlisted ? h("span", { class: "muted small" },
       `${unlisted} for a team that Settings no longer lists: decide ${unlisted === 1 ? "it" : "them"} one at a time`) : "",
     where && h("span", { class: "muted small" }, where),
@@ -1156,10 +1161,10 @@ function snoozedList(): HTMLElement | "" {
 // Approved and dropped cards of the last 30 days, after ⌘Z's 10 minutes are up: a dropped one can
 // come back to the Inbox, an approved one links to what it became in Linear.
 function decidedTag(i: DecidedItem): string {
-  if (i.status === "dropped") return `Dropped · ${DROP_REASONS.find((r) => r.value === i.drop_reason)?.label ?? "Other"}`;
-  if (i.replied) return "Replied";
+  if (i.status === "dropped") return i.kind === "stale" ? "Kept" : `Dropped · ${DROP_REASONS.find((r) => r.value === i.drop_reason)?.label ?? "Other"}`;
+  if (i.replied) return i.kind === "stale" ? "Pinged" : "Replied";
   if (i.delegate) return `Delegated to ${i.delegate}`;
-  return i.kind === "close" ? "Closed" : i.kind === "comment" ? "Commented" : "Approved";
+  return i.kind === "close" ? "Closed" : i.kind === "comment" ? "Commented" : i.kind === "stale" ? "Reviewed" : "Approved";
 }
 
 function decidedMatches(i: DecidedItem): boolean {
@@ -1671,8 +1676,156 @@ function makesNewIssue(c: Candidate): boolean {
   return (c.kind === "task" || c.kind === "waiting") && (!isLinked(c) || linkChoice(c).pick === "new");
 }
 
-/** The card's main button, a and ⌘↩: a linked card does its pick; any other card is approved. */
+// ---- weekly stale-issue cards -------------------------------------------------------------------
+const staleChoices = new Map<number, StaleAction>();
+
+function staleActionOf(c: Candidate): StaleAction {
+  return staleChoices.get(c.id) ?? recommendedStaleAction(c.signal);
+}
+
+function stalePriorityVal(c: Candidate, d: ApproveIn, issue: Issue | undefined): number {
+  if ("priority" in d && d.priority !== undefined) return d.priority;
+  if (recommendedStaleAction(c.signal) === "lower_priority") return c.priority;
+  return suggestedLowerPriority(issue?.priority ?? c.priority);
+}
+
+function staleDueVal(c: Candidate, d: ApproveIn, issue: Issue | undefined): string | null {
+  if ("due_date" in d) return d.due_date ?? null;
+  return c.due_date ?? issue?.due_date ?? null;
+}
+
+/** Execute the chosen action on a stale-issue card (all Linear changes go through the Undo banner). */
+async function actOnStale(c: Candidate): Promise<void> {
+  const key = `c${c.id}`;
+  if (state.busy.has(key)) return;
+  const action = staleActionOf(c);
+  const d = state.drafts.get(c.id) ?? {};
+  const ident = c.target_issue ?? c.title;
+  const issueRef = c.target_issue ? linkedIssue(c.target_issue) : undefined;
+
+  if (action === "ping") {
+    const text = (d.reply_draft ?? staleNudge(c.title, c.reply_draft)).trim();
+    if (!text) return;
+    if (!(await copyText(text))) {
+      toast("Couldn't copy the message", undefined, true);
+      return;
+    }
+    state.busy.add(key);
+    render();
+    try {
+      await api.replied(c.id);
+      state.drafts.delete(c.id);
+      staleChoices.delete(c.id);
+      state.candidates = state.candidates.filter((x) => x.id !== c.id);
+      await swipeAway(c.id);
+      void api.decided().then((dec) => { state.decided = dec; if (!editing()) render(); }, () => undefined);
+      const outcome = staleOutcomeText("ping", ident);
+      offerUndo(outcome.banner, outcome.undone, () => undoDecisions([c.id], false));
+    } catch (e) {
+      fail(e);
+    } finally {
+      state.busy.delete(key);
+      render();
+    }
+    return;
+  }
+
+  state.busy.add(key);
+  render();
+  try {
+    const edit: ApproveIn = { stale_action: action };
+    if (action === "redate") edit.due_date = staleDueVal(c, d, issueRef);
+    if (action === "lower_priority") edit.priority = stalePriorityVal(c, d, issueRef);
+    const { candidate, issue, warnings } = await api.approve(c.id, edit);
+    state.drafts.delete(c.id);
+    staleChoices.delete(c.id);
+    state.candidates = state.candidates.filter((x) => x.id !== c.id);
+    await swipeAway(c.id);
+    if (action === "close" || action === "cancel") {
+      state.issues = state.issues.filter((i) => i.id !== issue.id);
+      await loadToday().catch(() => undefined);
+    } else {
+      state.issues = state.issues.map((i) => (i.id === issue.id ? issue : i));
+      previews.delete(issue.identifier);
+    }
+    void api.decided().then((dec) => { state.decided = dec; if (!editing()) render(); }, () => undefined);
+    const outcome = staleOutcomeText(action, candidate.linear_identifier ?? ident, {
+      dueText: issue.due_date ? dateText(issue.due_date) : undefined,
+      priorityName: priorityName(issue.priority),
+    });
+    offerUndo(outcome.banner, outcome.undone, () => undoDecisions([c.id], true),
+      candidate.linear_url ? { label: "Open", run: () => void openUrl(candidate.linear_url!) } : undefined);
+    for (const w of warnings) toast(w, undefined, true);
+  } catch (e) {
+    fail(e);
+  } finally {
+    state.busy.delete(key);
+    render();
+  }
+}
+
+function staleBox(c: Candidate, d: ApproveIn, busy: boolean): HTMLElement {
+  const ident = c.target_issue!;
+  const issue = linkedIssue(ident);
+  const rec = recommendedStaleAction(c.signal);
+  const action = staleActionOf(c);
+  if (openPreviews.has(c.id) && !previews.has(ident)) loadPreview(ident);
+  const preview = h("details", {
+    class: "dup-preview", "data-ident": ident, open: openPreviews.has(c.id),
+    ontoggle: (e: Event) => {
+      const open = (e.currentTarget as HTMLDetailsElement).open;
+      if (open === openPreviews.has(c.id)) return;
+      if (open) { openPreviews.add(c.id); loadPreview(ident); } else openPreviews.delete(c.id);
+    },
+  }, h("summary", {}, "Show description and comments"), previewBody(ident));
+
+  const dueVal = staleDueVal(c, d, issue);
+  const prioVal = stalePriorityVal(c, d, issue);
+  const control = action === "redate"
+    ? h("div", { class: "stale-control" },
+        h("span", { class: "muted small" }, "Due date"),
+        dateInput(dueVal, (v) => { d.due_date = v; render(); }, "", `due-${c.id}`),
+        dueVal && h("button", {
+          type: "button", class: "link-btn", disabled: busy,
+          onclick: () => { d.due_date = null; render(); },
+        }, "Clear date"))
+    : action === "lower_priority"
+      ? h("div", { class: "stale-control" },
+          h("span", { class: "muted small" }, "New priority"),
+          priorityPill(prioVal, (v) => { d.priority = v; render(); }, `priority-${c.id}`))
+      : action === "ping"
+        ? h("div", { class: "stale-ping" },
+            h("textarea", {
+              class: "reply-input", rows: 3, "aria-label": "Follow-up message",
+              value: d.reply_draft ?? staleNudge(c.title, c.reply_draft),
+              oninput: (e: Event) => { d.reply_draft = (e.target as HTMLTextAreaElement).value; },
+            }),
+            h("div", { class: "muted small" }, "Copies the message to your clipboard. TodoHub never sends messages."))
+        : h("div", { class: "stale-note muted small" },
+            action === "close"
+              ? `Marks ${ident} done in Linear. Undo brings it back.`
+              : `Moves ${ident} to Canceled in Linear. Undo brings it back.`);
+
+  return h("div", { class: "link-box stale-box" },
+    h("div", { class: "link-head" }, c.signal === "stale_redate" ? "Repeatedly pushed" : "Weekly check-in"),
+    issue ? h("div", { class: "link-facts" },
+      h("span", { class: `pill ${statusClass(issue.state)}` }, issue.state.name),
+      issue.priority ? h("span", { class: `pill ${PRIO_CLASS[issue.priority]}` }, priorityName(issue.priority)) : "",
+      issue.due_date ? h("span", {}, `due ${dateText(issue.due_date)}`) : "",
+      issue.client ? h("span", { class: "ib-chip client" }, issue.client) : "") : "",
+    preview,
+    h("div", { class: "segmented link-switch stale-switch", role: "group", "aria-label": `What to do with ${ident}` },
+      ...STALE_ACTIONS.map((a) => h("button", {
+        type: "button",
+        class: `seg${action === a.value ? " on" : ""}`, "aria-pressed": String(action === a.value), disabled: busy,
+        onclick: () => { staleChoices.set(c.id, a.value); render(); },
+      }, a.label, a.value === rec ? h("span", { class: "rec-dot", title: "Suggested action" }) : ""))),
+    control);
+}
+
+/** The card's main button, a and ⌘↩: a stale or linked card does its pick; any other card is approved. */
 function decide(c: Candidate) {
+  if (c.kind === "stale") { void actOnStale(c); return; }
   if (!isLinked(c)) { void approve(c); return; }
   const ch = linkChoice(c);
   if (ch.pick === "merge") void merge(c);
@@ -1762,15 +1915,22 @@ function candidateCardBody(c: Candidate): HTMLElement {
   const d = draft(c);
   const val = <K extends keyof CandidateEdit>(k: K) => (k in d ? d[k] : (c as unknown as CandidateEdit)[k]);
   const busy = state.busy.has(`c${c.id}`);
-  const acting = c.kind === "close" || c.kind === "comment";
+  const isStale = c.kind === "stale";
+  const acting = c.kind === "close" || c.kind === "comment" || isStale;
   const refIssue = acting ? state.issues.find((i) => i.identifier === c.target_issue) : undefined;
   const linked = isLinked(c);
   const pick = linked ? linkChoice(c).pick : null;
   const hasPlan = linked && pick !== "new";         // Merge or Drop picked: a plan in place of the title box and the fields
   const showFields = makesNewIssue(c);
-  const label = pick === "merge" ? `Merge into ${c.possible_duplicate}` : pick === "drop" ? "Drop"
+  const staleAct = isStale ? staleActionOf(c) : null;
+  const label = isStale
+    ? staleActionLabel(staleAct!, c.target_issue, {
+        due: staleDueVal(c, d, refIssue),
+        priorityName: priorityName(stalePriorityVal(c, d, refIssue)),
+      })
+    : pick === "merge" ? `Merge into ${c.possible_duplicate}` : pick === "drop" ? "Drop"
     : pick === "new" && c.kind === "task" ? "Create issue"
-    : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind];
+    : { task: "Approve", waiting: "Track", close: `Close ${c.target_issue}`, comment: "Post update" }[c.kind as "task" | "waiting" | "close" | "comment"];
   const newClient = newClientLabel(c, d);
   const teams = state.meta?.teams ?? [];
   const team = showFields ? otherTeam(c, d) : null;
@@ -1779,7 +1939,11 @@ function candidateCardBody(c: Candidate): HTMLElement {
   const inTeam = team ? `${label} in ${team.name}` : label;
   const action = newClient ? `${inTeam}, add label` : inTeam;
 
-  const titleEl = acting
+  const titleEl = isStale
+    ? h("div", { class: "title-static" },
+        link(c.target_issue ?? "", refIssue?.url ?? c.source_url, "link"),
+        `: ${refIssue ? refIssue.title : stripIdentPrefix(c.title)}`)
+    : acting
     ? h("div", { class: "title-static" },
         c.kind === "close" ? "Close " : "Update ", link(c.target_issue ?? "", refIssue?.url ?? null, "link"),
         refIssue ? `: ${refIssue.title}` : c.title.replace(/^(Close|Update) [A-Z]+-\d+/, ""))
@@ -1827,7 +1991,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
         onclick: (e: Event) => { e.stopPropagation(); toggleSelect(c.id); },
       }),
       h("span", { class: `chip src-${c.source}` }, SOURCE_NAME[c.source]),
-      h("span", { class: `chip${c.kind !== "task" ? " kind" : ""}` }, KIND_NAME[c.kind] ?? SIGNAL_NAME[c.signal]),
+      h("span", { class: `chip${c.kind !== "task" ? " kind" : ""}` }, isStale ? (SIGNAL_NAME[c.signal] ?? KIND_NAME[c.kind]) : (KIND_NAME[c.kind] ?? SIGNAL_NAME[c.signal])),
       c.who && h("span", { class: "muted" }, c.who),
       h("span", { class: "muted" }, when(c.created_at)),
       h("span", { class: "spacer" }),
@@ -1835,7 +1999,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
     titleEl,
     c.why && h("p", { class: "why" }, c.why),
     c.excerpt && h("blockquote", {}, c.excerpt),
-    !acting && c.handled?.identifier ? handledPanel(c, busy) : "",
+    (!acting || isStale) && c.handled?.identifier ? handledPanel(c, busy) : "",
+    isStale && c.target_issue && staleBox(c, d, busy),
     linked && linkBox(c, busy),
     pick === "merge" && mergePlan(c, d, busy),
     pick === "drop" && dropPlan(c),
@@ -1887,7 +2052,13 @@ function candidateCardBody(c: Candidate): HTMLElement {
       h("span", { class: "card-decide" },
         extraActions,
         snoozeMenu(c, busy),
-        pick !== "drop" && dropMenu(c, busy),
+        isStale
+          ? h("button", {
+              type: "button", class: "ghost-btn", disabled: busy,
+              title: "Dismiss this check-in and leave the issue untouched in Linear (d)",
+              onclick: () => void drop(c, "other"),
+            }, "Keep")
+          : pick !== "drop" && dropMenu(c, busy),
         h("button", {
           class: "primary", disabled: busy, onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩` : "⌘↩",
@@ -1937,6 +2108,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   const team = makesNewIssue(c) ? otherTeam(c, d) : null;
   const chips: (HTMLElement | "")[] = [];
   if (c.handled?.identifier) chips.push(h("span", { class: "ib-chip ok" }, "Looks handled"));
+  else if (c.kind === "stale") chips.push(h("span", { class: "ib-chip dup" }, staleChipText(c.signal)));
   else if (c.possible_duplicate) chips.push(h("span", { class: "ib-chip dup" },
     `${ADVICE_WORDS[c.duplicate_advice ?? "merge"]} ${c.possible_duplicate}`));
   if (team) chips.push(h("span", { class: "ib-chip team", title: team.private ? `${team.name}, private team` : team.name },
@@ -5251,7 +5423,8 @@ document.addEventListener("keydown", (e) => {
         render();
         if (state.displayOpen) document.querySelector<HTMLElement>('[data-focus="ds-group"]')?.focus({ preventScroll: true });
         else document.querySelector<HTMLElement>('[data-focus="ds-trigger"]')?.focus({ preventScroll: true });
-      } else if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
+      } else if (c && c.kind === "stale") { void drop(c, "other"); }
+      else if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
       else if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.drop-menu:not(.snooze-menu)"); if (m) m.open = true; }
       break;
     case "s": if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.snooze-menu"); if (m) m.open = true; } break;

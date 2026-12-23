@@ -185,7 +185,7 @@ MIGRATIONS = {
     "team_key": "ALTER TABLE candidates ADD COLUMN team_key TEXT",
     "team_reason": "ALTER TABLE candidates ADD COLUMN team_reason TEXT",
 }
-KINDS = ("task", "waiting", "close", "comment")
+KINDS = ("task", "waiting", "close", "comment", "stale")
 # A source that a sweep stopped at the card limit (Settings.max_cards): not an error, and not read to the end, so the
 # next sweep reads it again from its last full read.
 CARD_LIMIT_DETAIL = "Stopped at the card limit: the next sweep reads on from here"
@@ -651,10 +651,10 @@ class DB:
         with self.connect() as c:
             kept = c.execute(
                 "SELECT title, source, signal FROM candidates WHERE status = 'approved' AND source != 'manual' "
-                "ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
+                "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
             dropped = c.execute(
                 "SELECT title, source, signal, drop_reason FROM candidates WHERE status = 'dropped' "
-                "ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
+                "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
         return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped]}
 
     def watched_issues(self, open_identifiers: list[str], limit: int = 40) -> list[dict]:
@@ -699,6 +699,6 @@ class DB:
             rows = c.execute(
                 "SELECT source, CASE WHEN drop_reason = 'delegated' THEN 'approved' ELSE status END AS status, "
                 "drop_reason, decided_at, COALESCE(client_label, new_client_label) AS client FROM candidates "
-                "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND decided_at >= ?",
+                "WHERE status IN ('approved', 'dropped') AND source != 'manual' AND kind != 'stale' AND decided_at >= ?",
                 (since_iso,)).fetchall()
         return [dict(r) for r in rows]
