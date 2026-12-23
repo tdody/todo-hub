@@ -555,6 +555,48 @@ def test_one_source_check_leaves_other_sources_threads_alone(settings):
     assert urls["slack"] in argv[argv.index("-p") + 1] and full["status"] == "ok"
 
 
+def test_watched_section_annotates_overdue_waiting_and_skips_already_proposed():
+    from datetime import date
+
+    today = date(2026, 12, 23)
+    watched = [
+        {"linear_identifier": "ENG-1", "title": "Waiting on Sam: file", "kind": "waiting",
+         "source": "slack", "source_id": "C1:1", "source_url": "https://example.slack.com/archives/C1/p1",
+         "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
+        {"linear_identifier": "ENG-2", "title": "Waiting on Pat: review", "kind": "waiting",
+         "source": "gmail", "source_id": "msg123456", "source_url": "https://mail.google.com/mail/u/0/#all/msg123456",
+         "decided_at": "2026-12-18T10:00:00+00:00", "possible_duplicate": None},
+        {"linear_identifier": "ENG-3", "title": "Waiting on Lee: future", "kind": "waiting",
+         "source": "slack", "source_id": "C1:3", "source_url": "https://example.slack.com/archives/C1/p3",
+         "decided_at": "2026-12-22T10:00:00+00:00", "possible_duplicate": None},
+        {"linear_identifier": "ENG-4", "title": "Waiting on Kim: already nudged", "kind": "waiting",
+         "source": "slack", "source_id": "C1:4", "source_url": "https://example.slack.com/archives/C1/p4",
+         "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
+        {"linear_identifier": "ENG-5", "title": "Normal task", "kind": "task",
+         "source": "slack", "source_id": "C1:5", "source_url": "https://example.slack.com/archives/C1/p5",
+         "decided_at": "2026-12-15T10:00:00+00:00", "possible_duplicate": None},
+    ]
+    open_issues = [
+        {"identifier": "ENG-1", "state_name": "Pending", "due_date": "2026-12-18"},
+        {"identifier": "ENG-2", "state_name": "Pending", "due_date": "2026-12-23"},
+        {"identifier": "ENG-3", "state_name": "Pending", "due_date": "2026-12-29"},
+        {"identifier": "ENG-4", "state_name": "Pending", "due_date": "2026-12-19"},
+        {"identifier": "ENG-5", "state_name": "Todo", "due_date": "2026-12-18"},
+    ]
+    text = sweep.watched_section(
+        watched, ["slack", "gmail"],
+        open_issues=open_issues, waiting_state="Pending", today=today,
+        existing_followups={("ENG-4", "2026-12-19")},
+    )
+    by_id = {line.split()[1]: line for line in text.splitlines()}
+    assert "overdue" in by_id["ENG-1"] and "propose_followup" in by_id["ENG-1"]
+    assert "due today" in by_id["ENG-2"] and "propose_followup" in by_id["ENG-2"]
+    assert "propose_followup" not in by_id["ENG-3"]
+    assert "follow-up already proposed" in by_id["ENG-4"] and "call propose_followup" not in by_id["ENG-4"]
+    assert "propose_followup" not in by_id["ENG-5"]
+    assert "mcp__todo-db__propose_followup" in sweep.TODO_DB_TOOLS
+
+
 def _flag_values(cmd, flag):
     return cmd[cmd.index(flag) + 1].split(",")
 

@@ -52,7 +52,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 
 **Follow-up**
 - Each sweep re-reads the threads behind issues TodoHub created, for the sources that sweep reads. It proposes **Close ENG-…** when a thread shows the work is done or the reply arrived, and **Update ENG-…** (a comment) when there's new information.
-- **Waiting on** items go to Linear's *Pending* status, due **3 working days** after you asked.
+- **Waiting on** items go to Linear's *Pending* status, due **3 working days** after you asked. When a Slack or email waiting-on is due or overdue and its thread still has no reply, the sweep proposes a **Follow up** card with a drafted nudge (**Copy**, **Copy and open in Slack**, **Save as Gmail draft**); approving moves the issue's due date forward by `followup_days` working days (with Undo), at most once per follow-up date.
 - GitHub review issues are proposed for closing once the review request disappears.
 - Issues from a HubSpot ticket, deal or task are proposed for closing once the ticket or deal moves to a closed stage or the task is completed; open stage changes on a watched deal propose an update.
 - **Weekly stale-issue sweep:** once a week (with zero LLM calls, or on demand via `todohub-sweep --stale`), up to 10 open issues untouched for 14+ days and repeat due-date slippers (pushed 2+ times) come to the Inbox with a suggested action — **Close**, **Cancel**, **Set date**, **Lower priority**, **Ping** (copies a follow-up nudge, never sends), **Snooze**, or **Leave as is**. Close, cancel, re-date, and priority changes all go through the usual **Undo** banner (`⌘Z`). The same 14-day threshold is shared with the sweep prompt's stale-backlog filter.

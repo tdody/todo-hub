@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS candidates (
     status             TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | dropped
     drop_reason        TEXT,                  -- not_mine | already_done | noise | duplicate | delegated | other
     drop_note          TEXT,                  -- optional one-line note when drop_reason = 'other'
-    kind               TEXT NOT NULL DEFAULT 'task',      -- task | waiting | close | comment
+    kind               TEXT NOT NULL DEFAULT 'task',      -- task | waiting | close | comment | stale | followup
     target_issue       TEXT,                  -- close/comment: the Linear identifier it acts on
     comment            TEXT,                  -- comment: the proposed update
     project            TEXT,                  -- suggested Linear project name
@@ -662,6 +662,28 @@ class DB:
                 "SELECT title, source, signal, drop_reason, drop_note FROM candidates WHERE status = 'dropped' "
                 "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
         return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped]}
+
+    def has_followup(self, target_issue: str, due_date: str) -> bool:
+        """True when a follow-up card already exists (any status) for this issue and follow-up date."""
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT 1 FROM candidates WHERE kind = 'followup' AND target_issue = ? AND due_date = ? LIMIT 1",
+                (target_issue, due_date),
+            ).fetchone()
+        return row is not None
+
+    def followup_keys(self, target_issues: list[str]) -> set[tuple[str, str]]:
+        """Existing (target_issue, due_date) pairs for follow-up cards, so sweeps skip already-proposed dates."""
+        if not target_issues:
+            return set()
+        marks = ", ".join("?" * len(target_issues))
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT target_issue, due_date FROM candidates "
+                f"WHERE kind = 'followup' AND target_issue IN ({marks}) AND due_date IS NOT NULL",
+                target_issues,
+            ).fetchall()
+        return {(r["target_issue"], r["due_date"]) for r in rows}
 
     def watched_issues(self, open_identifiers: list[str], limit: int = 40) -> list[dict]:
         """Open Linear issues that TodoHub created, with the source they came from."""

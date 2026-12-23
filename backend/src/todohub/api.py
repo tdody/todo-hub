@@ -1181,6 +1181,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 updated_issue = l.update_issue(target["id"], {"priority": new_prio})
                 undo["restore"] = {"priority": current_prio}
                 return updated_issue
+            if c["kind"] == "followup":
+                next_due = tools.add_working_days(date.fromisoformat(today_str()), settings.followup_days).isoformat()
+                updated_issue = l.update_issue(target["id"], {"dueDate": next_due})
+                undo["restore"] = {"dueDate": target.get("dueDate")}
+                return updated_issue
             undo["comments"].append(l.create_comment(target["id"], f"{c['comment']}\n\n{source_line(c)}"))
             return target
 
@@ -1236,7 +1241,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         m = team_meta()
         if not settings.quote_excerpt:
             c = {**c, "excerpt": None}      # a local copy: the card keeps its excerpt
-        if c["kind"] in ("close", "comment", "stale"):
+        if c["kind"] in ("close", "comment", "stale", "followup"):
             return act_on_issue(c, m, edit)
 
         warnings: list[str] = []
@@ -1480,8 +1485,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if c["source"] != "gmail":
             raise HTTPException(400, "Only email tasks can be saved as Gmail drafts; copy the reply instead")
         db.update_candidate(cid, reply_draft=body.body.strip())
+        message_id = (c["source_id"] or "").split("#", 1)[0]
         try:
-            url = save_draft(c["source_id"], body.body)
+            url = save_draft(message_id, body.body)
         except gmail_draft.DraftError as exc:
             raise HTTPException(502, str(exc))
         return {"url": url}

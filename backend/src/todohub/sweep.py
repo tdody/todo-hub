@@ -37,6 +37,7 @@ TODO_DB_TOOLS = [
     "mcp__todo-db__add_candidate",
     "mcp__todo-db__propose_close",
     "mcp__todo-db__propose_update",
+    "mcp__todo-db__propose_followup",
     "mcp__todo-db__report_source_status",
     "mcp__todo-db__report_agenda",
     "mcp__todo-db__report_plan",
@@ -378,10 +379,18 @@ THREAD_SOURCES = ("slack", "gmail")       # the sources with a thread the sweep 
 REPLIED_WATCH_DAYS = 7
 
 
-def watched_section(watched: list[dict] | None, sources: list[str] | None = None) -> str:
-    """Approved items to re-check, from sources this sweep reads: Slack and Gmail threads for replies,
-    HubSpot tickets, deals and tasks for closing or stage changes. Items merged into an existing issue
-    are left out: closing the HubSpot record doesn't finish that issue."""
+def watched_section(
+    watched: list[dict] | None,
+    sources: list[str] | None = None,
+    *,
+    open_issues: list[dict] | None = None,
+    waiting_state: str = "Pending",
+    today: date | None = None,
+    existing_followups: set[tuple[str, str]] | None = None,
+) -> str:
+    """Approved items to re-check, from sources this sweep reads: Slack and Gmail threads for replies
+    (and overdue waiting-on follow-ups), HubSpot tickets, deals and tasks for closing or stage changes.
+    Items merged into an existing issue are left out: closing the HubSpot record doesn't finish that issue."""
     rechecked = (*THREAD_SOURCES, "hubspot")
     readable = set(rechecked) & set(sources if sources is not None else rechecked)
     rows = [w for w in (watched or []) if w["source"] in readable and w.get("source_url")
@@ -390,11 +399,29 @@ def watched_section(watched: list[dict] | None, sources: list[str] | None = None
                      and w["linear_identifier"] != w["possible_duplicate"]))]
     if not rows:
         return "(none to check)"
-    return "\n".join(
-        f"  - {w['linear_identifier']} ({'waiting on a reply' if w['kind'] == 'waiting' else 'task'}): "
-        f"{w['title']} | approved {w['decided_at'][:10]} | {w['source']} {w['source_id']} | {w['source_url']}"
-        for w in rows
-    )
+    by_ident = {i["identifier"]: i for i in (open_issues or [])}
+    today_iso = (today or datetime.now(stats.local_tz()).date()).isoformat()
+    seen_followups = existing_followups or set()
+
+    def line(w: dict) -> str:
+        ident = w["linear_identifier"]
+        issue = by_ident.get(ident)
+        is_waiting = (issue.get("state_name") == waiting_state) if (issue and issue.get("state_name")) else (w["kind"] == "waiting")
+        note = ""
+        if w["source"] in THREAD_SOURCES and is_waiting and issue and issue.get("due_date"):
+            due = issue["due_date"]
+            if due <= today_iso:
+                if (ident, due) in seen_followups:
+                    note = f" | follow-up due {due} (follow-up already proposed)"
+                else:
+                    when = "due today" if due == today_iso else "overdue"
+                    note = f" | follow-up due {due} ({when} — if still no reply, call propose_followup)"
+        return (
+            f"  - {ident} ({'waiting on a reply' if is_waiting else 'task'}): "
+            f"{w['title']} | approved {w['decided_at'][:10]} | {w['source']} {w['source_id']} | {w['source_url']}{note}"
+        )
+
+    return "\n".join(line(w) for w in rows)
 
 
 def replied_section(replied: list[dict] | None) -> str:
@@ -518,7 +545,8 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
                  read_calendar: bool = True, muted: list[dict] | None = None,
                  plan_section: str | None = None, wrapup_section: str | None = None,
                  note_section: str | None = None, replied: list[dict] | None = None,
-                 teams: list[dict] | None = None, milestones: dict[str, list[dict]] | None = None) -> str:
+                 teams: list[dict] | None = None, milestones: dict[str, list[dict]] | None = None,
+                 existing_followups: set[tuple[str, str]] | None = None) -> str:
     template = Template(resources.files("todohub").joinpath("sweep_prompt.md").read_text())
     now = datetime.now(timezone.utc)
     issues = issue_lines(prompt_issues(open_issues))
@@ -538,7 +566,11 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         open_issues=issues,
         pending=queue,
         feedback=feedback_section(decisions),
-        watched=watched_section(watched, settings.enabled_sources()),
+        watched=watched_section(
+            watched, settings.enabled_sources(),
+            open_issues=open_issues, waiting_state=settings.waiting_state,
+            existing_followups=existing_followups,
+        ),
         replied=replied_section(replied),
         sent_email_examples=(
             'Before the first email reply, find the 5 latest sent emails with '
@@ -889,12 +921,14 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         replied_since = (datetime.now(timezone.utc) - timedelta(days=REPLIED_WATCH_DAYS)).replace(microsecond=0)
         replied = db.replied_threads(replied_since.isoformat(),
                                      [s for s in THREAD_SOURCES if s in settings.enabled_sources()])
+        watched = db.watched_issues([i["identifier"] for i in open_issues])
         prompt = build_prompt(settings, user, since, db.get_meta("client_labels", []), open_issues,
                               db.list_candidates("pending"), db.recent_decisions(),
-                              db.watched_issues([i["identifier"] for i in open_issues]),
+                              watched,
                               db.get_meta("projects", []), mentions, sinces, read_calendar=read_calendar,
                               replied=replied, teams=db.get_meta("teams", []), milestones=db.get_meta("milestones", {}),
                               muted=db.list_mutes(),
+                              existing_followups=db.followup_keys([w["linear_identifier"] for w in watched]),
                               plan_section=plan.section(plan_ctx, user.first_name, agenda_from_this_run) if plan_ctx else None,
                               wrapup_section=wrapup.section(wrap_ctx, user.first_name) if wrap_ctx else None,
                               note_section=note.section(note_ctx, user.first_name, agenda_from_this_run) if note_ctx else None)

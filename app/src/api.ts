@@ -3,10 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
-  | "ask" | "commitment" | "action_item" | "deadline" | "manual" | "waiting_on" | "done" | "update"
+  | "ask" | "commitment" | "action_item" | "deadline" | "manual" | "waiting_on" | "done" | "update" | "followup"
   | "meeting_prep" | "review_request" | "mention"
   | "stale_close" | "stale_redate" | "stale_lower" | "stale_ping";
-export type Kind = "task" | "waiting" | "close" | "comment" | "stale";
+export type Kind = "task" | "waiting" | "close" | "comment" | "stale" | "followup";
 
 export type DropReason = "not_mine" | "already_done" | "noise" | "duplicate" | "delegated" | "other";
 

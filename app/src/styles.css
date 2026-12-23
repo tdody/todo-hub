@@ -442,7 +442,7 @@ kbd {
 
 /* Candidate kinds */
 .chip.kind { background: var(--accent); color: var(--accent-ink); }
-.card.kind-close, .card.kind-comment, .card.kind-stale { border-left-width: 1px; }
+.card.kind-close, .card.kind-comment, .card.kind-stale, .card.kind-followup { border-left-width: 1px; }
 .title-static { margin: 8px 0 2px; font-size: 15px; font-weight: 600; }
 .comment-input {
   width: 100%; margin: 0 0 10px; padding: 8px 10px; resize: vertical;

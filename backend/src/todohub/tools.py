@@ -63,7 +63,8 @@ def add_working_days(start: date, days: int) -> date:
 
 def gmail_url(account: str, message_id: str) -> str:
     """Gmail web link for a message, in ``account``, else in the first Google account signed in to the browser."""
-    return f"https://mail.google.com/mail/u/{account or 0}/#all/{message_id}"
+    base = (message_id or "").strip().split("#", 1)[0]
+    return f"https://mail.google.com/mail/u/{account or 0}/#all/{base}"
 
 
 def clean_links(raw: list | None, source_url: str | None, notes: list[str]) -> list[dict]:
@@ -390,6 +391,74 @@ def propose_update(db: DB, run_id: int | None, *, source: str, source_id: str, s
         title=f"Update {issue['identifier']}: {issue['title']}"[:MAX_TITLE], signal="update",
         why=_clip(why, MAX_TEXT), excerpt=_clip(excerpt, MAX_TEXT), kind="comment",
         target_issue=issue["identifier"], comment=body,
+    )
+    return {"status": "added" if added else "already_in_queue", **({"id": cid} if cid else {})}
+
+
+def propose_followup(
+    db: DB,
+    run_id: int | None,
+    *,
+    source: str,
+    source_id: str,
+    source_url: str | None,
+    target_issue: str,
+    reply_draft: str,
+    why: str,
+    excerpt: str = "",
+    gmail_account: str = "",
+    waiting_state: str = "Pending",
+    max_cards: int = 0,
+    today: date | None = None,
+) -> dict:
+    """Propose a follow-up nudge for an overdue Slack or email waiting-on issue with no reply yet."""
+    src = _source(source)
+    if src not in REPLY_SOURCES:
+        raise ToolError(
+            f"Follow-up drafts only apply to Slack and email waiting-ons, not {src!r} (no thread to reply in)."
+        )
+    issue = _target(db, target_issue)
+    state_name = issue.get("state_name")
+    if state_name and waiting_state and state_name != waiting_state:
+        raise ToolError(f"{issue['identifier']} is in {state_name!r}, not {waiting_state!r}.")
+    issue_due = (issue.get("due_date") or "").strip()
+    if not issue_due:
+        raise ToolError(f"{issue['identifier']} has no follow-up due date.")
+    try:
+        due_d = date.fromisoformat(issue_due)
+    except ValueError:
+        raise ToolError(f"{issue['identifier']} has an invalid due date {issue_due!r}.")
+    ref = today or today_local()
+    if due_d > ref:
+        raise ToolError(
+            f"{issue['identifier']} isn't due for follow-up yet (due {issue_due}, today is {ref.isoformat()})."
+        )
+    draft = _clip(reply_draft, MAX_REPLY)
+    if not draft:
+        raise ToolError("reply_draft is required: write the follow-up message the user could send.")
+    base_sid = (source_id or "").strip().split("#", 1)[0]
+    if not base_sid:
+        raise ToolError("source_id is required.")
+    if db.has_followup(issue["identifier"], issue_due):
+        return {"status": "already_in_queue"}
+    sid = f"{base_sid}#followup:{issue_due}"
+    if refused := _past_card_limit(db, run_id, src, sid, max_cards):
+        return refused
+    added, cid = db.add_candidate(
+        run_id,
+        source=src,
+        source_id=sid,
+        source_url=_source_link(src, base_sid, source_url, gmail_account),
+        title=f"Follow up on {issue['identifier']}: {issue['title']}"[:MAX_TITLE],
+        signal="followup",
+        why=_clip(why, MAX_TEXT),
+        excerpt=_clip(excerpt, MAX_TEXT) if excerpt else None,
+        client_label=issue.get("client"),
+        due_date=issue_due,
+        kind="followup",
+        target_issue=issue["identifier"],
+        reply_draft=draft,
+        category="email",
     )
     return {"status": "added" if added else "already_in_queue", **({"id": cid} if cid else {})}
 

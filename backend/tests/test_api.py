@@ -507,6 +507,59 @@ def test_approve_close_and_comment(env):
     assert fake.comments[1] == ("id-ENG-1", f"Readout moved to Thu Nov 12.\n\n**Source:** [Slack message]({url})")
 
 
+def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home):
+    from datetime import datetime as dt, timedelta
+    from todohub import stats
+
+    settings = load_settings()
+    db = DB(settings.db_path)
+    today = dt.now(stats.local_tz()).date()
+    overdue = (today - timedelta(days=2)).isoformat()
+    expected_next = tools.add_working_days(today, settings.followup_days).isoformat()
+
+    fake = FakeLinear()
+    fake.issues = [make_issue("ENG-7", "Waiting on Sam: Q1 data", state="Pending", due=overdue)]
+    db.set_meta("open_issues", [{
+        "identifier": "ENG-7", "title": "Waiting on Sam: Q1 data",
+        "state_name": "Pending", "due_date": overdue, "client": "Globex",
+    }])
+    draft_calls = []
+
+    def fake_draft(message_id: str, body: str) -> str:
+        draft_calls.append((message_id, body))
+        return "https://mail.google.com/mail/u/0/#drafts/d123"
+
+    app = create_app(settings, db, linear_factory=lambda: fake, draft_fn=fake_draft)
+    client = TestClient(app)
+
+    cid = tools.propose_followup(
+        db, None, source="gmail", source_id="msg18a1b2c3", source_url="",
+        target_issue="ENG-7", reply_draft="Hi Sam, checking in on the Q1 data.",
+        why=f"Due {overdue} with no reply yet.", today=today,
+    )["id"]
+
+    # Save as Gmail draft strips the #followup:<date> suffix so Gmail receives the real message ID
+    dr = client.post(f"/api/candidates/{cid}/reply-draft", json={"body": "Hi Sam, quick nudge on the Q1 data!"})
+    assert dr.status_code == 200 and dr.json()["url"].endswith("#drafts/d123")
+    assert draft_calls == [("msg18a1b2c3", "Hi Sam, quick nudge on the Q1 data!")]
+
+    # Approve moves Linear dueDate forward by followup_days working days (no new issue created)
+    ap = client.post(f"/api/candidates/{cid}/approve", json={"reply_draft": "Hi Sam, quick nudge on the Q1 data!"})
+    assert ap.status_code == 200, ap.text
+    assert fake.created == []
+    assert fake.updated[-1] == ("id-ENG-7", {"dueDate": expected_next})
+    assert ap.json()["issue"]["due_date"] == expected_next
+    assert ap.json()["candidate"]["status"] == "approved" and ap.json()["candidate"]["kind"] == "followup"
+    decided = {i["id"]: i for i in client.get("/api/decided").json()["items"]}
+    assert decided[cid]["kind"] == "followup"
+
+    # Undo restores the original overdue dueDate and returns the card to pending
+    un = client.post(f"/api/candidates/{cid}/undo")
+    assert un.status_code == 200, un.text
+    assert fake.updated[-1] == ("id-ENG-7", {"dueDate": overdue})
+    assert un.json()["candidate"]["status"] == "pending"
+
+
 def test_project_suggestion_flows_to_linear(env):
     client, db, fake, _ = env
     client.get("/api/meta")                          # caches the project names
