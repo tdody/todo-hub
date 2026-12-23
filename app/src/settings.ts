@@ -4,6 +4,7 @@
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
 import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
+import { resetMissingLogos } from "./avatars";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -354,7 +355,28 @@ function appearance(ctx: SettingsCtx): HTMLElement {
     }, h("span", { class: `set-preview pv-${s.choice}`, "aria-hidden": "true" }, h("i"), h("b")), s.name)));
   return card("appearance", "Appearance",
     "The style TodoHub opens with. The theme button at the bottom of the sidebar, and the t key, change it too.", "",
-    styles, daylightPlace(ctx));
+    styles, daylightPlace(ctx), clientLogosRow(ctx));
+}
+
+function clientLogosRow(ctx: SettingsCtx): HTMLElement {
+  const on = data!.client_logos;
+  return h("div", { class: "set-start-part" },
+    h("div", { class: "set-label" }, "Client logos"),
+    h("label", { class: "set-side" },
+      h("input", {
+        type: "checkbox", class: "set-check", checked: on, disabled: busy === "client-logos",
+        "data-focus": "client-logos",
+        onchange: () => void save("client-logos", ctx, async () => {
+          const next = !on;
+          const saved = await api.setClientLogos(next);
+          if (next) resetMissingLogos();
+          return saved;
+        }, on ? "Client logo web lookup off. Cached icons stay on your Mac."
+          : "Client logo web lookup on."),
+      }),
+      h("span", {}, h("b", {}, "Look up client logos on the web"),
+        h("span", { class: "set-sub" }, " · Off by default: TodoHub only uses icons already cached in logos/ and shows a generic mark for the rest. "
+          + "Turning this on sends each domain in client_domains.json to Google and DuckDuckGo's icon services."))));
 }
 
 function daylightPlace(ctx: SettingsCtx): HTMLElement {

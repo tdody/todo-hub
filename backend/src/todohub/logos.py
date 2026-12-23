@@ -1,9 +1,11 @@
-"""Client logos for the app: the client's site icon, downloaded once and kept on this Mac.
+"""Client logos for the app: cached local site icons, with optional web lookup.
 
 The client label -> website mapping is client_domains.json in the settings folder; it stays
-on this Mac, out of the repo. Icons are cached in <settings>/logos/. A site with no usable
-icon is remembered for a week, so it isn't asked again on every launch.
-The app shows initials whenever there's no logo.
+on this Mac, out of the repo. Icons are cached in <settings>/logos/. Web lookups (Google and
+DuckDuckGo) are off by default so client domains never leave this Mac unless ``client_logos``
+is turned on in Settings. When enabled, a site with no usable icon is remembered for a week,
+so it isn't asked again on every launch. The app shows a generic company mark whenever there's
+no logo.
 """
 
 from __future__ import annotations
@@ -33,15 +35,15 @@ def domains(settings: Settings) -> dict[str, str | None]:
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text())
     except ValueError:
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _paths(settings: Settings, domain: str) -> tuple[Path, Path]:
     key = hashlib.sha1(domain.lower().encode()).hexdigest()[:16]
     folder = settings.home / "logos"
-    folder.mkdir(parents=True, exist_ok=True)
     return folder / f"{key}.img", folder / f"{key}.missing"
 
 
@@ -74,6 +76,8 @@ def _download(domain: str, client: httpx.Client) -> bytes | None:
 def logo_data_uri(settings: Settings, domain: str, client: httpx.Client | None = None) -> str | None:
     img, missing = _paths(settings, domain)
     if not img.exists():
+        if not settings.client_logos:
+            return None
         if missing.exists() and time.time() - missing.stat().st_mtime < MISS_TTL:
             return None
         own = client is None
@@ -83,6 +87,7 @@ def logo_data_uri(settings: Settings, domain: str, client: httpx.Client | None =
         finally:
             if own:
                 client.close()
+        img.parent.mkdir(parents=True, exist_ok=True)
         if not data:
             missing.touch()
             return None
@@ -97,8 +102,12 @@ def logos_for(settings: Settings, clients: list[str]) -> dict[str, str | None]:
     mapping = domains(settings)
     wanted = {c: mapping.get(c) for c in dict.fromkeys(clients)}
     out: dict[str, str | None] = {c: None for c in wanted}
-    todo = {c: d for c, d in wanted.items() if d}
+    todo = {c: d for c, d in wanted.items() if isinstance(d, str) and d}
     if not todo:
+        return out
+    if not settings.client_logos:
+        for c, d in todo.items():
+            out[c] = logo_data_uri(settings, d)
         return out
     with httpx.Client(timeout=6, headers={"User-Agent": "TodoHub/0.1"}) as client, \
             ThreadPoolExecutor(max_workers=8) as pool:

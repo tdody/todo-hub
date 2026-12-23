@@ -540,6 +540,7 @@ export interface AppSettings {
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
   meeting_prep: boolean;          // Settings → Sources → Calendar: a prep card for each meeting with people from outside
+  client_logos: boolean;          // Settings → Appearance: look up client site icons on the web (off by default)
   sides: Sides;                   // Settings → You → Your work
   notifications: NotificationSettings;  // Settings → Notifications
   linear: LinearSettings;
@@ -952,6 +953,7 @@ export const api = {
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
   setMeetingPrep: (meeting_prep: boolean) => call<AppSettings>("PUT", "/api/settings/meeting-prep", { meeting_prep }),
+  setClientLogos: (client_logos: boolean) => call<AppSettings>("PUT", "/api/settings/client-logos", { client_logos }),
   setSides: (change: Partial<Sides>) => call<AppSettings>("PUT", "/api/settings/sides", change),
   setNotifications: (change: Partial<NotificationSettings>) =>
     call<AppSettings>("PUT", "/api/settings/notifications", change),

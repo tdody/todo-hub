@@ -168,6 +168,10 @@ class MeetingPrepIn(BaseModel):
     meeting_prep: bool
 
 
+class ClientLogosIn(BaseModel):
+    client_logos: bool
+
+
 class WeeklyCapIn(BaseModel):
     weekly_cap: float | None = Field(default=None, gt=0, le=100_000)     # US$; None = no cap
 
@@ -669,6 +673,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "about_me": settings.about_me,
             "slack_groups": settings.slack_groups,
             "meeting_prep": settings.meeting_prep,
+            "client_logos": settings.client_logos,
             "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools, "hours": settings.hours,
                       "client_target": settings.client_target},
             "notifications": {
@@ -947,6 +952,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_meeting_prep(body: MeetingPrepIn) -> dict:
         """A prep card for each meeting with people from outside. Off, the sweep still reads the day's agenda."""
         save_override(meeting_prep=body.meeting_prep)
+        return settings_body()
+
+    @app.put("/api/settings/client-logos", dependencies=auth)
+    def set_client_logos(body: ClientLogosIn) -> dict:
+        """Look up client site icons on the web (Google and DuckDuckGo). Off by default."""
+        save_override(client_logos=body.client_logos)
         return settings_body()
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)

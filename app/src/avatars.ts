@@ -53,20 +53,37 @@ function icon(cat: Category, px: number): SVGElement {
 // ---- client logos -------------------------------------------------------------------------------
 const logos = new Map<string, string | null>();
 const asked = new Set<string>();
+let logoGen = 0;
+
+/** Forget clients that had no logo so the next render asks the backend again (e.g. after enabling web lookup). */
+export function resetMissingLogos() {
+  logoGen += 1;
+  for (const c of [...asked]) {
+    if (!logos.get(c)) {
+      asked.delete(c);
+      logos.delete(c);
+    }
+  }
+}
 
 /** Fetch logos for clients not seen yet, then swap them into the icons already on screen.
  *  The swap is done in place, so it works even while you're typing in a field. */
 export function ensureLogos(clients: (string | null | undefined)[]) {
   const missing = [...new Set(clients.filter((c): c is string => !!c && !asked.has(c)))];
   if (!missing.length) return;
+  const gen = logoGen;
   missing.forEach((c) => asked.add(c));
   api.logos(missing)
     .then((found) => {
+      if (gen !== logoGen) return;
       for (const c of missing) logos.set(c, found[c] ?? null);
       applyLogos();
     })
     // Backend not ready or failing: forget these so the next render asks again.
-    .catch(() => missing.forEach((c) => asked.delete(c)));
+    .catch(() => {
+      if (gen !== logoGen) return;
+      missing.forEach((c) => asked.delete(c));
+    });
 }
 
 function applyLogos() {

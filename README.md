@@ -48,7 +48,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 **Task icons**
 - Every card and row shows the client's logo with a small badge for the task type. Work with no client shows the type icon on its own.
 - **8 types:** code, analysis, model work, review, meeting, email, writing, admin. The sweep picks one for each candidate; click a card's icon to change it (with Undo). For Linear issues it's worked out from labels (your team's labels go in `linear.label_types`) and the title.
-- **Logos** come from each client's website icon. The client-label-to-website mapping is `client_domains.json` in the settings folder, for example `{"Globex": "globex.example", "Hooli": null}`; it stays on your Mac and out of the repo. Fetched icons are cached in `logos/` in the settings folder. A client with no known logo (not in the mapping, `null`, or no usable icon) gets one generic company logo.
+- **Logos** come from cached icons in `logos/` in the settings folder, mapped from client labels in `client_domains.json` (for example `{"Globex": "globex.example", "Hooli": null}`; stays on your Mac and out of the repo). Web lookups to Google's and DuckDuckGo's icon services are **off by default** so client domains never leave your Mac unless you turn on **Settings → Appearance → Client logos**. A client with no local logo (not in the mapping, `null`, not cached, or no usable icon) gets one generic company logo.
 
 **Follow-up**
 - Each sweep re-reads the threads behind issues TodoHub created, for the sources that sweep reads. It proposes **Close ENG-…** when a thread shows the work is done or the reply arrived, and **Update ENG-…** (a comment) when there's new information.
