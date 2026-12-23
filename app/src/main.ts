@@ -59,14 +59,14 @@ const SOURCE_NAME: Record<Source, string> = {
 };
 const SIGNAL_NAME = {
   ask: "Asked of you", commitment: "You committed", action_item: "Action item", deadline: "Deadline", manual: "Your note",
-  waiting_on: "Waiting on", done: "Looks done", update: "Issue update", meeting_prep: "Meeting prep",
+  waiting_on: "Waiting on", done: "Looks done", update: "Issue update", followup: "Follow up", meeting_prep: "Meeting prep",
   review_request: "Review requested", mention: "Mentioned you",
   stale_close: "Stale issue", stale_redate: "Slipped due date", stale_lower: "Stale priority", stale_ping: "Stale follow-up",
 };
 const DECIDED_PAGE = 50;                          // "Recently decided" rows shown at a time
 const SCHEDULE_HOURS = [8, 10, 12, 14, 16];     // until the settings load
 const KIND_NAME: Record<string, string | undefined> = {
-  waiting: "Waiting on", close: "Looks done", comment: "Issue update",
+  waiting: "Waiting on", close: "Looks done", comment: "Issue update", followup: "Follow up",
 };
 
 const FOLDED = "todohub.folded";        // the rows whose sub-issues are hidden in Client and Internal: "<id> <id>"
@@ -427,17 +427,22 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
     const onToday = !!edit.for_today && !opts.delegate && await loadTodayAndCheckOnCover(issue.id, subtasks);
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
       + (created_label ? ` and the client label ${created_label}` : "") + (onToday ? ", on Today" : "");
-    const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : opts.delegate ? "Delegated" : "Created";
+    const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : c.kind === "followup" ? "Followed up"
+      : opts.delegate ? "Delegated" : "Created";
     if (c.kind === "close") {
       state.issues = state.issues.filter((i) => i.id !== issue.id);
       await loadToday().catch(() => undefined);
+    } else if (c.kind === "followup") {
+      previews.delete(issue.identifier);
     }
     const ident = candidate.linear_identifier;
+    const dueNote = c.kind === "followup" && issue.due_date ? ` (due ${dateText(issue.due_date)})` : "";
     const done = c.kind === "close" ? `${ident} reopened and back in the Inbox`
       : c.kind === "comment" ? `update removed from ${ident}, back in the Inbox`
+      : c.kind === "followup" ? `${ident}'s due date restored, back in the Inbox`
       : `${ident} moved to Linear's trash, task back in the Inbox`;
     const to = opts.delegate ? ` to ${opts.delegate.name}` : "";
-    if (!opts.quiet) offerUndo(`${verb} ${ident}${to}${extra}`, done, () => undoDecisions([c.id], true),
+    if (!opts.quiet) offerUndo(`${verb} ${ident}${to}${dueNote}${extra}`, done, () => undoDecisions([c.id], true),
       { label: "Open", run: () => void openUrl(candidate.linear_url!) });
     for (const w of warnings) toast(w, undefined, true);
   } catch (e) {
@@ -1137,10 +1142,10 @@ function hasUnlistedTeam(c: Candidate): boolean {
   return makesNewIssue(c) && !state.drafts.get(c.id)?.team_key && !!unlistedTeamKey(c);
 }
 
-/** A card bulk Approve leaves out: a linked card's merge plan or stale card's chosen action needs a look,
+/** A card bulk Approve leaves out: a linked card's merge plan, stale card, or follow-up draft needs a look,
  *  and a new client label or a team that is not listed needs its own click. */
 function needsOwnApprove(c: Candidate): boolean {
-  return c.kind === "stale" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
+  return c.kind === "stale" || c.kind === "followup" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
 }
 
 async function bulk(action: "approve" | "drop", reason: DropReason = "other", note?: string | null) {
@@ -1222,8 +1227,8 @@ function bulkBar(): HTMLElement | "" {
   return h("div", { class: "bulk" },
     h("span", {}, `${picked.length} selected`),
     left ? h("span", { class: "muted small" }, approvable
-      ? `${left} stale, linked, or new-label card${left === 1 ? "" : "s"} left out`
-      : "Decide stale, linked, and new-label cards one at a time") : "",
+      ? `${left} stale, follow-up, linked, or new-label card${left === 1 ? "" : "s"} left out`
+      : "Decide stale, follow-up, linked, and new-label cards one at a time") : "",
     unlisted ? h("span", { class: "muted small" },
       `${unlisted} for a team that Settings no longer lists: decide ${unlisted === 1 ? "it" : "them"} one at a time`) : "",
     where && h("span", { class: "muted small" }, where),
@@ -1260,7 +1265,8 @@ function decidedTag(i: DecidedItem): string {
   }
   if (i.replied) return i.kind === "stale" ? "Pinged" : "Replied";
   if (i.delegate) return `Delegated to ${i.delegate}`;
-  return i.kind === "close" ? "Closed" : i.kind === "comment" ? "Commented" : i.kind === "stale" ? "Reviewed" : "Approved";
+  return i.kind === "close" ? "Closed" : i.kind === "comment" ? "Commented" : i.kind === "followup" ? "Followed up"
+    : i.kind === "stale" ? "Reviewed" : "Approved";
 }
 
 function decidedMatches(i: DecidedItem): boolean {
@@ -1460,20 +1466,24 @@ function candidateCard(c: Candidate): HTMLElement {
 
 // ---- reply drafts -------------------------------------------------------------------------------
 const openReplies = new Set<number>();
+const closedFollowupReplies = new Set<number>();
 
-/** The reply the sweep drafted for an ask: edit it, then copy it or save it as a Gmail draft. */
+/** The reply or follow-up nudge the sweep drafted: edit it, then copy it or save it as a Gmail draft. */
 function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
+  const isFollowup = c.kind === "followup";
   const text = () => (d.reply_draft ?? c.reply_draft ?? "").trim();
   const busyKey = `r${c.id}`;
   const saving = state.busy.has(busyKey);
   const area = h("textarea", {
-    class: "reply-input", rows: 3, value: d.reply_draft ?? c.reply_draft ?? "", "aria-label": "Draft reply",
+    class: "reply-input", rows: 3, value: d.reply_draft ?? c.reply_draft ?? "",
+    "aria-label": isFollowup ? "Draft follow-up message" : "Draft reply",
+    "data-edit": `inbox-reply-${c.id}`,
     oninput: (e: Event) => { d.reply_draft = (e.target as HTMLTextAreaElement).value; },
   });
   const copy = async (thenOpen: boolean) => {
     if (!text()) return;
-    if (await copyText(text())) toast(thenOpen ? "Reply copied. Paste it in Slack." : "Reply copied");
-    else toast("Couldn't copy the reply", undefined, true);
+    if (await copyText(text())) toast(thenOpen ? "Message copied. Paste it in Slack." : "Message copied");
+    else toast("Couldn't copy the message", undefined, true);
     if (thenOpen && c.source_url) void openUrl(c.source_url);
   };
   const saveDraft = async () => {
@@ -1491,11 +1501,19 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
     }
   };
   const first = (c.reply_draft ?? "").split("\n")[0];
+  const isOpen = isFollowup ? !closedFollowupReplies.has(c.id) : openReplies.has(c.id);
   return h("details", {
-    class: "reply", open: openReplies.has(c.id),
-    ontoggle: (e: Event) => { if ((e.target as HTMLDetailsElement).open) openReplies.add(c.id); else openReplies.delete(c.id); },
+    class: "reply", open: isOpen,
+    ontoggle: (e: Event) => {
+      const opened = (e.target as HTMLDetailsElement).open;
+      if (isFollowup) {
+        if (opened) closedFollowupReplies.delete(c.id); else closedFollowupReplies.add(c.id);
+      } else {
+        if (opened) openReplies.add(c.id); else openReplies.delete(c.id);
+      }
+    },
   },
-    h("summary", {}, h("span", { class: "reply-label" }, "Draft reply"),
+    h("summary", {}, h("span", { class: "reply-label" }, isFollowup ? "Follow-up message" : "Draft reply"),
       h("span", { class: "reply-snippet muted" }, first.length > 90 ? first.slice(0, 90) + "…" : first)),
     area,
     h("div", { class: "reply-actions" },
@@ -1504,7 +1522,9 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
         "Copy and open in Slack"),
       c.source === "gmail" && h("button", { class: "rec", disabled: saving, onclick: (e: Event) => { e.stopPropagation(); void saveDraft(); } },
         saving ? "Saving…" : "Save as Gmail draft"),
-      h("span", { class: "muted small" }, "Edits are kept when you approve.")));
+      h("span", { class: "muted small" }, isFollowup
+        ? "Send it yourself, then click Followed up to push the due date forward."
+        : "Edits are kept when you approve.")));
 }
 
 // ---- issue previews ---------------------------------------------------------------------------
@@ -1564,7 +1584,8 @@ function handledWhen(iso: string | null | undefined): string {
 }
 
 function handledLine(hd: Handled): string {
-  const verb = hd.how === "opened" ? "was opened" : hd.how === "canceled" ? "was canceled" : "was closed";
+  const verb = hd.how === "opened" ? "was opened" : hd.how === "canceled" ? "was canceled"
+    : hd.how === "updated" ? "was updated" : "was closed";
   return `${hd.identifier} ${verb} ${handledWhen(hd.at)}`.trim();
 }
 
@@ -1929,6 +1950,7 @@ function primaryActionLabel(c: Candidate, d: ApproveIn, refIssue: Issue | undefi
     case "waiting": return "Track";
     case "close": return `Close ${c.target_issue}`;
     case "comment": return "Post update";
+    case "followup": return "Followed up";
     case "stale":
       return staleActionLabel(staleActionOf(c), c.target_issue, {
         due: staleDueVal(c, d, refIssue),
@@ -2030,8 +2052,9 @@ function candidateCardBody(c: Candidate): HTMLElement {
   const val = <K extends keyof CandidateEdit>(k: K) => (k in d ? d[k] : (c as unknown as CandidateEdit)[k]);
   const busy = state.busy.has(`c${c.id}`);
   const isStale = c.kind === "stale";
+  const isFollowup = c.kind === "followup";
   const acting = c.kind === "close" || c.kind === "comment";
-  const refIssue = isStale && c.target_issue ? linkedIssue(c.target_issue)
+  const refIssue = (isStale || isFollowup) && c.target_issue ? linkedIssue(c.target_issue)
     : acting ? state.issues.find((i) => i.identifier === c.target_issue) : undefined;
   const linked = isLinked(c);
   const pick = linked ? linkChoice(c).pick : null;
@@ -2050,6 +2073,10 @@ function candidateCardBody(c: Candidate): HTMLElement {
     ? h("div", { class: "title-static" },
         link(c.target_issue ?? "", refIssue?.url ?? c.source_url, "link"),
         `: ${refIssue ? refIssue.title : stripIdentPrefix(c.title)}`)
+    : isFollowup
+    ? h("div", { class: "title-static" },
+        "Follow up on ", link(c.target_issue ?? "", refIssue?.url ?? null, "link"),
+        refIssue ? `: ${refIssue.title}` : c.title.replace(/^Follow up on [A-Z][A-Z0-9]*-\d+/, ""))
     : acting
     ? h("div", { class: "title-static" },
         c.kind === "close" ? "Close " : "Update ", link(c.target_issue ?? "", refIssue?.url ?? null, "link"),
@@ -2140,7 +2167,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
       // A task with no date shows the date approve gives it (today, unless Settings says none). A cleared field stays empty.
       showFields && dateInput(dueVal, (v) => { d.due_date = v; }, "", `due-${c.id}`),
-      !acting && !isStale && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
+      !acting && !isStale && !isFollowup && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
         h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy, "data-focus": `today-${c.id}`,
           onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
         "For today"),
@@ -2224,7 +2251,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   else if (client) chips.push(h("span", { class: "ib-chip client" }, client));
   if (priority === 1 || priority === 2) chips.push(priorityTag(priority));
   if (due) chips.push(h("span", { class: `ib-chip${due < today ? " late" : due === today ? " soon" : ""}` },
-    `${c.kind === "waiting" ? "Follow up " : ""}${dateText(due)}`));
+    `${c.kind === "waiting" || c.kind === "followup" ? "Follow up " : ""}${dateText(due)}`));
   return h("div", {
     class: `ib-item${on ? " sel" : ""}${state.selected.has(c.id) ? " picked" : ""}${state.busy.has(`c${c.id}`) ? " busy" : ""}`,
     "data-id": String(c.id), "data-focus": `ib-item-${c.id}`,

@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS candidates (
     status             TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | dropped
     drop_reason        TEXT,                  -- not_mine | already_done | noise | duplicate | delegated | other
     drop_note          TEXT,                  -- optional one-line note when drop_reason = 'other'
-    kind               TEXT NOT NULL DEFAULT 'task',      -- task | waiting | close | comment
+    kind               TEXT NOT NULL DEFAULT 'task',      -- task | waiting | close | comment | stale | followup
     target_issue       TEXT,                  -- close/comment: the Linear identifier it acts on
     comment            TEXT,                  -- comment: the proposed update
     project            TEXT,                  -- suggested Linear project name
@@ -187,7 +187,7 @@ MIGRATIONS = {
     "team_key": "ALTER TABLE candidates ADD COLUMN team_key TEXT",
     "team_reason": "ALTER TABLE candidates ADD COLUMN team_reason TEXT",
 }
-KINDS = ("task", "waiting", "close", "comment", "stale")
+KINDS = ("task", "waiting", "close", "comment", "stale", "followup")
 # A source that a sweep stopped at the card limit (Settings.max_cards): not an error, and not read to the end, so the
 # next sweep reads it again from its last full read.
 CARD_LIMIT_DETAIL = "Stopped at the card limit: the next sweep reads on from here"
@@ -222,6 +222,11 @@ class DB:
             for column, sql in MIGRATIONS.items():
                 if column not in have:
                     c.execute(sql)
+            c.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_candidates_followup_once "
+                "ON candidates (target_issue, due_date) "
+                "WHERE kind = 'followup' AND target_issue IS NOT NULL AND due_date IS NOT NULL"
+            )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -663,6 +668,28 @@ class DB:
                 "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
         return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped]}
 
+    def has_followup(self, target_issue: str, due_date: str) -> bool:
+        """True when a follow-up card already exists (any status) for this issue and follow-up date."""
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT 1 FROM candidates WHERE kind = 'followup' AND target_issue = ? AND due_date = ? LIMIT 1",
+                (target_issue, due_date),
+            ).fetchone()
+        return row is not None
+
+    def followup_keys(self, target_issues: list[str]) -> set[tuple[str, str]]:
+        """Existing (target_issue, due_date) pairs for follow-up cards, so sweeps skip already-proposed dates."""
+        if not target_issues:
+            return set()
+        marks = ", ".join("?" * len(target_issues))
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT target_issue, due_date FROM candidates "
+                f"WHERE kind = 'followup' AND target_issue IN ({marks}) AND due_date IS NOT NULL",
+                target_issues,
+            ).fetchall()
+        return {(r["target_issue"], r["due_date"]) for r in rows}
+
     def watched_issues(self, open_identifiers: list[str], limit: int = 40) -> list[dict]:
         """Open Linear issues that TodoHub created, with the source they came from."""
         if not open_identifiers:
@@ -691,11 +718,12 @@ class DB:
 
     def categories_by_identifier(self) -> dict[str, str]:
         """Task type of each Linear issue with an approved card, so lists show the same icon. A merge gives an issue
-        another card: the latest approval wins."""
+        another card: the latest approval wins. Action cards (close, comment, stale, followup) never overwrite it."""
         with self.connect() as c:
             rows = c.execute(
                 "SELECT linear_identifier, category FROM candidates "
-                "WHERE status = 'approved' AND linear_identifier IS NOT NULL AND category IS NOT NULL "
+                "WHERE status = 'approved' AND kind IN ('task', 'waiting') "
+                "AND linear_identifier IS NOT NULL AND category IS NOT NULL "
                 "ORDER BY decided_at").fetchall()
         return {r["linear_identifier"]: r["category"] for r in rows}
 

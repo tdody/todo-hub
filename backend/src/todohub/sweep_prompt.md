@@ -32,6 +32,7 @@ These open issues came from a message, email, meeting or HubSpot record. For eac
 
 - If they show the task is finished (the file was sent, it merged, the client confirmed), or the awaited reply has arrived, call `propose_close`.
 - If they add information to the same task (a new date, a changed ask, an answer, a file), call `propose_update` with a short comment for the issue.
+- If a waiting-on issue from Slack or email is marked follow-up due/overdue and the thread still has no reply, call `propose_followup` with a short, polite `reply_draft` nudge in $first_name's voice (matching the tone and style examples described under `reply_draft` below). Skip if a follow-up was already proposed for that date.
 - If they contain a separate new ask, use `add_candidate` as usual.
 - Otherwise do nothing for that issue. Don't call `mark_seen` for these threads.
 

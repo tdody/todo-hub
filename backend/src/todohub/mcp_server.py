@@ -210,6 +210,32 @@ def propose_update(
     )
 
 
+@server.tool()
+def propose_followup(
+    source: Literal["slack", "gmail"],
+    source_id: str,
+    source_url: str,
+    target_issue: str,
+    reply_draft: str,
+    why: str,
+    excerpt: str = "",
+) -> dict:
+    """Propose a follow-up nudge for an overdue Slack or email waiting-on issue that still has no reply.
+
+    Use only when a waiting-on issue listed under Follow-ups is due/overdue and its Slack or Gmail
+    thread shows no reply yet. Do not use for Grain or typed issues (no thread to reply in).
+    target_issue: identifier from the prompt's list of open issues, e.g. ENG-123.
+    reply_draft: the short, polite follow-up message the user could send in the thread, in the user's voice.
+    source_url: link to that Slack thread ("" for email).
+    """
+    s = load_settings()
+    return _call(
+        tools.propose_followup, _get_db(), _run_id(), source=source, source_id=source_id, source_url=source_url,
+        target_issue=target_issue, reply_draft=reply_draft, why=why, excerpt=excerpt,
+        gmail_account=s.gmail_account, waiting_state=s.waiting_state, max_cards=s.max_cards,
+    )
+
+
 class AgendaEvent(BaseModel):
     start: str = Field(description="HH:MM, 24-hour, local time")
     end: str | None = Field(default=None, description="HH:MM, 24-hour, local time")

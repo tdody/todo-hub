@@ -2,7 +2,7 @@ import pytest
 
 from todohub import tools
 from todohub.config import load_settings
-from todohub.db import CARD_LIMIT_DETAIL, DB
+from todohub.db import CARD_LIMIT_DETAIL, DB, KINDS
 
 
 @pytest.fixture
@@ -204,6 +204,105 @@ def test_propose_close_and_update(db):
                              comment=" ", why="w", excerpt="e")
     with pytest.raises(tools.ToolError, match="signal"):
         add(db, signal="done")
+
+
+def test_propose_followup_validates_sources_due_date_and_dedup(db):
+    from datetime import date
+
+    today = date(2026, 12, 23)
+    db.set_meta("open_issues", [
+        {"identifier": "ENG-10", "title": "Waiting on Sam: lead export", "state_name": "Pending",
+         "due_date": "2026-12-18", "client": "Globex"},
+        {"identifier": "ENG-11", "title": "Waiting on Pat: contract", "state_name": "Pending",
+         "due_date": "2026-12-23", "client": "Hooli"},
+        {"identifier": "ENG-12", "title": "Waiting on Lee: future ask", "state_name": "Pending",
+         "due_date": "2026-12-29", "client": None},
+        {"identifier": "ENG-13", "title": "Active coding task", "state_name": "In Progress",
+         "due_date": "2026-12-18", "client": None},
+        {"identifier": "ENG-14", "title": "Waiting with no due date", "state_name": "Pending",
+         "due_date": None, "client": None},
+    ])
+    slack_url = "https://example.slack.com/archives/C1/p11"
+
+    # Rejects non-Slack/Gmail sources (Grain and manual have no thread to reply in)
+    for bad_src in ("grain", "manual", "hubspot"):
+        with pytest.raises(tools.ToolError, match="Slack and email"):
+            tools.propose_followup(db, None, source=bad_src, source_id="m1", source_url="https://example.com/1",
+                                   target_issue="ENG-10", reply_draft="Quick nudge!", why="Overdue", today=today)
+
+    # Rejects non-waiting state, future due date, missing due date, empty draft
+    with pytest.raises(tools.ToolError, match="not 'Pending'"):
+        tools.propose_followup(db, None, source="slack", source_id="C1:1", source_url=slack_url,
+                               target_issue="ENG-13", reply_draft="Ping", why="Overdue", today=today)
+    with pytest.raises(tools.ToolError, match="not due|isn't due"):
+        tools.propose_followup(db, None, source="slack", source_id="C1:1", source_url=slack_url,
+                               target_issue="ENG-12", reply_draft="Ping", why="Not due", today=today)
+    with pytest.raises(tools.ToolError, match="no follow-up due date"):
+        tools.propose_followup(db, None, source="slack", source_id="C1:1", source_url=slack_url,
+                               target_issue="ENG-14", reply_draft="Ping", why="No date", today=today)
+    with pytest.raises(tools.ToolError, match="reply_draft is required"):
+        tools.propose_followup(db, None, source="slack", source_id="C1:1", source_url=slack_url,
+                               target_issue="ENG-10", reply_draft="   ", why="Overdue", today=today)
+
+    # Overdue Slack waiting-on succeeds
+    r1 = tools.propose_followup(
+        db, None, source="slack", source_id="C1:10", source_url=slack_url,
+        target_issue="ENG-10", reply_draft="Hey Sam, checking in on the lead export when you have a moment!",
+        why="Due 2026-12-18 with no reply in the Slack thread.", today=today,
+    )
+    assert r1["status"] == "added"
+    c1 = db.get_candidate(r1["id"])
+    assert c1["kind"] == "followup" and c1["signal"] == "followup" and c1["category"] is None
+    assert "followup" in KINDS
+    assert c1["target_issue"] == "ENG-10" and c1["due_date"] == "2026-12-18"
+    assert c1["client_label"] == "Globex" and c1["source_id"] == "C1:10#followup:2026-12-18"
+    assert c1["reply_draft"] == "Hey Sam, checking in on the lead export when you have a moment!"
+
+    # Partial unique index enforces at-most-one follow-up atomically at the DB layer even with a new source_id
+    added_raw, cid_raw = db.add_candidate(
+        None, source="gmail", source_id="different#followup:2026-12-18",
+        source_url="https://mail.google.com/mail/u/0/#all/different",
+        title="Follow up on ENG-10: another title", signal="followup",
+        due_date="2026-12-18", kind="followup", target_issue="ENG-10", reply_draft="dup",
+    )
+    assert added_raw is False and cid_raw is None
+
+    # At most one follow-up per issue per follow-up date (even with a different source_id, or after drop/approve)
+    dup = tools.propose_followup(
+        db, None, source="slack", source_id="C1:99", source_url=slack_url,
+        target_issue="ENG-10", reply_draft="Second nudge", why="Still overdue", today=today,
+    )
+    assert dup == {"status": "already_in_queue"}
+    db.decide(r1["id"], "dropped", drop_reason="other")
+    dup_after_drop = tools.propose_followup(
+        db, None, source="slack", source_id="C1:10", source_url=slack_url,
+        target_issue="ENG-10", reply_draft="Third nudge", why="Still overdue", today=today,
+    )
+    assert dup_after_drop == {"status": "already_in_queue"}
+
+    # Once the issue's due date advances to a new overdue follow-up date, a fresh follow-up is allowed
+    db.set_meta("open_issues", [
+        {"identifier": "ENG-10", "title": "Waiting on Sam: lead export", "state_name": "Pending",
+         "due_date": "2026-12-22", "client": "Globex"},
+        {"identifier": "ENG-11", "title": "Waiting on Pat: contract", "state_name": "Pending",
+         "due_date": "2026-12-23", "client": "Hooli"},
+    ])
+    r_next = tools.propose_followup(
+        db, None, source="slack", source_id="C1:10", source_url=slack_url,
+        target_issue="ENG-10", reply_draft="Circling back once more on the lead export.",
+        why="Due 2026-12-22 with no reply.", today=today,
+    )
+    assert r_next["status"] == "added" and db.get_candidate(r_next["id"])["due_date"] == "2026-12-22"
+
+    # Due-today Gmail waiting-on builds a clean Gmail URL without the #followup suffix
+    r_mail = tools.propose_followup(
+        db, None, source="gmail", source_id="msg18a1b2c3", source_url="",
+        target_issue="ENG-11", reply_draft="Hi Pat, quick nudge on the contract.",
+        why="Due today with no reply.", gmail_account="ada@example.com", today=today,
+    )
+    c_mail = db.get_candidate(r_mail["id"])
+    assert c_mail["source"] == "gmail" and c_mail["source_id"] == "msg18a1b2c3#followup:2026-12-23"
+    assert c_mail["source_url"] == "https://mail.google.com/mail/u/ada@example.com/#all/msg18a1b2c3"
 
 
 def test_hubspot_source(db):

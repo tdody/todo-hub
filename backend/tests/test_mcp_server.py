@@ -56,6 +56,7 @@ def test_hubspot_is_a_source_for_every_tool():
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     for name in ("is_seen", "mark_seen", "add_candidate", "propose_close", "propose_update", "report_source_status"):
         assert "hubspot" in tools[name].input_schema["properties"]["source"]["enum"], name
+    assert set(tools["propose_followup"].input_schema["properties"]["source"]["enum"]) == {"slack", "gmail"}
 
 
 def test_add_candidate_stops_at_the_card_limit_of_config_toml(monkeypatch, tmp_home):
