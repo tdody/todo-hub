@@ -1499,7 +1499,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if c["status"] != "pending":
             raise HTTPException(409, f"Already {c['status']}")
         reason = body.reason if body else "other"
-        note = (" ".join((body.note or "").split())[:200] or None) if (body and reason == "other") else None
+        note = (" ".join((body.note or "").split()) or None) if (body and reason == "other") else None
         return db.decide(cid, "dropped", drop_reason=reason, drop_note=note)
 
     def utc(at: datetime) -> str:

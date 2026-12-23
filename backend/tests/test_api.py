@@ -361,21 +361,32 @@ def test_drop_other_note_and_feedback(env):
     client, db, *_ = env
     a = seed(db, title="Weekly standup")
     b = seed(db, title="Noise item")
-    c = seed(db, title="Long note item")
+    c = seed(db, title="Blank note item")
+    d = seed(db, title="Undo note item")
 
     dropped = client.post(f"/api/candidates/{a}/drop", json={"reason": "other", "note": "  weekly standup,\nnever a task  "})
     assert dropped.status_code == 200 and dropped.json()["drop_note"] == "weekly standup, never a task"
-    # Note is ignored for non-'other' reasons
+    # Note is ignored for non-'other' reasons (both at HTTP and DB layers)
     assert client.post(f"/api/candidates/{b}/drop", json={"reason": "noise", "note": "ignored"}).json()["drop_note"] is None
+    # Whitespace-only note collapses to None and renders as plain "(dropped: other)"
+    blank = client.post(f"/api/candidates/{c}/drop", json={"reason": "other", "note": "  \n\t  "})
+    assert blank.status_code == 200 and blank.json()["drop_note"] is None
     # Exposed in /api/decided and fed back into sweep.feedback_section
     decided = {item["id"]: item for item in client.get("/api/decided").json()["items"]}
     assert decided[a]["drop_note"] == "weekly standup, never a task"
+    assert decided[c]["drop_note"] is None
     fb = sweep_mod.feedback_section(db.recent_decisions())
     assert "(dropped: other: weekly standup, never a task)" in fb
+    assert "(dropped: other)" in fb and "(dropped: other: )" not in fb
     assert "(dropped: noise)" in fb
-    # Over 200 chars rejected; restore clears drop_note
-    assert client.post(f"/api/candidates/{c}/drop", json={"reason": "other", "note": "x" * 201}).status_code == 422
+    # Over 200 chars rejected; restore and undo both clear drop_note; re-deciding clears it too
+    assert client.post(f"/api/candidates/{d}/drop", json={"reason": "other", "note": "x" * 201}).status_code == 422
     assert client.post(f"/api/candidates/{a}/restore").json()["drop_note"] is None
+    assert client.post(f"/api/candidates/{d}/drop", json={"reason": "other", "note": "custom reason"}).json()["drop_note"] == "custom reason"
+    undone = client.post(f"/api/candidates/{d}/undo")
+    assert undone.status_code == 200 and undone.json()["candidate"]["drop_note"] is None
+    assert client.post(f"/api/candidates/{d}/drop", json={"reason": "noise"}).json()["drop_note"] is None
+    assert db.decide(b, "dropped", drop_reason="noise", drop_note="ignored")["drop_note"] is None
 
 
 def test_approve_waiting_goes_to_pending(env):

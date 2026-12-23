@@ -1099,13 +1099,14 @@ function needsOwnApprove(c: Candidate): boolean {
   return c.kind === "stale" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
 }
 
-async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
+async function bulk(action: "approve" | "drop", reason: DropReason = "other", note?: string | null) {
   const picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)));
+  const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
   const done: number[] = [];
   for (const c of picked) {
     try {
       if (action === "approve") await approve(c, { quiet: true });
-      else await api.drop(c.id, reason);
+      else await api.drop(c.id, reason, cleanNote);
       done.push(c.id);
     } catch (e) {
       fail(e);
@@ -1120,13 +1121,50 @@ async function bulk(action: "approve" | "drop", reason: DropReason = "other") {
     () => undoDecisions(done, action === "approve"));
 }
 
+/** Optional one-line note input + Drop button shared by single-card Drop ▾ and bulk Drop all ▾. */
+function dropNoteControls(
+  onSubmit: (note: string) => void,
+  onEscape: () => void,
+): { input: HTMLInputElement; row: HTMLElement } {
+  const input = h("input", {
+    type: "text", class: "drop-note-input", maxLength: 200,
+    placeholder: "Other: why? (optional)", "aria-label": "Optional note for dropping as other",
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === "Enter" && !e.isComposing && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        onSubmit(input.value);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onEscape();
+      }
+    },
+  }) as HTMLInputElement;
+  const row = h("div", { class: "menu-pick drop-note-pick" }, input,
+    h("button", {
+      type: "button", class: "ghost small-btn",
+      onclick: () => onSubmit(input.value),
+    }, "Drop"));
+  return { input, row };
+}
+
 function bulkBar(): HTMLElement | "" {
   const picked = selectedCandidates();
   if (!picked.length) return "";
+  const summary = h("summary", { class: "ghost-btn" }, "Drop all ▾");
+  const { input: noteInput, row: noteRow } = dropNoteControls(
+    (note) => { drop.open = false; void bulk("drop", "other", note); },
+    () => { drop.open = false; summary.focus({ preventScroll: true }); },
+  );
   const drop = h("details", { class: "drop-menu" },
-    h("summary", { class: "ghost-btn" }, "Drop all ▾"),
-    h("div", { class: "menu" }, ...DROP_REASONS.map((r) =>
-      h("button", { onclick: () => { drop.open = false; void bulk("drop", r.value); } }, h("span", {}, r.label)))));
+    summary,
+    h("div", { class: "menu" },
+      ...DROP_REASONS.map((r) =>
+        h("button", {
+          onclick: () => { drop.open = false; void bulk("drop", r.value, r.value === "other" ? noteInput.value : undefined); },
+        }, h("span", {}, r.label))),
+      noteRow));
   const unlisted = picked.filter(hasUnlistedTeam).length;
   const left = picked.filter(needsOwnApprove).length - unlisted;
   const approvable = picked.length - left - unlisted;
@@ -1183,7 +1221,7 @@ function decidedTag(i: DecidedItem): string {
 
 function decidedMatches(i: DecidedItem): boolean {
   const q = state.filter.toLowerCase();
-  return !q || [i.title, i.client_label, i.who, i.linear_identifier, i.target_issue, i.delegate]
+  return !q || [i.title, i.client_label, i.who, i.linear_identifier, i.target_issue, i.delegate, i.drop_note]
     .some((s) => s?.toLowerCase().includes(q));
 }
 
@@ -1313,33 +1351,20 @@ function mutedList(): HTMLElement | "" {
 
 /** Drop asks why, so the sweep can learn what to stop proposing. */
 function dropMenu(c: Candidate, busy: boolean): HTMLElement {
-  const noteInput = h("input", {
-    type: "text", class: "drop-note-input", maxLength: 200,
-    placeholder: "Other: why? (optional)", "aria-label": "Optional note for dropping as other",
-    onkeydown: (e: KeyboardEvent) => {
-      if (e.key === "Enter" && !e.isComposing && !e.repeat) {
-        e.preventDefault();
-        menu.open = false;
-        void drop(c, "other", noteInput.value);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        menu.open = false;
-      }
-    },
-  }) as HTMLInputElement;
+  const summary = h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why" }, "Drop ▾");
+  const { input: noteInput, row: noteRow } = dropNoteControls(
+    (note) => { menu.open = false; void drop(c, "other", note); },
+    () => { menu.open = false; summary.focus({ preventScroll: true }); },
+  );
   const menu = h("details", { class: "drop-menu" },
-    h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why" }, "Drop ▾"),
+    summary,
     h("div", { class: "menu", role: "menu" },
       ...DROP_REASONS.map((r, i) =>
         h("button", {
           role: "menuitem", title: r.hint,
-          onclick: () => { menu.open = false; void drop(c, r.value); },
+          onclick: () => { menu.open = false; void drop(c, r.value, r.value === "other" ? noteInput.value : undefined); },
         }, h("span", {}, r.label), h("kbd", {}, String(i + 1)))),
-      h("div", { class: "menu-pick drop-note-pick" }, noteInput,
-        h("button", {
-          type: "button", class: "ghost small-btn",
-          onclick: () => { menu.open = false; void drop(c, "other", noteInput.value); },
-        }, "Drop")),
+      noteRow,
       ...(c.mute_keys ?? []).map((k, i) => h("button", {
         role: "menuitem", class: `mute-item${i === 0 ? " first" : ""}`,
         title: `Drop this and stop proposing anything from ${k.label} (${MUTE_KIND[k.kind].toLowerCase()})`,

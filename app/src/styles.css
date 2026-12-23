@@ -427,12 +427,12 @@ input.date.due-today { color: var(--warn-ink); }
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
 }
-.drop-menu .menu button {
+.drop-menu .menu > button {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
   border: 0; background: transparent; padding: 6px 10px; border-radius: 6px; cursor: pointer; text-align: left;
 }
-.drop-menu .menu button:hover { background: var(--surface-2); }
-.drop-menu .menu button.menu-danger { color: var(--bad); border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
+.drop-menu .menu > button:hover { background: var(--surface-2); }
+.drop-menu .menu > button.menu-danger { color: var(--bad); border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
 button.primary.danger { background: var(--bad-solid); color: #fff; }
 .confirm-body p { margin: 0 0 8px; }
 kbd {
@@ -596,7 +596,7 @@ input.select { margin: 0 2px 0 0; width: 14px; height: 14px; accent-color: var(-
 .menu-pick { display: flex; gap: 6px; padding: 6px 6px 2px; border-top: 1px solid var(--border); margin-top: 4px; }
 .drop-note-pick { align-items: center; }
 .drop-note-input {
-  flex: 1; min-width: 150px; padding: 4px 8px; border-radius: 6px;
+  flex: 1; min-width: 0; width: 120px; padding: 4px 8px; border-radius: 6px;
   border: 1px solid var(--border); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px;
 }
 .drop-plan-note { width: 100%; margin-top: 6px; }
