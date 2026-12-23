@@ -173,6 +173,16 @@ class SidesIn(BaseModel):
     client_target: int = Field(default=0, ge=0, le=99)       # % of closed issues; 0 = no target
 
 
+class NotificationsIn(BaseModel):
+    """Settings → Notifications; only the fields sent change."""
+    mode: Literal["each", "digest", "off"] = "each"
+    sweep: bool = True
+    morning: bool = True
+    evening: bool = True
+    source_fail: bool = True
+    digest_hour: int = Field(default=9, ge=6, le=21)
+
+
 class HoursIn(BaseModel):
     """Your hours for one day: client label, "Internal" or "No ticket" -> hours."""
     day: date
@@ -577,7 +587,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         for section, value in sections.items():
             if (isinstance(value, dict) and isinstance(data.get(section), dict)
                     and section in ("sources", "start", "source_prompts", "replaced_defaults", "linear", "sides",
-                                    "agent", "prompt_agents")):
+                                    "agent", "prompt_agents", "notifications")):
                 data[section] = {**data[section], **value}
             else:
                 data[section] = value
@@ -638,6 +648,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "meeting_prep": settings.meeting_prep,
             "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools, "hours": settings.hours,
                       "client_target": settings.client_target},
+            "notifications": {
+                "mode": settings.notify_mode,
+                "sweep": settings.notify_sweep,
+                "morning": settings.notify_morning,
+                "evening": settings.notify_evening,
+                "source_fail": settings.notify_source_fail,
+                "digest_hour": settings.notify_digest_hour,
+            },
             "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
@@ -871,6 +889,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Which sides of the work you have: Client (tab, balance, meeting prep) and Dev tools (Pull requests, review
         cards, coding agents). Internal is always on, and every issue shows there when Client is off."""
         save_override(sides=body.model_dump(include=body.model_fields_set))
+        return settings_body()
+
+    @app.put("/api/settings/notifications", dependencies=auth)
+    def set_notifications(body: NotificationsIn) -> dict:
+        """Settings → Notifications: delivery mode (each, digest, off), per-kind toggles, and daily digest hour."""
+        save_override(notifications=body.model_dump(include=body.model_fields_set))
         return settings_body()
 
     @app.put("/api/settings/meeting-prep", dependencies=auth)

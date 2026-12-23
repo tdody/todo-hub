@@ -231,6 +231,12 @@ class Settings:
     schedule_end: int = 16           # last possible sweep (hour)
     schedule_days: str = "weekdays"  # or "every day"
     weekly_cap: float | None = None  # Settings → Schedule: sweeps pause once this week's runs cost this many US$
+    notify_mode: str = "each"        # Settings → Notifications: "each", "digest", or "off"
+    notify_sweep: bool = True        # new tasks after a sweep
+    notify_morning: bool = True      # weekday 8am morning brief reminder
+    notify_evening: bool = True      # weekday 5pm wrap-up reminder
+    notify_source_fail: bool = True  # a source failing 2+ sweeps in a row
+    notify_digest_hour: int = 9      # hour (6..21) for the daily digest when notify_mode == "digest"
     grain_configured: bool | None = None  # preserved by only()/without() so HubSpot still knows whether Grain is on
 
     @property
@@ -423,6 +429,8 @@ SOURCE_STATES = ("on", "paused", "removed")
 SCHEDULE_EVERY = (1, 2, 3, 4)
 SCHEDULE_DAYS = ("weekdays", "every day")
 SCHEDULE_FIRST, SCHEDULE_LAST = 5, 22      # hours the schedule may start and end at
+NOTIFICATION_MODES = ("each", "digest", "off")
+NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST = 6, 21  # hours for the daily digest notification
 
 
 def read_overrides() -> dict:
@@ -530,6 +538,16 @@ def apply_overrides(s: Settings, data: dict) -> None:
             if isinstance(sides.get(key), bool):
                 setattr(s, key, sides[key])
         s.client_target = _percent(sides.get("client_target"), s.client_target)
+    notif = data.get("notifications")
+    if isinstance(notif, dict):          # Settings → Notifications
+        if notif.get("mode") in NOTIFICATION_MODES:
+            s.notify_mode = notif["mode"]
+        for key in ("sweep", "morning", "evening", "source_fail"):
+            if isinstance(notif.get(key), bool):
+                setattr(s, f"notify_{key}", notif[key])
+        hour = notif.get("digest_hour")
+        if type(hour) is int and NOTIFICATION_DIGEST_FIRST <= hour <= NOTIFICATION_DIGEST_LAST:
+            s.notify_digest_hour = hour
     # A side that is off takes its parts with it, whatever their own settings say.
     s.meeting_prep = s.meeting_prep and s.client_side
     s.github_reviews = s.github_reviews and s.dev_tools

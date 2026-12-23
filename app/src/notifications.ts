@@ -1,0 +1,142 @@
+// Notification rules and copy, free of DOM and Tauri APIs so node --test can test every branch
+// (app/test/notifications.test.ts). Uses type-only imports from ./api, which Node strips.
+import type { Candidate, NotificationSettings, Run, Schedule } from "./api";
+
+export interface Notice {
+  key: string;
+  title: string;
+  body: string;
+}
+
+export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
+  mode: "each",
+  sweep: true,
+  morning: true,
+  evening: true,
+  source_fail: true,
+  digest_hour: 9,
+};
+
+export const SWEEP_NOTICE_HOURS = 3;   // a sweep older than this isn't news any more (the app was closed)
+export const FAIL_STREAK_ALERT = 2;    // sweeps in a row a source must fail before alerting
+export const DIGEST_WINDOW_HOURS = 3;  // grace window after digest_hour in case the Mac woke up late
+
+/** Urgent = priority urgent or high, or due on/before ``urgentCutoffIso`` (two days from today). */
+export function isUrgentCandidate(c: Pick<Candidate, "priority" | "due_date">, urgentCutoffIso: string): boolean {
+  return c.priority === 1 || c.priority === 2 || (!!c.due_date && c.due_date <= urgentCutoffIso);
+}
+
+/** One notification per sweep that added tasks, when mode is "each" and sweep notices are on. */
+export function sweepNotice(
+  run: Run,
+  pending: Candidate[],
+  nowMs: number,
+  urgentCutoffIso: string,
+  prefs: NotificationSettings,
+): Notice | null {
+  if (prefs.mode !== "each" || !prefs.sweep) return null;
+  if (run.status !== "ok" || !run.id || !run.finished_at) return null;
+  if (nowMs - Date.parse(run.finished_at) > SWEEP_NOTICE_HOURS * 3600_000) return null;
+  const fresh = pending.filter((c) => c.run_id === run.id);
+  if (!fresh.length) return null;
+  const urgent = fresh.filter((c) => isUrgentCandidate(c, urgentCutoffIso));
+  const ordered = [...urgent, ...fresh.filter((c) => !isUrgentCandidate(c, urgentCutoffIso))];
+  const title = fresh.length === 1
+    ? `TodoHub: ${urgent.length ? "urgent: " : ""}${fresh[0].title}`
+    : `TodoHub: ${fresh.length} new tasks to review${urgent.length ? ` (${urgent.length} urgent)` : ""}`;
+  const body = fresh.length === 1
+    ? fresh[0].why ?? "New task to review"
+    : ordered.slice(0, 3).map((c) => c.title).join("\n") + (fresh.length > 3 ? `\nand ${fresh.length - 3} more` : "");
+  return { key: `sweep-new-${run.id}`, title, body };
+}
+
+/** Weekday 8am morning brief or 5pm evening wrap-up reminder, when mode is "each" and that kind is on. */
+export function briefNotice(now: Date, todayIso: string, prefs: NotificationSettings): Notice | null {
+  if (prefs.mode !== "each") return null;
+  if (now.getDay() === 0 || now.getDay() === 6) return null;
+  const hour = now.getHours();
+  if (prefs.morning && hour >= 8 && hour < 11) {
+    return {
+      key: `brief-morning-${todayIso}`,
+      title: "TodoHub: morning brief",
+      body: "Today's meetings, what's due, and a suggested plan are in the Today tab.",
+    };
+  }
+  if (prefs.evening && hour >= 17 && hour < 20) {
+    return {
+      key: `brief-evening-${todayIso}`,
+      title: "TodoHub: wrap up your day",
+      body: "See what got done and move the rest to tomorrow in the Today tab.",
+    };
+  }
+  return null;
+}
+
+/** One notice per failing source (2+ sweeps in a row, once per day), when mode is "each" and source_fail is on. */
+export function sourceFailNotices(
+  run: Run,
+  todayIso: string,
+  sourceNames: Record<string, string>,
+  formatWhen: (iso: string) => string,
+  prefs: NotificationSettings,
+): Notice[] {
+  if (prefs.mode !== "each" || !prefs.source_fail) return [];
+  if (run.status === "running") return [];
+  const out: Notice[] = [];
+  for (const o of run.source_overview ?? []) {
+    if ((o.fail_streak ?? 0) < FAIL_STREAK_ALERT) continue;
+    const name = sourceNames[o.source] ?? o.source;
+    out.push({
+      key: `source-fail-${o.source}-${todayIso}`,
+      title: `TodoHub: ${name} keeps failing`,
+      body: `${(o.detail ?? "It reported a problem").replace(/\.$/, "")}. Failed ${o.fail_streak} sweeps in a row`
+        + `${o.failing_since ? `, since ${formatWhen(o.failing_since)}` : ""}. Check it in Settings → Sources.`,
+    });
+  }
+  return out;
+}
+
+/** One daily digest notification at ``prefs.digest_hour`` (3-hour window), when mode is "digest". */
+export function dailyDigestNotice(
+  now: Date,
+  todayIso: string,
+  urgentCutoffIso: string,
+  pending: Candidate[],
+  run: Run,
+  sourceNames: Record<string, string>,
+  scheduleDays: Schedule["days"] | undefined,
+  prefs: NotificationSettings,
+): Notice | null {
+  if (prefs.mode !== "digest") return null;
+  if (run.status === "running") return null;
+  const isWeekend = now.getDay() === 0 || now.getDay() === 6;
+  if (isWeekend && scheduleDays !== "every day") return null;
+  const hour = now.getHours();
+  if (hour < prefs.digest_hour || hour >= Math.min(24, prefs.digest_hour + DIGEST_WINDOW_HOURS)) return null;
+
+  const urgent = pending.filter((c) => isUrgentCandidate(c, urgentCutoffIso));
+  const ordered = [...urgent, ...pending.filter((c) => !isUrgentCandidate(c, urgentCutoffIso))];
+  const failing = (run.source_overview ?? [])
+    .filter((o) => (o.fail_streak ?? 0) >= FAIL_STREAK_ALERT)
+    .map((o) => sourceNames[o.source] ?? o.source);
+
+  const title = pending.length
+    ? `TodoHub: ${pending.length} ${pending.length === 1 ? "task" : "tasks"} to review${urgent.length ? ` (${urgent.length} urgent)` : ""}`
+    : failing.length
+      ? `TodoHub: ${failing.length === 1 ? `${failing[0]} keeps failing` : `${failing.length} sources keep failing`}`
+      : "TodoHub: daily summary";
+
+  const lines: string[] = [];
+  if (pending.length) {
+    lines.push(...ordered.slice(0, 3).map((c) => c.title));
+    if (pending.length > 3) lines.push(`and ${pending.length - 3} more`);
+  }
+  if (failing.length) {
+    lines.push(`Failing: ${failing.join(", ")} (check Settings → Sources)`);
+  }
+  if (!lines.length) {
+    lines.push("Your Inbox is clear. Open Today for your plan.");
+  }
+
+  return { key: `daily-digest-${todayIso}`, title, body: lines.join("\n") };
+}

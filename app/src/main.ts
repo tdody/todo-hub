@@ -16,7 +16,8 @@ import { inTauri, notifyOnce, notifySweep, onDesktopEvent, setTrayCount, startTa
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { activeAgentName, currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
+import { activeAgentName, currentNotifications, currentSchedule, currentSides, linearChoices, loadSettings, settingsView } from "./settings";
+import { briefNotice, dailyDigestNotice, sourceFailNotices } from "./notifications";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
@@ -278,7 +279,7 @@ async function loadCandidates() {
   for (const id of state.selected) if (!ids.has(id)) state.selected.delete(id);
   if (state.focus !== null && !ids.has(state.focus)) state.focus = null;
   setTrayCount(pending.length);
-  void notifySweep(state.run, pending);
+  void notifySweep(state.run, pending, currentNotifications());
 }
 
 async function loadIssues() {
@@ -320,16 +321,11 @@ async function loadRun() {
 
 /** A Mac notification when a source has failed in two sweeps in a row, at most once a day each, after the sweep finishes.
  *  (A sweep can finish "ok" with one source down, e.g. an expired sign-in; the red dot is easy to miss.) */
-const FAIL_STREAK_ALERT = 2;
 function sourceAlerts() {
-  if (state.run.status === "running") return;     // a running sweep may still replace a source's detail
-  const day = localToday();
-  for (const o of state.run.source_overview ?? []) {
-    if ((o.fail_streak ?? 0) < FAIL_STREAK_ALERT) continue;
-    const name = SOURCE_NAME[o.source] ?? o.source;
-    void notifyOnce(`source-fail-${o.source}-${day}`, `TodoHub: ${name} keeps failing`,
-      `${(o.detail ?? "It reported a problem").replace(/\.$/, "")}. Failed ${o.fail_streak} sweeps in a row`
-      + `${o.failing_since ? `, since ${shortWhen(o.failing_since)}` : ""}. Check it in Settings → Sources.`);
+  const prefs = currentNotifications();
+  if (!prefs) return;
+  for (const n of sourceFailNotices(state.run, localToday(), SOURCE_NAME, shortWhen, prefs)) {
+    void notifyOnce(n.key, n.title, n.body);
   }
 }
 
@@ -2612,18 +2608,19 @@ async function replan(btn?: HTMLButtonElement) {
   render();
 }
 
-/** Weekdays: a nudge at 8am for the morning brief and at 5pm for the wrap-up. */
+/** Scheduled Mac notifications: 8am morning brief & 5pm wrap-up (in "each" mode), or one daily digest. */
 function briefReminders() {
+  const prefs = currentNotifications();
+  if (!prefs) return;
   const now = new Date();
   const day = isoDay(now);
-  const hour = now.getHours();
-  if (now.getDay() === 0 || now.getDay() === 6) return;
-  if (hour >= 8 && hour < 11) {
-    void notifyOnce(`brief-morning-${day}`, "TodoHub: morning brief",
-      "Today's meetings, what's due, and a suggested plan are in the Today tab.");
-  } else if (hour >= 17 && hour < 20) {
-    void notifyOnce(`brief-evening-${day}`, "TodoHub: wrap up your day",
-      "See what got done and move the rest to tomorrow in the Today tab.");
+  if (prefs.mode === "each") {
+    const notice = briefNotice(now, day, prefs);
+    if (notice) void notifyOnce(notice.key, notice.title, notice.body);
+  } else if (prefs.mode === "digest") {
+    const cutoff = isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2));
+    const notice = dailyDigestNotice(now, day, cutoff, state.candidates, state.run, SOURCE_NAME, currentSchedule()?.days, prefs);
+    if (notice) void notifyOnce(notice.key, notice.title, notice.body);
   }
 }
 

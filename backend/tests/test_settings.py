@@ -117,6 +117,36 @@ def test_toggling_grain_updates_hubspot_task_grain_rule_value():
     assert "Grain" in hubspot(resumed)["prompt"]["values"]["hubspot_task_grain_rule"]
 
 
+def test_settings_api_notifications_merges_and_validates():
+    client, settings, _ = client_for()
+    defaults = client.get("/api/settings").json()["notifications"]
+    assert defaults == {"mode": "each", "sweep": True, "morning": True, "evening": True,
+                        "source_fail": True, "digest_hour": 9}
+
+    # Partial updates merge without clobbering sibling notification fields
+    r = client.put("/api/settings/notifications", json={"sweep": False, "evening": False})
+    assert r.status_code == 200
+    assert r.json()["notifications"] == {"mode": "each", "sweep": False, "morning": True, "evening": False,
+                                         "source_fail": True, "digest_hour": 9}
+    assert settings.notify_sweep is False and settings.notify_morning is True
+
+    r = client.put("/api/settings/notifications", json={"mode": "digest", "digest_hour": 8})
+    assert r.status_code == 200
+    assert r.json()["notifications"] == {"mode": "digest", "sweep": False, "morning": True, "evening": False,
+                                         "source_fail": True, "digest_hour": 8}
+    assert config.read_overrides()["notifications"] == {"sweep": False, "evening": False, "mode": "digest", "digest_hour": 8}
+
+    # Corrupt overrides are ignored safely on load
+    config.write_overrides({"notifications": {"mode": "loud", "sweep": "yes", "digest_hour": True}})
+    reloaded = config.load_settings()
+    assert reloaded.notify_mode == "each" and reloaded.notify_sweep is True and reloaded.notify_digest_hour == 9
+
+    # Validation rejects unknown mode or out-of-range digest hour
+    assert client.put("/api/settings/notifications", json={"mode": "loud"}).status_code == 422
+    assert client.put("/api/settings/notifications", json={"digest_hour": 5}).status_code == 422
+    assert client.put("/api/settings/notifications", json={"digest_hour": 22}).status_code == 422
+
+
 def test_settings_api_schedule_reloads_launchd():
     client, settings, sched = client_for()
     r = client.put("/api/settings/schedule", json={"every": 1, "start": 9, "end": 17, "days": "weekdays"})

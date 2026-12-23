@@ -3,7 +3,7 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
+import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team } from "./api";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { agentTools } from "./start";
@@ -48,6 +48,11 @@ export function currentSchedule(): Schedule | null {
 /** Settings → You → Your work, once loaded; until then both sides are on, Hours is off and there is no target. */
 export function currentSides(): Sides {
   return data?.sides ?? { client_side: true, dev_tools: true, hours: false, client_target: 0 };
+}
+
+/** Settings → Notifications, once loaded; null before the first load so muted users are not notified at launch. */
+export function currentNotifications(): NotificationSettings | null {
+  return data?.notifications ?? null;
 }
 
 /** Settings → Linear, once loaded; until then the defaults. */
@@ -145,6 +150,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
     ["sources", "Sources", () => sources(data!, ctx)],
     ["linear", "Linear", () => linearSection(ctx)],
     ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
+    ["notifications", "Notifications", () => notificationsSection(ctx)],
     ["tools", "Agent tools", () => toolsSection(ctx)],
     ["start", "Repos and prompts", () => startSection(ctx)],
     ["updates", "Updates", () => updatesSection(ctx)],
@@ -162,6 +168,14 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
 
 function sectionIcon(id: string): Node {
   if (id === "appearance") return themeIcon("system");     // not the sun: that's Today
+  if (id === "notifications") {
+    return svg("svg", {
+      viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor",
+      "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+    },
+    svg("path", { d: "M12 6a4 4 0 0 0-8 0c0 4-1.5 5-2 5.5h12c-.5-.5-2-1.5-2-5.5" }),
+    svg("path", { d: "M6.5 13.5a1.5 1.5 0 0 0 3 0" }));
+  }
   return h("span", { class: "set-ico", "aria-hidden": "true" },
     id === "you" ? "☺" : id === "agent" ? "✦" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
 }
@@ -1090,6 +1104,57 @@ function startSection(ctx: SettingsCtx): HTMLElement {
     dev ? promptField("review", "Review prompt",
       "What an agent gets when you start it on a pull request. {pr} becomes the PR's link. For a PR with no Linear issue, each sentence that names {identifier}, {title} or {url} is left out.", ctx) : "",
     promptField("chat", "Chat prompt", "What a new chat gets, for an agent tool that opens a chat. It cannot start with /.", ctx));
+}
+
+// ---- notifications ------------------------------------------------------------------------------
+const NOTIFY_MODES: [NotificationMode, string][] = [
+  ["each", "As they happen"],
+  ["digest", "One daily digest"],
+  ["off", "Off"],
+];
+const DIGEST_HOURS: [number, string][] = Array.from({ length: 16 }, (_, i) => {
+  const hr = i + 6;
+  return [hr, hourLabel(hr)];
+});
+
+function notificationsSection(ctx: SettingsCtx): HTMLElement {
+  const n = data!.notifications;
+  const set = (change: Partial<NotificationSettings>, done: string) =>
+    void save("notifications", ctx, () => api.setNotifications(change), done);
+  const toggle = (key: "sweep" | "morning" | "evening" | "source_fail", label: string, sub: string) =>
+    h("label", { class: "set-side", title: sub },
+      h("input", {
+        type: "checkbox", class: "set-check", checked: n[key], disabled: busy === "notifications",
+        "data-focus": `notify-${key}`,
+        onchange: () => set({ [key]: !n[key] }, `${label} ${n[key] ? "off" : "on"}.`),
+      }),
+      h("span", {}, h("b", {}, label), h("span", { class: "set-sub" }, ` · ${sub}`)));
+  const modeBar = h("span", { class: "segmented", role: "group", "aria-label": "Notification delivery" },
+    ...NOTIFY_MODES.map(([id, label]) => h("button", {
+      type: "button", class: `seg${n.mode === id ? " on" : ""}`, "aria-pressed": String(n.mode === id),
+      disabled: busy === "notifications", "data-focus": `notify-mode-${id}`,
+      onclick: () => { if (n.mode !== id) set({ mode: id }, `Notifications: ${label.toLowerCase()}.`); },
+    }, label)));
+
+  const details = n.mode === "each"
+    ? h("div", { class: "set-start-part" },
+        toggle("sweep", "New tasks after a sweep", "after a sweep adds tasks to the Inbox"),
+        toggle("morning", "Morning brief", "weekdays at 8am, pointing to your morning plan"),
+        toggle("evening", "Evening wrap-up", "weekdays at 5pm, to wrap up the day"),
+        toggle("source_fail", "Failing sources", "when a source fails two sweeps in a row, at most once a day"))
+    : n.mode === "digest"
+      ? h("div", { class: "set-start-part" },
+          h("div", { class: "set-row-inline" },
+            h("span", { class: "set-sub" }, "Send at"),
+            setSelect("notifications", "Daily digest time", n.digest_hour, DIGEST_HOURS,
+              (v) => set({ digest_hour: Number(v) }, `Daily digest at ${hourLabel(Number(v))}.`))),
+          h("p", { class: "set-sub" }, "One Mac notification a day with your Inbox count, urgent tasks, and any failing sources."))
+      : h("p", { class: "set-sub" }, "No Mac notifications. The menu bar still shows your Inbox count.");
+
+  return card("notifications", "Notifications",
+    "Mac notifications from TodoHub. The menu bar always shows your Inbox count.", "",
+    modeBar,
+    details);
 }
 
 // ---- updates ------------------------------------------------------------------------------------
