@@ -169,13 +169,13 @@ SOURCE_PROMPTS = {
         "source_id, and the meeting link from `resolve_urls` as the source_url."
     ),
     "hubspot": (
-        "### HubSpot: tickets and notes since {since}\n"
+        "### HubSpot: tickets, notes, deals and tasks since {since}\n"
         "Get {first_name}'s owner id and first name with `get_user_details`. "
-        "Then run these two `search_crm_objects` searches "
+        "Then run these four `search_crm_objects` searches "
         "with `limit` 50 and the start time `{since_utc}`. "
         "Request only the properties named, build each source_url from the result's `urlTemplate`, use "
-        '`source` "hubspot" throughout, and use `ticket:<id>` or `note:<id>` as the source_id in every '
-        "todo-db call in this section.\n"
+        '`source` "hubspot" throughout, and use `ticket:<id>`, `note:<id>`, `deal:<id>` or `task:<id>` '
+        "as the source_id in every todo-db call in this section.\n"
         "- **Tickets assigned to {first_name}:** `TICKET` where `hubspot_owner_id` is that owner id and "
         "`hubspot_owner_assigneddate` is on or after the start; properties `subject`, `content`, "
         "`hs_pipeline_stage`. If any come back, get the ticket stages with `discover_hubspot_schema` "
@@ -192,8 +192,28 @@ SOURCE_PROMPTS = {
         "if it adds "
         "information to one of {first_name}'s open issues, `propose_update`; if it's an FYI or a status note, "
         "`mark_seen`.\n"
-        'Then call `report_source_status` for "hubspot". '
-        "Don't read HubSpot tasks: they are copies of Grain action items."
+        "- **Deals and renewals owned by {first_name}:** `DEAL` where `hubspot_owner_id` is that owner id and "
+        "`closedate` is from `{today}` through `{in_30_days}`; "
+        "properties `dealname`, `dealstage`, `pipeline`, `closedate`, `amount`, `hs_lastmodifieddate`. "
+        "If any come back, get the deal pipelines with `discover_hubspot_schema` (`GET_PIPELINES` for `DEAL`) "
+        "to resolve stage names and skip deals in a closed stage. For each open deal: call `is_seen` on "
+        '`deal:<id>` — if not seen, `add_candidate` with `signal` "deadline", source_id `deal:<id>`, '
+        "`due_date` as `closedate` (`YYYY-MM-DD`), a title naming the deal and close or renewal, "
+        "and the stage name, close date, and amount (if set) as the excerpt; if `add_candidate` succeeds "
+        '(status other than "limit"), also call `mark_seen` on `deal:<id>#stage:<stage_id>` so its initial '
+        "stage is not reported as a stage change later. If `deal:<id>` was already seen "
+        "and `hs_lastmodifieddate` is on or after the start, check `is_seen` on `deal:<id>#stage:<stage_id>`: "
+        "if not seen and the deal is not already in the Follow-ups list below, call `propose_update` if one of "
+        "{first_name}'s open issues covers that deal, else `add_candidate` with `signal` \"deadline\" and "
+        "source_id `deal:<id>#stage:<stage_id>` noting the new stage.\n"
+        "- **Tasks owned by {first_name}:** `TASK` where `hubspot_owner_id` is that owner id, "
+        "`hs_task_status` is not `COMPLETED`, and either `hs_timestamp` (due date) is from `{today}` through "
+        "`{in_30_days}` or `hs_createdate` is on or after the start; properties `hs_task_subject`, "
+        "`hs_task_body`, `hs_task_status`, `hs_timestamp`, `hs_object_source_detail_1`.{hubspot_task_grain_rule} "
+        'For each remaining task, `add_candidate` with `signal` "ask", source_id `task:<id>`, `due_date` as '
+        "`hs_timestamp` (`YYYY-MM-DD`) when set, and the start of `hs_task_body` (or `hs_task_subject` if empty) "
+        "as the excerpt.\n"
+        'Then call `report_source_status` for "hubspot".'
     ),
     "linear": (
         "### Linear: mentions of {first_name} since the last sweep\n"
@@ -264,7 +284,7 @@ def fill(template: str, values: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
 
 
-def prompt_values(user: User, source: str, since: datetime) -> dict[str, str]:
+def prompt_values(user: User, source: str, since: datetime, settings: Settings | None = None) -> dict[str, str]:
     """What the placeholders of ``source`` become, for a sweep that reads it from ``since``: {first_name}, and each
     placeholder of its default."""
     start = since - MESSAGE_OVERLAP
@@ -273,11 +293,16 @@ def prompt_values(user: User, source: str, since: datetime) -> dict[str, str]:
     tz = stats.local_tz()
     today = datetime.now(tz).date()
     prep_day = next_working_day(today)
+    grain_on = settings.grain_on if settings is not None else True
     values = {
         "first_name": user.first_name, "since": _fmt(start),
         "since_utc": f"{start.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
         "prep_day": prep_day.strftime("%A %Y-%m-%d"), "prep_date": prep_day.isoformat(),
-        "today": today.isoformat(), "time_zone": tz.key,
+        "today": today.isoformat(), "in_30_days": (today + timedelta(days=30)).isoformat(), "time_zone": tz.key,
+        "hubspot_task_grain_rule": (
+            ' Skip tasks whose `hs_object_source_detail_1` is "Grain" (the Grain section covers those).'
+            if grain_on else ""
+        ),
         "slack_groups": (f"- channel messages that @-mention one of {user.first_name}'s Slack groups, "
                          f"{', '.join(user.slack_groups)} (search for each handle). An ask to a group is a task for "
                          f"{user.first_name}, unless someone else in the thread took it on or the thread shows it is "
@@ -305,7 +330,7 @@ def source_prompt(settings: Settings, user: User, source: str, since: datetime, 
     after = ((mentions or "(no new mentions)") if source == "linear"
              else PREP_OFF if source == "calendar" and not settings.meeting_prep else "")
     return {"text": settings.source_prompts.get(source, default_source_prompt(settings, source)),
-            "values": prompt_values(user, source, since), "after": after}
+            "values": prompt_values(user, source, since, settings), "after": after}
 
 
 def rules_values(user: User) -> dict[str, str]:
@@ -349,13 +374,14 @@ REPLIED_WATCH_DAYS = 7
 
 def watched_section(watched: list[dict] | None, sources: list[str] | None = None) -> str:
     """Approved items to re-check, from sources this sweep reads: Slack and Gmail threads for replies,
-    HubSpot tickets for closing. A ticket merged into an existing issue is left out: closing it
-    doesn't finish that issue."""
+    HubSpot tickets, deals and tasks for closing or stage changes. Items merged into an existing issue
+    are left out: closing the HubSpot record doesn't finish that issue."""
     rechecked = (*THREAD_SOURCES, "hubspot")
     readable = set(rechecked) & set(sources if sources is not None else rechecked)
     rows = [w for w in (watched or []) if w["source"] in readable and w.get("source_url")
             and (w["source"] != "hubspot"
-                 or (w["source_id"].startswith("ticket:") and w["linear_identifier"] != w["possible_duplicate"]))]
+                 or (w["source_id"].startswith(("ticket:", "deal:", "task:"))
+                     and w["linear_identifier"] != w["possible_duplicate"]))]
     if not rows:
         return "(none to check)"
     return "\n".join(

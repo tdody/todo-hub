@@ -572,10 +572,40 @@ def test_hubspot_section_when_configured(settings):
     assert "owner id and first name with `get_user_details`" in section
     assert "CONTAINS_TOKEN the first name from `get_user_details`" in section
     assert "one `search_owners` call" in section
-    assert "`TASK`" not in section                            # HubSpot tasks are Grain's action items
-    assert "HubSpot tickets and notes" in text.split("## Safety")[1][:600]
+    # Deals / renewals (next 30 days + stage changes)
+    today = datetime.now(stats.local_tz()).date()
+    in_30 = (today + timedelta(days=30)).isoformat()
+    assert "`DEAL`" in section and "deal:<id>" in section and "deal:<id>#stage:<stage_id>" in section
+    assert "also call `mark_seen` on `deal:<id>#stage:<stage_id>`" in section
+    assert "if the portal has one" not in section
+    assert today.isoformat() in section and in_30 in section
+    assert "GET_PIPELINES` for `DEAL`" in section
+    # HubSpot tasks (Grain copies skipped when Grain is on)
+    assert "`TASK`" in section and "task:<id>" in section and "hs_task_status" in section
+    assert 'Skip tasks whose `hs_object_source_detail_1` is "Grain"' in section
+    assert "HubSpot tickets, notes, deals and tasks" in text.split("## Safety")[1][:600]
+    assert set(sweep.prompt_values(ADA, "hubspot", since, settings)) == {
+        "first_name", "since", "since_utc", "today", "in_30_days", "hubspot_task_grain_rule",
+    }
     settings.hubspot_tools = []
     assert "### HubSpot" not in sweep.build_prompt(settings, ADA, since, [], [], [], sinces=hubspot)
+
+
+def test_hubspot_tasks_skip_grain_copies_only_when_grain_is_on(settings):
+    now = datetime(2026, 11, 4, 15, 0, tzinfo=timezone.utc)
+    skip_note = 'Skip tasks whose `hs_object_source_detail_1` is "Grain"'
+
+    # Grain on: skip Grain-copied tasks, including during one-source "Check now" or transient Grain outage.
+    assert skip_note in sweep.source_sections(settings, ADA, now)
+    assert skip_note in sweep.source_sections(settings.only("hubspot"), ADA, now)
+    assert skip_note in sweep.source_sections(settings.without("grain"), ADA, now)
+
+    # Grain off in settings: keep all owned HubSpot tasks (including Grain-synced ones).
+    settings.grain_tools = []
+    assert skip_note not in sweep.source_sections(settings, ADA, now)
+    assert skip_note not in sweep.source_sections(settings.only("hubspot"), ADA, now)
+    assert skip_note not in sweep.source_sections(settings.without("grain"), ADA, now)
+    assert sweep.prompt_values(ADA, "hubspot", now, settings)["hubspot_task_grain_rule"] == ""
 
 
 def test_sweep_may_read_hubspot_but_never_write(settings, tmp_path):
@@ -613,34 +643,58 @@ def test_gmail_draft_still_denies_all_of_hubspot(settings, monkeypatch):
     assert "mcp__claude_ai_Gmail__create_draft" not in denied            # a deny would win over the allow
 
 
-def test_watched_section_rechecks_hubspot_tickets_only():
+def test_watched_section_rechecks_hubspot_tickets_deals_and_tasks():
     def row(ident, source, sid, possible_duplicate=None):
         return {"linear_identifier": ident, "title": f"Issue {ident}", "kind": "task", "source": source,
                 "source_id": sid, "source_url": f"https://example.com/{ident}", "decided_at": "2026-11-04T10:00:00+00:00",
                 "possible_duplicate": possible_duplicate}
-    rows = [row("ENG-5", "hubspot", "ticket:479"), row("ENG-7", "hubspot", "note:120"), row("ENG-8", "slack", "C1:9"),
-            row("ENG-9", "hubspot", "ticket:480", possible_duplicate="ENG-9")]
+    rows = [
+        row("ENG-5", "hubspot", "ticket:479"),
+        row("ENG-6", "hubspot", "deal:88"),
+        row("ENG-13", "hubspot", "deal:90#stage:contractsent"),
+        row("ENG-10", "hubspot", "task:19"),
+        row("ENG-7", "hubspot", "note:120"),
+        row("ENG-8", "slack", "C1:9"),
+        row("ENG-9", "hubspot", "ticket:480", possible_duplicate="ENG-9"),
+        row("ENG-11", "hubspot", "deal:89", possible_duplicate="ENG-11"),
+        row("ENG-12", "hubspot", "task:20", possible_duplicate="ENG-12"),
+    ]
     text = sweep.watched_section(rows, ["slack", "hubspot"])
-    assert "ENG-5" in text and "hubspot ticket:479" in text and "ENG-8" in text
+    assert "ENG-5" in text and "hubspot ticket:479" in text
+    assert "ENG-6" in text and "hubspot deal:88" in text
+    assert "ENG-13" in text and "hubspot deal:90#stage:contractsent" in text
+    assert "ENG-10" in text and "hubspot task:19" in text
+    assert "ENG-8" in text
     assert "ENG-7" not in text
-    assert "ENG-9" not in text    # merged into an existing issue
+    assert "ENG-9" not in text and "ENG-11" not in text and "ENG-12" not in text  # merged into existing issues
     only_hubspot = sweep.watched_section(rows, ["hubspot"])
-    assert "ENG-5" in only_hubspot and "ENG-8" not in only_hubspot    # Slack is off
+    assert "ENG-5" in only_hubspot and "ENG-6" in only_hubspot and "ENG-13" in only_hubspot and "ENG-10" in only_hubspot
+    assert "ENG-8" not in only_hubspot    # Slack is off
     assert sweep.watched_section(rows, ["gmail"]) == "(none to check)"    # sources that are off aren't re-read
 
 
-def test_prompt_tells_the_sweep_to_close_finished_tickets(settings):
+def test_prompt_tells_the_sweep_to_follow_up_hubspot_records(settings):
     text = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
     assert "ticket:<id>#closed" in text and "Ticket closed in HubSpot on" in text
+    assert "deal:<id>#closed" in text and "deal:<id>#stage:<stage_id>" in text
+    assert "task:<id>#closed" in text and "Task completed in HubSpot." in text
 
 
 def test_hubspot_only_check(settings, monkeypatch):
+    skip_note = 'Skip tasks whose `hs_object_source_detail_1` is "Grain"'
     settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
     sweep.run_sweep(settings, "manual", "hubspot")
     argv = json.loads((settings.home / "argv.json").read_text())
     prompt = argv[argv.index("-p") + 1]
     assert "### HubSpot" in prompt and "### Slack" not in prompt and "### Linear: mentions" not in prompt
+    assert skip_note in prompt                                           # Grain is on: keep skipping Grain copies
     assert {t for t in _flag_values(argv, "--allowedTools") if not t.startswith("mcp__todo-db__")} == set(DEFAULT_HUBSPOT_TOOLS)
+
+    settings.grain_tools = []
+    sweep.run_sweep(settings, "manual", "hubspot")
+    argv_no_grain = json.loads((settings.home / "argv.json").read_text())
+    assert skip_note not in argv_no_grain[argv_no_grain.index("-p") + 1]  # Grain is off: keep all HubSpot tasks
+
     seen = {}
     monkeypatch.setattr(sweep, "run_sweep", lambda settings, trigger, only=None: seen.update(only=only) or {"status": "ok"})
     assert sweep.main(["--source", "hubspot"]) == 0 and seen["only"] == "hubspot"    # what the app's Check now runs

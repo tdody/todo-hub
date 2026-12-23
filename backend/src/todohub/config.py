@@ -58,7 +58,7 @@ DEFAULT_CALENDAR_TOOLS = [
     "mcp__claude_ai_Google_Calendar__list_calendars",
 ]
 
-# HubSpot: your owner id, ticket stages, searches over tickets and notes, and note authors.
+# HubSpot: your owner id, pipelines/stages, searches over tickets, notes, deals and tasks, and owners.
 DEFAULT_HUBSPOT_TOOLS = [
     "mcp__claude_ai_HubSpot__get_user_details",
     "mcp__claude_ai_HubSpot__search_crm_objects",
@@ -231,6 +231,11 @@ class Settings:
     schedule_end: int = 16           # last possible sweep (hour)
     schedule_days: str = "weekdays"  # or "every day"
     weekly_cap: float | None = None  # Settings → Schedule: sweeps pause once this week's runs cost this many US$
+    grain_configured: bool | None = None  # preserved by only()/without() so HubSpot still knows whether Grain is on
+
+    @property
+    def grain_on(self) -> bool:
+        return bool(self.grain_tools) if self.grain_configured is None else self.grain_configured
 
     @property
     def home(self) -> Path:
@@ -272,12 +277,13 @@ class Settings:
             hubspot_tools=self.hubspot_tools if source == "hubspot" else [],
             linear_mentions=self.linear_mentions and source == "linear",
             github_reviews=self.github_reviews and source == "github",
+            grain_configured=self.grain_on,
         )
 
     def without(self, *sources: str) -> "Settings":
         """A copy with these claude.ai sources (keys of SOURCE_FIELDS) turned off, for a sweep that can't read them."""
         from dataclasses import replace
-        return replace(self, **{SOURCE_FIELDS[s][0]: [] for s in sources})
+        return replace(self, **{SOURCE_FIELDS[s][0]: [] for s in sources}, grain_configured=self.grain_on)
 
     @property
     def active_model(self) -> str:

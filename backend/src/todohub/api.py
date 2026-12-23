@@ -228,7 +228,7 @@ SOURCE_INFO = [
     ("gmail", "Email", "Someone asking you for something"),
     ("grain", "Grain", "Meeting action items"),
     ("calendar", "Calendar", "Meetings and free time"),
-    ("hubspot", "HubSpot", "Tickets and notes waiting on you"),
+    ("hubspot", "HubSpot", "Tickets, notes, deals and tasks"),
     ("linear", "Linear mentions", "Where someone @-mentions you"),
     ("github", "GitHub reviews", "PRs waiting on your review"),
 ]
