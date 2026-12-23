@@ -2,6 +2,17 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.25.0
+
+- **Drafted follow-ups for overdue waiting-ons:** when a Slack or Gmail waiting-on issue is due or overdue and its thread still has no reply, the sweep proposes a follow-up card in the Inbox with a drafted nudge ready to copy, open in Slack, or save as a Gmail draft (addressed to the original recipient even on emails you sent). Approving moves the Linear due date forward by your follow-up window, with full Undo.
+- **Weekly stale-issue sweep in Inbox:** once a week (at zero LLM cost), TodoHub flags open Linear issues that have gone quiet, slipped due dates repeatedly, or stayed overdue in Waiting on, with one-click Close, Re-date, Lower priority, or Copy nudge actions and Undo.
+- **Weekly check-in opt-in & for any role:** **Weekly check-in** is now off by default under **Settings → You → Your work**, with a Linear **Initiative** picker (or **None** to group by project) replacing the hardcoded initiative. Accomplishment rules adapt to your configured sides (**Client**, **Dev tools**, and **Internal**) so account managers, executives, and engineers alike get relevant weekly drafts.
+- **Approval rate by signal in Insights:** **Insights → Approval rate → By source, signal, and why you dropped** now includes a full-range **By signal** table showing approved, dropped, rate, and top drop reason (with full breakdown on hover) for every sweep signal, ordered noisiest-first.
+- **Capture box shorthand:** type `!1`–`!4` (or `!urgent`/`!high`/`!med`/`!low`), `#client` (matching your Linear client labels), and `today`, `tomorrow`, a weekday (`mon`–`sun`), or `YYYY-MM-DD` directly in the Capture box to set priority, client, and due date at zero LLM cost.
+- **New client label from the dropdown:** Inbox cards and issue client menus now include **New client label…** to create a client label in Linear right from the picker (and Undo handles newly created labels safely).
+- **Optional note on Drop → Other:** dropping a card as **Other** lets you add an optional one-line note that feeds back into future sweeps.
+- **Client logos without web lookup by default:** **Settings → Appearance → Client logos** is now off by default, using only icons already cached on your Mac until you opt in to web lookups.
+
 ## v0.24.0
 
 - **Working hours and lunch in Settings → Schedule:** set your workday start and end (default 8:30 AM–6:00 PM) and lunch length and start (default 1 h at 12:00 PM, or No lunch). Your morning plan, midday note, wrap-up, dusk view, weekday reminder notifications, Today's free time, and **Block time** defaults all follow these hours, and the schedule grid now marks the midday note sweep alongside the morning plan and wrap-up.
