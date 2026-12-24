@@ -31,7 +31,7 @@ Who sees an issue in Linear: everyone who can see its team. For a private team, 
 
 ## Other places
 
-- **Anthropic.** Each read, capture, plan, note and wrap-up is a Claude Code run. The run sends Claude the source content that it reads, and a prompt with the list of your open Linear issues. Block time, Save as Gmail draft and the names of new Claude sessions are Claude runs too.
+- **Anthropic.** Each read, capture, plan, note and wrap-up is a Claude Code run. The run sends Claude the source content that it reads, and a prompt with the list of your open Linear issues. Block time and the names of new Claude sessions are Claude runs too.
 - **The web (optional, off by default).** When you turn on **Settings → Appearance → Client logos**, TodoHub sends each website domain in `client_domains.json` to Google's and DuckDuckGo's icon services to fetch the client's logo, and caches it in `logos/`. Off by default: TodoHub makes no web lookup and only uses icons already in `logos/`.
 - **Checks that send nothing about you.** The update check reads the newest release from GitHub. When a connector fails, TodoHub reads Anthropic's status page.
 
@@ -40,7 +40,6 @@ Who sees an issue in Linear: everyone who can see its team. For a private team, 
 Each one runs only when you click it:
 
 - **Block time** adds one event to your Google Calendar. Its title has no addresses or links.
-- **Save as Gmail draft** saves a draft reply in the original thread. Nothing is sent.
 - **Copy and open in Slack** copies the reply and opens Slack. You send it yourself.
 
 ## What is on your Mac

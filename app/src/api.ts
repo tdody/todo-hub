@@ -936,8 +936,6 @@ export const api = {
    *  the issue's due date and priority to the card's. */
   merge: (id: number, edit: ApproveIn, fields: { move_due_date: boolean; raise_priority: boolean }) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/merge`, { ...edit, ...fields }),
-  /** Save a reply as a Gmail draft in the email's thread (nothing is sent). */
-  replyDraft: (id: number, body: string) => call<{ url: string | null }>("POST", `/api/candidates/${id}/reply-draft`, { body }),
   issuePreview: (ident: string) => call<IssuePreview>("GET", `/api/issues/${encodeURIComponent(ident)}/preview`),
   periscopeOptions: (issueId: string) =>
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/periscope`),

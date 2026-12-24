@@ -1489,12 +1489,10 @@ function candidateCard(c: Candidate): HTMLElement {
 const openReplies = new Set<number>();
 const closedFollowupReplies = new Set<number>();
 
-/** The reply or follow-up nudge the sweep drafted: edit it, then copy it or save it as a Gmail draft. */
+/** The reply or follow-up nudge the sweep drafted: edit it, then copy it. */
 function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
   const isFollowup = c.kind === "followup";
   const text = () => (d.reply_draft ?? c.reply_draft ?? "").trim();
-  const busyKey = `r${c.id}`;
-  const saving = state.busy.has(busyKey);
   const area = h("textarea", {
     class: "reply-input", rows: 3, value: d.reply_draft ?? c.reply_draft ?? "",
     "aria-label": isFollowup ? "Draft follow-up message" : "Draft reply",
@@ -1508,20 +1506,6 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
       toast(thenOpen ? "Message copied. Paste it in Slack." : "Message copied");
     } else toast("Couldn't copy the message", undefined, true);
     if (thenOpen && c.source_url) void openUrl(c.source_url);
-  };
-  const saveDraft = async () => {
-    if (!text() || saving) return;
-    state.busy.add(busyKey);
-    render();
-    try {
-      const { url } = await api.replyDraft(c.id, text());
-      toast("Saved as a Gmail draft. Nothing was sent.", url ? { label: "Open", run: () => void openUrl(url) } : undefined);
-    } catch (e) {
-      fail(e);
-    } finally {
-      state.busy.delete(busyKey);
-      render();
-    }
   };
   const first = (c.reply_draft ?? "").split("\n")[0];
   const isOpen = isFollowup ? !closedFollowupReplies.has(c.id) : openReplies.has(c.id);
@@ -1543,8 +1527,6 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
       h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(false); } }, "Copy"),
       c.source === "slack" && h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(true); } },
         "Copy and open in Slack"),
-      c.source === "gmail" && h("button", { class: "rec", disabled: saving, onclick: (e: Event) => { e.stopPropagation(); void saveDraft(); } },
-        saving ? "Saving…" : "Save as Gmail draft"),
       h("span", { class: "muted small" }, isFollowup
         ? "Send it yourself, then click Followed up to push the due date forward."
         : "Edits are kept when you approve.")));

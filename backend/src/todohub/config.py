@@ -216,7 +216,6 @@ class Settings:
     calendar_tools: list[str] = field(default_factory=lambda: list(DEFAULT_CALENDAR_TOOLS))
     hubspot_tools: list[str] = field(default_factory=lambda: list(DEFAULT_HUBSPOT_TOOLS))
     calendar_create_tool: str = "mcp__claude_ai_Google_Calendar__create_event"
-    gmail_draft_tool: str = "mcp__claude_ai_Gmail__create_draft"   # used only by "Save as Gmail draft"
     gmail_account: str = ""
     extra_denied_servers: list[str] = field(default_factory=list)
     port: int = 8765
@@ -411,7 +410,6 @@ def load_settings() -> Settings:
     s.calendar_tools = list(sweep.get("calendar_tools", s.calendar_tools))
     s.hubspot_tools = list(sweep.get("hubspot_tools", s.hubspot_tools))
     s.calendar_create_tool = sweep.get("calendar_create_tool", s.calendar_create_tool)
-    s.gmail_draft_tool = sweep.get("gmail_draft_tool", s.gmail_draft_tool)
     s.linear_mentions = bool(sweep.get("linear_mentions", s.linear_mentions))
     s.github_reviews = bool(sweep.get("github_reviews", s.github_reviews))
     s.meeting_prep = bool(sweep.get("meeting_prep", s.meeting_prep))
