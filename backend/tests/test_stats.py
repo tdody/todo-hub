@@ -140,7 +140,7 @@ def test_a_delegated_drop_counts_as_kept_in_insights_and_the_digest():
         {"signal": "ask", "approved": 4, "dropped": 1, "rate": 0.8, "top_drop_reason": "noise", "drop_reasons": {"noise": 1}},
     ]
     d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
-                     decisions=decisions, runs=[], target=0.5)
+                     decisions=decisions, runs=[], target=0.5, sources=["slack"])
     assert d["inbox"]["noisy"] is None and not any("Mute" in r["text"] for r in d["recommendations"])
 
 
@@ -168,7 +168,7 @@ def test_weekly_digest():
             {"trigger": "capture", "started_at": "2026-11-03T14:00:00Z", "cost_usd": 0.1},
             {"trigger": "schedule", "started_at": "2026-10-30T13:00:00Z", "cost_usd": 0.5}]
     d = digest.build(week_offset=0, completed=completed, open_issues=open_issues, slips=slips,
-                     decisions=decisions, runs=runs, today=today, target=0.5)
+                     decisions=decisions, runs=runs, today=today, target=0.5, sources=["gmail", "slack"])
     assert d["week"] == "2026-11-02" and d["week_end"] == "2026-11-08" and d["current"]
     assert d["closed"] == {"total": 4, "client": 1, "dev": 3, "client_share": 0.25, "prev_total": 1, "target": 0.5}
     assert d["headline"] == "4 issues closed. Client work fell behind."
@@ -185,7 +185,7 @@ def test_weekly_digest():
     assert recs[2]["issues"] == ["B-1"] and recs[2]["label"] == "Show B-1"
 
     last = digest.build(week_offset=1, completed=completed, open_issues=open_issues, slips=slips,
-                        decisions=decisions, runs=runs, today=today, target=0.5)
+                        decisions=decisions, runs=runs, today=today, target=0.5, sources=["gmail", "slack"])
     assert last["week"] == "2026-10-26" and not last["current"]
     assert last["closed"]["total"] == 1 and last["headline"] == "1 issue closed."
     assert last["inbox"]["dropped"] == 1 and last["sweeps"]["runs"] == 1
@@ -198,7 +198,7 @@ def test_digest_without_a_target_says_nothing_of_the_balance():
                 "completed_at": "2026-11-03T15:00:00Z"}
     done = [issue(f"A-{n}", "client") for n in range(4)]
     args = dict(week_offset=0, completed=done, open_issues=[issue("B-1", "dev")], slips={"slips": {}},
-                decisions=[], runs=[], today=date(2026, 11, 5))
+                decisions=[], runs=[], sources=[], today=date(2026, 11, 5))
     d = digest.build(**args, target=0.5)
     assert d["headline"] == "4 issues closed. Internal work fell behind."
     assert any(r["label"] == "Show internal work" and r["tab"] == "dev" for r in d["recommendations"])
@@ -207,12 +207,16 @@ def test_digest_without_a_target_says_nothing_of_the_balance():
     assert d["headline"] == "4 issues closed." and not any("work" in r["label"] for r in d["recommendations"])
 
 
-def test_digest_names_hubspot():
+def test_digest_names_hubspot_and_suggests_nothing_for_a_source_that_is_off():
     from todohub import digest
     decisions = [{"source": "hubspot", "status": "dropped", "decided_at": "2026-11-03T15:00:00Z"}] * 5
-    d = digest.build(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
-                     decisions=decisions, runs=[], today=date(2026, 11, 5), target=0.5)
+    args = dict(week_offset=0, completed=[], open_issues=[], slips={"slips": {}, "checked": 0, "error": None},
+                decisions=decisions, runs=[], today=date(2026, 11, 5), target=0.5)
+    d = digest.build(**args, sources=["hubspot"])
     assert d["inbox"]["by_source"] == {"HubSpot": {"approved": 0, "dropped": 5}}
+    assert "HubSpot: you dropped 5 of 5" in d["recommendations"][0]["text"]
+    off = digest.build(**args, sources=["slack"])
+    assert off["recommendations"] == [] and off["inbox"]["by_source"] == d["inbox"]["by_source"]     # the count stays
 
 
 def test_local_tz_reads_the_localtime_link(tmp_path, monkeypatch):

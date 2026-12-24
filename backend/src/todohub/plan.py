@@ -133,7 +133,7 @@ def _due_note(due: str | None, today: date) -> str:
 
 PRIORITY = {1: "urgent", 2: "high", 3: "medium", 4: "low"}
 ISSUE_REFS = ("Mark each issue you name as `[short label](IDENTIFIER)`, a markdown link whose target is the "
-              "issue identifier, e.g. \"Finish [the Globex grades](ENG-123) before the review.\" The app turns "
+              "issue identifier, e.g. \"Finish [the Globex proposal](ENG-123) before the review.\" The app turns "
               "each into a chip, so keep labels to a few words. No other links or markdown.")
 
 
@@ -272,7 +272,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
                      f"`report_agenda` now. Count the free time between {work_start} and {work_end}, minus meetings"
                      f"{lunch_phrase}.")
     else:
-        time_line = f"Today's calendar for {first_name} isn't available; assume about 5 hours of free time."
+        time_line = f"Today's meetings for {first_name} aren't known; assume about 5 hours of free time."
     week = week_balance(ctx)
     balance = f"\n\n{week}" if week else ""
     sw = ctx.get("start_with")
@@ -294,7 +294,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         f"{balance_rule(ctx)} urgent and high priority. Pick a follow-up "
         "only when its date has come; it's usually 5 minutes.\n"
         "  - `why`: one sentence, at most 25 words, saying why today, with the concrete reason: who asked "
-        "and where, which meeting needs it, the date. Use what you read in Slack, email and meetings. "
+        "and where, which meeting needs it, the date. Use what you read in the sources. "
         "Never a generic reason like \"it's important\".\n"
         "  - `minutes`: your estimate of how long it takes, 5 to 240.\n"
         "  Keep the total within the free time, with some slack.\n"
@@ -310,7 +310,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "- `summary`: two short sentences, about 35 words in all, the way a colleague would say it, about the "
         "shape of today: the meeting that matters, what to do before it, what to do after.\n"
         f"  In `recap` and `summary`: {ISSUE_REFS}\n"
-        "You may open a Slack thread, email or Grain meeting to understand an issue (read-only). Planning "
+        "You may open a message or a meeting to understand an issue (read-only). Planning "
         "never adds candidates.\n\n"
         f"{time_line}{balance}{yesterday}\n\n"
         f"{prev_wrapup}\n\nClosed {prev_name}:\n{done_prev}\n\n"
