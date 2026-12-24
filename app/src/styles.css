@@ -2261,7 +2261,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .segmented button.seg.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .segmented button.seg:focus-visible { outline-offset: -2px; }               /* .segmented clips what is outside it */
 .segmented button.seg.on:focus-visible { outline-color: var(--accent-ink); }
-.prs button[aria-disabled="true"] { opacity: .55; cursor: default; filter: none; }
+:is(.prs, .card-decide) button[aria-disabled="true"] { opacity: .55; cursor: default; filter: none; }
 .prs button .spinner { width: 10px; height: 10px; flex: none; }     /* inside the button: the strip clips what is outside it */
 .seg-b b { font-size: 20px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .seg-b span { font-size: 12px; color: var(--muted); }

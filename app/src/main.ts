@@ -333,9 +333,11 @@ function sourceAlerts() {
   }
 }
 
+/** You type in the page or have one of its menus open: a refresh waits. */
 function editing(): boolean {
   const a = document.activeElement;
-  return !!a && a.closest("main, .pick-menu") !== null && ["INPUT", "SELECT", "TEXTAREA"].includes(a.tagName);
+  return !!a && a.closest("main, .pick-menu") !== null && ["INPUT", "SELECT", "TEXTAREA"].includes(a.tagName)
+    || !!document.querySelector("main details.drop-menu[open]");
 }
 
 /** ``meta``: "keep" uses what's loaded; "reload" asks the backend again (its copy is at most
@@ -359,7 +361,7 @@ async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") 
     freshData = settled.every((r) => r.status === "fulfilled");
   }
   briefReminders(freshData);
-  if (!editing()) render();
+  if (!editing()) render({ ifChanged: true });
 }
 
 let pollTimer: number | undefined;
@@ -447,7 +449,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
   } catch (e) {
     // After a refused new client label, Linear can have labels that the select does not list yet.
     const meta = c.new_client_label ? api.meta().then((m) => { state.meta = m; }) : null;
-    void Promise.allSettled([meta, loadCandidates()]).then(render);
+    void Promise.allSettled([meta, loadCandidates()]).then(() => render());
     if (opts.delegate) teammates.clear();      // the next Delegate reads the list again: a teammate can be gone
     if (opts.quiet) throw e;
     fail(e);
@@ -1049,7 +1051,7 @@ function listEditor<T>(o: {
           o.extra?.(t, idx),
           h("button", {
             class: "icon", title: `Remove ${o.noun.toLowerCase()}`, "aria-label": `Remove ${o.noun.toLowerCase()}`,
-            onclick: () => { o.items().splice(idx, 1); draw(); },
+            onclick: () => { o.items().splice(idx, 1); draw(); box.querySelector<HTMLElement>(".add-sub")!.focus(); },
           }, "×"),
         ),
       ),
@@ -1363,7 +1365,8 @@ function mutedList(): HTMLElement | "" {
 
 /** Drop asks why, so the sweep can learn what to stop proposing. */
 function dropMenu(c: Candidate, busy: boolean): HTMLElement {
-  const summary = h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why" }, "Drop ▾");
+  const summary = h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why",
+    "data-focus": `drop-${c.id}` }, "Drop ▾");
   const { input: noteInput, row: noteRow } = dropNoteControls(
     (note) => { menu.open = false; void drop(c, "other", note); },
     () => { menu.open = false; summary.focus({ preventScroll: true }); },
@@ -1391,7 +1394,8 @@ function dropMenu(c: Candidate, busy: boolean): HTMLElement {
 function typeMenu(c: Candidate): HTMLElement {
   const current = (c.category && c.category in CATEGORY_NAME ? c.category : "admin") as Category;
   const menu = h("details", { class: "drop-menu type-menu" },
-    h("summary", { title: `${CATEGORY_NAME[current]}. Click to change the type`, "aria-label": "Change the task type" },
+    h("summary", { title: `${CATEGORY_NAME[current]}. Click to change the type`, "aria-label": "Change the task type",
+      "data-focus": `type-${c.id}` },
       taskAvatar(c.client_label, current, "lg")),
     h("div", { class: "menu", role: "menu" },
       h("div", { class: "menu-head muted small" }, "Task type"),
@@ -1666,7 +1670,7 @@ function issuePreviewDetails(cid: number, ident: string): HTMLElement {
       if (open === openPreviews.has(cid)) return;      // re-created open by a render, not a click
       if (open) { openPreviews.add(cid); loadPreview(ident); } else openPreviews.delete(cid);
     },
-  }, h("summary", {}, "Show description and comments"), previewBody(ident));
+  }, h("summary", { "data-focus": `preview-${cid}` }, "Show description and comments"), previewBody(ident));
 }
 
 /** The open issue a card is linked to, and the switch: Merge, Create new or Drop. */
@@ -1691,6 +1695,7 @@ function linkBox(c: Candidate, busy: boolean): HTMLElement {
     h("div", { class: "segmented link-switch", role: "group", "aria-label": `What to do with ${ident}` },
       ...PICKS.map((p) => h("button", {
         class: `seg${ch.pick === p.value ? " on" : ""}`, "aria-pressed": String(ch.pick === p.value), disabled: busy,
+        "data-focus": `link-${c.id}-${p.value}`,
         onclick: () => { ch.pick = p.value; render(); },
       }, p.label, p.value === advice ? h("span", { class: "rec-dot", title: `${agentName()}'s recommendation` }) : ""))),
     h("div", { class: "link-reason" },
@@ -1705,8 +1710,8 @@ function mergePlan(c: Candidate, d: CandidateEdit, busy: boolean): HTMLElement {
   const issue = linkedIssue(ident);
   const change = issue ? mergeChanges(c, issue) : { due: null, priority: null };
   const links = (c.source_url ? 1 : 0) + c.links.length;
-  const box = (checked: boolean, set: (v: boolean) => void, ...label: Child[]) => h("label", { class: "plan-step" },
-    h("input", { type: "checkbox", checked, disabled: busy,
+  const box = (field: string, checked: boolean, set: (v: boolean) => void, ...label: Child[]) => h("label", { class: "plan-step" },
+    h("input", { type: "checkbox", checked, disabled: busy, "data-focus": `merge-${c.id}-${field}`,
       onchange: (e: Event) => { set((e.target as HTMLInputElement).checked); render(); } }),
     h("span", {}, ...label));
   const editComment = () => {
@@ -1726,10 +1731,10 @@ function mergePlan(c: Candidate, d: CandidateEdit, busy: boolean): HTMLElement {
             if (text.trim()) d.comment = text; else delete d.comment;
           } })
       : h("div", { class: "plan-comment md" }, ...renderMarkdown(commentToPost(c, d))),
-    issue && change.due ? box(ch.moveDue, (v) => { ch.moveDue = v; }, "Move the due date ",
+    issue && change.due ? box("due", ch.moveDue, (v) => { ch.moveDue = v; }, "Move the due date ",
       h("s", {}, issue.due_date ? dateText(issue.due_date) : "none"), " → ",
       h("b", { class: "plan-new" }, dateText(change.due))) : "",
-    issue && change.priority ? box(ch.raisePriority, (v) => { ch.raisePriority = v; }, "Raise the priority ",
+    issue && change.priority ? box("priority", ch.raisePriority, (v) => { ch.raisePriority = v; }, "Raise the priority ",
       h("s", {}, priorityName(issue.priority)), " → ",
       h("b", { class: "plan-new" }, priorityName(change.priority))) : "",
     c.subtasks.length || d.subtasks?.length ? subtaskEditor(c, d) : "",
@@ -1743,7 +1748,7 @@ function dropPlan(c: Candidate): HTMLElement {
   const ch = linkChoice(c);
   return h("div", { class: "drop-plan", role: "radiogroup", "aria-label": "Why drop it" },
     ...DROP_REASONS.map((r, i) => h("label", { class: "plan-step", title: r.hint },
-      h("input", { type: "radio", name: `drop-${c.id}`, checked: ch.reason === r.value,
+      h("input", { type: "radio", name: `drop-${c.id}`, checked: ch.reason === r.value, "data-focus": `drop-${c.id}-${r.value}`,
         onchange: () => { ch.reason = r.value; render(); } }),
       h("span", {}, r.label), h("kbd", {}, String(i + 1)))),
     ch.reason === "other" && h("input", {
@@ -2139,13 +2144,13 @@ function candidateCardBody(c: Candidate): HTMLElement {
         extraActions,
         isStale
           ? h("button", {
-              type: "button", class: "ghost-btn", disabled: busy,
+              type: "button", class: "ghost-btn", disabled: busy, "data-focus": `drop-${c.id}`,
               title: "Dismiss this check-in and leave the issue untouched in Linear (d)",
               onclick: () => void drop(c, "other"),
             }, "Leave as is")
           : pick !== "drop" && dropMenu(c, busy),
         h("button", {
-          class: "primary", disabled: busy, onclick: () => decide(c),
+          class: "primary", "aria-disabled": busy ? "true" : null, "data-focus": `decide-${c.id}`, onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩` : "⌘↩",
         }, busy ? "Working…" : action),
       ),
@@ -2159,7 +2164,7 @@ function inboxView(): HTMLElement {
     const next = nextSweep();
     return h("div", {},
       h("div", { class: "empty" },
-        h("p", {}, state.filter ? "No tasks match the filter." : "Nothing to review."),
+        h("p", { tabindex: "-1" }, state.filter ? "No tasks match the filter." : "Nothing to review."),
         !state.filter && next && h("p", { class: "muted" }, `Next sweep: ${next}.`)),
       mutedList(), decidedList());
   }
@@ -2310,7 +2315,7 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
   shownBits.forEach((b, n) => { if (n) meta.append(" · "); meta.append(b); });
   return h("div", {
     class: `tl-item ll-item${on ? " sel" : ""}${depth ? " child" : ""}${showEdge ? ` prio-${i.priority}` : ""}${!showAvatar ? " ds-no-avatar" : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
-    style: [depth > 1 ? `--depth: ${depth}` : "", state.highlight.has(i.identifier) ? `--elapsed: ${Date.now() - state.highlightAt}ms` : ""]
+    style: [depth > 1 ? `--depth: ${depth}` : "", state.highlight.has(i.identifier) ? `--elapsed: ${Math.min(Date.now() - state.highlightAt, 1600)}ms` : ""]
       .filter(Boolean).join("; ") || undefined,
     tabindex: on ? "0" : "-1", "data-id": i.id, "data-focus": `ll-${kind}-${i.id}`,
     role: "listitem", "aria-current": on ? "true" : null,
@@ -2551,7 +2556,7 @@ function blockControls(t: TodayItem, estimateMinutes: number | null = null): HTM
     },
   }, "Block");
   return h("details", { class: "drop-menu pane-menu block-menu" },
-    h("summary", { class: "ghost-btn small-btn", title: "Put a focus block on your calendar" }, "Block time ▾"),
+    h("summary", { class: "ghost-btn small-btn", title: "Put a focus block on your calendar", "data-focus": `block-${t.issue_id}` }, "Block time ▾"),
     h("div", { class: "menu block-pop" },
       h("label", {}, h("span", { class: "muted small" }, "Start"), time),
       h("label", {}, h("span", { class: "muted small" }, "Length"), len),
@@ -2567,10 +2572,9 @@ function ensureBrief() {
   state.briefError = null;
   const canRefreshBriefTab = () =>
     (state.tab === "today" || state.tab === "client" || state.tab === "dev" || state.tab === "calendar")
-    && !editing()
-    && !document.querySelector("details.block-menu[open]");
+    && !editing();
   api.brief()
-    .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (canRefreshBriefTab()) render(); })
+    .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (canRefreshBriefTab()) render({ ifChanged: true }); })
     .catch((e) => {
       state.briefAt = 0;
       state.briefError = e instanceof ApiError ? e.message : String(e);
@@ -3276,7 +3280,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
   const checked = state.coverChecked!;
   const sun = sunState();
   const row = (i: Issue, why: string, minutes: number | null) => h("button", {
-    class: "pk", role: "checkbox", "aria-checked": String(checked.has(i.id)), "data-id": i.id,
+    class: "pk", role: "checkbox", "aria-checked": String(checked.has(i.id)), "data-id": i.id, "data-focus": `pk-${i.id}`,
     onclick: () => toggleCover(i.id),
   },
     h("span", { class: "box" }, checkIcon()),
@@ -3300,7 +3304,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
     ? h("div", { class: "pg" }, h("div", { class: "pl" }, h("span", { class: "n" }, `${label} · ${rows.length}`), extra), ...rows) : "";
   const by = h("span", { class: "plby" }, claudeBy(plan?.made_at ?? null, b.plan_run, fromClaude ? "Re-plan" : `Ask ${agentName()} to plan`, (btn) => void replan(btn)));
   const footer = h("div", { class: "cf" },
-    h("button", { class: "start", onclick: () => void startDay(b) }, ...coverFooter(b).label),
+    h("button", { class: "start", "data-focus": "start-day", onclick: () => void startDay(b) }, ...coverFooter(b).label),
     state.planReopen ? h("button", { type: "button", class: "td-reopen", style: "margin-left:0",
       onclick: () => { state.planReopen = false; render(); } }, "Back to Today") : "",
     h("span", { class: "tally n" }, ...coverFooter(b).tally));
@@ -3424,7 +3428,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
         wrapped ? h("span", { class: "wrap-go done" }, checkIcon(), `Wrapped at ${wrapped}`)
           : h("span", { class: "wrap-go" },
               h("span", { class: "tally n" }, moving ? `${moving} open move to ${dayShort(tomorrow)}` : "Nothing left to move"),
-              h("button", { class: "start", onclick: () => wrapMyDay(b),
+              h("button", { class: "start", "data-focus": "wrap-day", onclick: () => wrapMyDay(b),
                 title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
                   : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
       ...(wrapped ? dayCounts(b, state.wrapStats) : b.error ? [linearErrorLine(b.error)] : []),
@@ -3563,7 +3567,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
       h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${weekday(b.next_day)}`),
       ...moved.map((i) => h("div", { class: "pk", role: "listitem" }, h("span", { class: "box" }, checkIcon()),
         h("span", { class: "pn" }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
-    h("div", { class: "cf" }, h("button", { class: "start", onclick: goodNight }, "Good night", h("kbd", {}, "↵")),
+    h("div", { class: "cf" }, h("button", { class: "start", "data-focus": "good-night", onclick: goodNight }, "Good night", h("kbd", {}, "↵")),
       // With the list: the long line. When the sky needs the list's room (fillSky), the short one names the move.
       h("span", { class: "tally long" }, !moved.length ? "Nothing was left to move. ⌘Z undoes the wrap."
         : back ? `Due dates do not change. ⌘Z puts the ${back} back on today's list.` : "Due dates do not change."),
@@ -3652,7 +3656,7 @@ function todayRow(i: Issue, ctx: TodayCtx, depth = 0): HTMLElement {
   return h("button", {
     class: `tl-item td-row${on ? " sel" : ""}${edge}${decided ? " dec" : ""}${depth ? " child" : ""}`,
     style: depth > 1 ? `--depth: ${depth}` : undefined,
-    "aria-current": String(on), "data-id": i.id,
+    "aria-current": String(on), "data-id": i.id, "data-focus": `td-row-${i.id}`,
     onclick: () => selectToday(i.id),
   },
     taskAvatar(i.client, i.category, "sm"),
@@ -3764,7 +3768,8 @@ function fitFor(minutes: number, agenda: AgendaEvent[] | null, day?: string) {
 }
 
 function actButton(label: string, key: string, run: (btn: HTMLButtonElement) => void, primary = false): HTMLElement {
-  return h("button", { class: primary ? "primary td-btn" : "td-btn", onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) },
+  return h("button", { class: primary ? "primary td-btn" : "td-btn", "data-focus": `act-${state.todaySel}-${key}`,
+    onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) },
     label, h("kbd", {}, key));
 }
 
@@ -3773,13 +3778,13 @@ function stageTop(i: Issue, note: Node | string): HTMLElement {
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
     slipTag(state.slips?.slips[i.id]),
-    h("button", { class: "td-open", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
+    h("button", { class: "td-open", "data-focus": `open-${i.id}`, onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
 }
 
 function stageBody(i: Issue, onToday: boolean): Node[] {
   loadDetail(i.id);
   const more = h("details", { class: "drop-menu pane-menu" },
-    h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions" }, "⋯"),
+    h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions", "data-focus": `more-${i.id}` }, "⋯"),
     h("div", { class: "menu" },
       ...startItems(i, state.meta),
       onToday ? h("button", { type: "button", onclick: () => void toggleToday(i.id) }, "Remove from Today") : "",
@@ -4115,7 +4120,7 @@ function issuePane(root: Issue): HTMLElement {
   const mine = state.issues.some((x) => x.id === i.id);       // Today holds your open issues only
   loadDetail(i.id);
   const more = h("details", { class: "drop-menu pane-menu" },
-    h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions" }, "⋯"),
+    h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions", "data-focus": `more-${i.id}` }, "⋯"),
     h("div", { class: "menu" },
       link("Open in Linear ↗", i.url, "menu-link"),
       ...startItems(i, state.meta),
@@ -5003,7 +5008,7 @@ function ensureSlips() {
   if (Date.now() - state.slipsAt < 10 * 60_000) return;
   state.slipsAt = Date.now();
   api.slips()
-    .then((s) => { state.slips = s; if ((state.tab === "client" || state.tab === "dev" || state.tab === "today" || state.tab === "calendar") && !editing()) render(); })
+    .then((s) => { state.slips = s; if ((state.tab === "client" || state.tab === "dev" || state.tab === "today" || state.tab === "calendar") && !editing()) render({ ifChanged: true }); })
     .catch(() => { state.slipsAt = 0; });
 }
 
@@ -5090,8 +5095,20 @@ const settingsCtx: SettingsCtx = {
 };
 
 let renderedTab: Tab | null = null;      // the tab that render() drew last
+let drawn = "";                          // what it drew (pageState)
 
-function render() {
+/** All that a page shows, and the data that its controls act on. Without the pane's details: loadDetail() draws them. */
+function pageState(page: Child[]): string {
+  const el = h("div", {}, ...page);
+  return el.innerHTML.replace(el.querySelector(".tl-detail")?.outerHTML ?? "", "")
+    + JSON.stringify([[...el.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((x) => x.value),
+      state.candidates, state.issues, state.today, state.brief]);
+}
+
+/** ``ifChanged``, for a refresh that you did not ask for: a page with no change stays as it is, so the focus and a
+ *  screen reader keep their place. The page is built each time: that starts its loads, and shows if a time changed.
+ *  Today (its clock) and Pull requests (its build takes the live filter box) are always drawn. */
+function render({ ifChanged = false } = {}) {
   if (isSetupShown()) return;
   if (state.tab !== renderedTab) closePicker();      // a re-render on the same tab keeps the menu and what is typed in it
   if (state.tab === "client" || state.tab === "dev" || state.tab === "today" || state.tab === "calendar") ensureSlips();
@@ -5127,21 +5144,25 @@ function render() {
       : state.tab === "settings" ? settingsView(settingsCtx)
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
-      : state.tab === "insights" ? insightsView({ rerender: () => { if (state.tab === "insights") render(); }, go: goTab, pickClient, pickProject, issues: state.issues, hours: hoursCtx() })
+      : state.tab === "insights" ? insightsView({ rerender: (opts) => { if (state.tab === "insights") render(opts); }, go: goTab, pickClient, pickProject, issues: state.issues, hours: hoursCtx() })
       : state.tab === "dev" && state.pickedProject ? configuredListView("project", "dev", state.pickedProject)
       : configuredListView(state.tab as "client" | "dev", state.tab as "client" | "dev");
   const y = state.tab === renderedTab ? scrollY : 0;   // WebKit resets the window's scroll when main's children change
   rebuildKeepingPane(() => {
-    main.replaceChildren(
+    const page = [
       head,
       state.error ? h("div", { class: "banner error" }, state.error) : "",
       state.tab === "inbox" && state.run.status !== "running" && problems.length
         ? h("div", { class: "banner warn" },
             ...problems.map((p) => h("div", {}, `${SOURCE_NAME[p.source]}: ${p.detail ?? "problem during the last sweep"}`)))
         : "",
-      state.tab === "inbox" ? captureBar : "",
       h("div", { class: "content" }, view()),
-    );
+    ];
+    const was = drawn;
+    drawn = pageState(page);
+    if (ifChanged && drawn === was && state.tab !== "today" && state.tab !== "pulls") return;
+    if (state.tab === "inbox") page.splice(3, 0, captureBar);
+    main.replaceChildren(...page);
   });
   closeDisconnectedPicker();
   scrollTo(0, y);

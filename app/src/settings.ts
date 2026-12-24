@@ -198,7 +198,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
   ];
   const toc = h("nav", { class: "set-toc", "aria-label": "Settings sections" },
     ...sections.map(([id, label]) => h("button", {
-      type: "button", class: section === id ? "on" : "", "data-section": id,
+      type: "button", class: section === id ? "on" : "", "data-section": id, "data-focus": `section-${id}`,
       "aria-current": section === id ? "location" : null,
       onclick: () => scrollToSection(id),
     }, sectionIcon(id), label)));
