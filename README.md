@@ -78,7 +78,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
   - Muting also drops cards already waiting from that source, and Undo brings them back.
   - Muted sources are listed under **Muted** at the bottom of the Inbox, with how many items each has blocked and an **Unmute** button.
   - The sweep is told to skip muted sources, and `add_candidate` refuses anything from them that still gets through.
-- **Draft replies:** for a Slack or email ask, the sweep drafts the reply you could send, in your voice. Open **Draft reply** on the card to edit it, then click **Copy** or, for Slack, **Copy and open in Slack**. You send it yourself.
+- **Draft replies:** for a Slack or email ask, the sweep drafts the reply you could send, in your voice. Open **Draft reply** on the card to edit it, then click **Copy** (**n**) or, for Slack, **Copy and open in Slack**. You send it yourself.
 - **Undo:** approve, drop, bulk actions, and status, priority or due-date edits each show a banner with **Undo**. **⌘Z** undoes your recent actions one at a time, for up to 10 minutes; in a text field it undoes typing as usual. Undoing an approval puts the card back in the Inbox and reverses what it did in Linear:
   - created issues and subtasks go to Linear's trash, where they can be restored for 30 days;
   - a closed issue gets its old status back, and an issue you merged into gets its old due date and priority back;

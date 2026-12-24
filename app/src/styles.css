@@ -779,6 +779,7 @@ button.theme:hover { color: var(--ink); }
 .reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px 10px; }
 .reply-actions button { font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
 .reply-actions button.ghost-btn { background: var(--surface); color: var(--ink); }
+.reply-actions kbd { margin-left: 6px; }
 .reply-actions .muted.small { margin-left: auto; }
 
 /* Morning brief and wrap-up (Today tab) */
