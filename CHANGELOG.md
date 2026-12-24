@@ -2,6 +2,14 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.26.0
+
+- **Drop with the keyboard:** **d** in the Inbox opens the **Drop ▾** menu again, and **1**–**6** picks the reason. It opened the task type menu, so the digit changed the type.
+- **Snooze is gone:** the **Snooze ▾** menu, the **s** key and the Snoozed list are removed from the Inbox. A card that you snoozed is back in the Inbox.
+- **Save as Gmail draft is gone:** a drafted reply or follow-up on an email card now has **Copy** only; paste it in Gmail and send it yourself. TodoHub now has no way to write to Gmail. The `gmail_draft_tool` key in `config.toml` has no effect, and you can delete it.
+- **The Dead Man's Snitch ping is gone:** the `snitch_url` key in `config.toml` has no effect, and you can delete it. If you used it, no outside service now tells you when the sweeps stop.
+- **Usage counts, on your Mac only:** TodoHub counts how many times you use its pages, actions and keys: a day, a name from a fixed list and a number, with no task text, person or client. Nothing is sent anywhere. To see the last 30 days, run `/Applications/TodoHub.app/Contents/MacOS/todohub-backend cli usage` in Terminal.
+
 ## v0.25.0
 
 - **Drafted follow-ups for overdue waiting-ons:** when a Slack or Gmail waiting-on issue is due or overdue and its thread still has no reply, the sweep proposes a follow-up card in the Inbox with a drafted nudge ready to copy, open in Slack, or save as a Gmail draft (addressed to the original recipient even on emails you sent). Approving moves the Linear due date forward by your follow-up window, with full Undo.
