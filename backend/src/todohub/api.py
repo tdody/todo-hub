@@ -2188,7 +2188,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
                             slips=slips(), decisions=db.decisions_since(since), runs=db.runs_since(since),
-                            target=settings.client_share_target)
+                            target=settings.client_share_target, sources=settings.enabled_sources())
 
     @app.get("/api/logos", dependencies=auth)
     def client_logos(clients: str = "") -> dict:

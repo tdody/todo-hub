@@ -806,8 +806,8 @@ function digestView(): HTMLElement {
         const btn = e.currentTarget as HTMLButtonElement;
         try { await navigator.clipboard.writeText(digestText(d)); btn.textContent = "Copied"; api.count("copy_digest"); }
         catch { btn.textContent = "Couldn't copy"; }
-        setTimeout(() => { btn.textContent = "Copy as Slack update"; }, 1500);
-      } }, "Copy as Slack update")),
+        setTimeout(() => { btn.textContent = "Copy digest"; }, 1500);
+      } }, "Copy digest")),
     h("p", { class: "muted small digest-def" },
       "Closed: your Linear issues completed that week, Monday to Sunday; canceled ones don't count. " +
       "Client share: closed client-labeled issues ÷ all closed. Inbox: suggestions approved or dropped that week, not captured notes. " +
