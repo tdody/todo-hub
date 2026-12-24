@@ -2,6 +2,24 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.27.0
+
+- **Close all:** when 2 or more issues look done, a line at the top of the Inbox lists them, and **Close all** closes them in one step. One **Undo** (**⌘Z**) reopens them and puts the cards back. Read the list first: a proposed close can be wrong.
+- **Blocked issues:** an issue that waits for another open issue in Linear shows **Blocked by ENG-123** in Client, Internal, Today, the Calendar list and the reading pane. When its last blocker closes, it shows **Unblocked** until you open it.
+- **Run now from the keyboard:** press **r**, then **↵**, on any page to sweep all your sources. The action has one name everywhere: **Run now** for all sources, **Check now** for one.
+- **Keep your place with the keyboard:** a refresh no longer takes the focus away, and after you decide a card, the next one has it. **↑**, **↓** and **↵** work in open menus, list rows show a clear focus ring, and the theme menu stays open until you pick. An error message now stays until you close it.
+- **o opens the issue in Linear** in Client, Internal and Calendar too, not only in Today.
+- **No lost tasks after a sweep that stops:** when a sweep ends as an error in the middle of a message, the next sweep reads that message again and adds the tasks that have no card yet.
+- **Prompts for the sources you use:** the sweep, plan, note, wrap-up and capture prompts name only the sources that are on, with examples for any kind of work. "Add feature flag" and "Fix the query in the metrics endpoint" now count as code. If you saved your own prompt for a source, Settings can say that the default changed.
+- **Clear page states:** when Linear does not answer, each page says why and has **Try again**. An empty Inbox says if no sweep ran yet, if a sweep runs now, or when the next one comes.
+- **Linear statuses in Settings:** **Settings → Linear** now has the status of an approved task, of a waiting item and of a done issue, the follow-up days, and the default priority. A team with no Pending status can pick its own.
+- **Times as your Mac writes them:** times and numbers follow the region and the 24-hour setting of the Mac, so 4:05 PM can become 16:05.
+- **More in Settings, no file to edit:** the Claude Code path, the Periscope URL, the label types, and a switch for the comment that a start adds to the Linear issue. When the usual folders have no Claude Code, TodoHub looks for it on the PATH of your login shell. A failed run has **Show log**.
+- **Late dates say "late":** a late date has the word with it in the Calendar's Month view, the reading pane, the Inbox list, the sidebar's milestones and the weekly digest, not only the color red. Green text is a little darker in the light themes, so it is easier to read.
+- **Plainer words:** Today says "3 tasks with no time block" in place of "unblocked", and the weekly digest's button says **Copy digest**. The cost notes, the Slack groups warning and the Antigravity hint are written for people who write no code.
+- **Morning cover:** a title that the cover cuts shows in full on hover. The plan is asked to pick an issue or its sub-issue, not both.
+- **The View menu is gone** from the released app, and **⇧⌘R** with it. If a page does not answer, quit TodoHub and open it again.
+
 ## v0.26.0
 
 - **Drop with the keyboard:** **d** in the Inbox opens the **Drop ▾** menu again, and **1**–**6** picks the reason. It opened the task type menu, so the digit changed the type.
