@@ -9,6 +9,20 @@ export type PickAction = { label: string; run: (typed: string, pick: (v: string)
 let ids = 0, closeOpen: (() => void) | null = null, openFace: HTMLElement | null = null;
 const LIST_MAX = 264;          // px: about nine rows and two group heads
 
+/** How far each key moves in a list with a filter box. */
+export const STEPS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 };
+
+/** A row's text, with the part that is ``q`` marked. */
+export function rowText(text: string, q: string): HTMLElement {
+  const at = q ? text.toLowerCase().indexOf(q) : -1;
+  return at < 0 ? h("span", { class: "v", title: text }, text)
+    : h("span", { class: "v", title: text }, text.slice(0, at), h("mark", {}, text.slice(at, at + q.length)), text.slice(at + q.length));
+}
+
+/** The line under a list with a filter box: its keys. */
+export const pickFoot = () => h("div", { class: "pick-foot", "aria-hidden": "true" },
+  h("span", {}, h("kbd", {}, "↑↓"), " move"), h("span", {}, h("kbd", {}, "↵"), " pick"), h("span", {}, h("kbd", {}, "esc"), " close"));
+
 /** Closes the open menu: a page change takes its face away. */
 export function closePicker() { closeOpen?.(); }
 
@@ -69,8 +83,7 @@ export function picker(o: {
     menu = h("div", { class: "pick-menu", role: "dialog", "aria-label": o.name,
       onmousedown: (e: Event) => { if (e.target !== filter) e.preventDefault(); } }, filter, status,
       h("div", { id: `${id}-list`, role: "listbox", "aria-label": `${o.name}s` }, list, pins),
-      h("div", { class: "pick-foot", "aria-hidden": "true" },
-        h("span", {}, h("kbd", {}, "↑↓"), " move"), h("span", {}, h("kbd", {}, "↵"), " pick"), h("span", {}, h("kbd", {}, "esc"), " close")));
+      pickFoot());
     face.scrollIntoView({ block: "nearest" });       // ⇧P can open a field below the fold (a narrow page)
     groups = o.groups();          // they cannot change while the filter has the focus
     leads = digitLeads(groups, o.text);
@@ -102,12 +115,10 @@ export function picker(o: {
 
   function row(item: string | null | PickAction, q: string, pinned: boolean): HTMLElement {
     const n = rows.length, text = isAction(item) ? item.label : o.text(item), on = !isAction(item) && item === cur;
-    const at = q ? text.toLowerCase().indexOf(q) : -1;
     const el = h("div", { id: `${id}-${fills}-${n}`, role: "option", class: "pick-row", "aria-selected": String(on),
       onmousemove: () => { if (active !== n) setActive(n); },
       onclick: () => choose(n) },
-      at < 0 ? h("span", { class: "v", title: text }, text)
-        : h("span", { class: "v", title: text }, text.slice(0, at), h("mark", {}, text.slice(at, at + q.length)), text.slice(at + q.length)),
+      rowText(text, q),
       on ? h("span", { class: "check" }, "✓") : "",
       !q && !pinned && n < 9 && !leads.has(String(n + 1)) ? h("kbd", {}, String(n + 1)) : "");
     rows.push({ el, item, pinned });
@@ -129,7 +140,7 @@ export function picker(o: {
 
   function keys(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;       // WebKit sends the ↵ that ends an IME composition as 229
-    const step = ({ ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 } as Record<string, number>)[e.key];
+    const step = STEPS[e.key];
     if (step) setActive(Math.max(0, Math.min(rows.length - 1, active + step)));
     else if (e.key === "Enter") { if (rows[active]) choose(active); }
     else if (e.key === "Escape" || e.key === "Tab") close(true);

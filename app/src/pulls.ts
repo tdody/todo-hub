@@ -26,8 +26,8 @@ export interface PullsCtx {
   /** Your open Linear issues: the one a branch or title names shows with its status and due date. */
   issues: () => Issue[];
   meta: () => Meta | null;
-  /** Open Client or Internal with the ``highlight`` issue selected in the reading pane. */
-  goTab: (tab: Issue["list"], highlight: string[]) => void;
+  /** Open Client or Internal with the ``highlight`` issue selected in the reading pane, or this tab. */
+  goTab: (tab: Issue["list"] | "pulls", highlight?: string[]) => void;
 }
 let ctx: PullsCtx;
 export function setupPulls(c: PullsCtx) {
@@ -883,6 +883,26 @@ function act(kind: string, p: PullRequest | undefined) {
   else if (kind === "copy") {
     navigator.clipboard.writeText(p.head).then(() => { api.count("copy_branch"); ctx.toast(`Copied ${p.head}`); }, () => ctx.toast("Could not copy the branch name."));
   }
+}
+
+// For the command palette: the pull requests as last read, without the ones you hid; the selected row's, while the tab
+// shows; and the row's Copy branch name.
+export const listedPulls = (): PullRequest[] => (st.data ? [...st.data.mine, ...st.data.review, ...st.data.reviewed] : []);
+export const selectedPull = () => (root?.isConnected ? prOf(st.sel) : undefined);
+export const copyBranch = (p: PullRequest) => act("copy", p);
+
+/** Open the tab with ``p`` selected and opened, in a view that lists it, with no filter or fold that hides it. */
+export function showPull(p: PullRequest) {
+  const key = keyOf(p), base = rootOf(p), on = (list?: PullRequest[]) => !!list?.some((x) => keyOf(x) === key);
+  ctx.goTab("pulls");
+  filterInput.value = st.filter = "";
+  switchSide(on(st.data?.mine) ? "mine" : "review");
+  st.foldedStacks.delete(keyOf(base));
+  st.foldedSections.delete(groupKey(groupOf(base)));
+  if (p.stage === "draft") st.fold = true;
+  pickView(on(st.data?.reviewed) ? "reviewed" : "all");
+  if (st.open.has(key)) { st.sel = key; paint(); } else toggle(key);
+  queueMicrotask(() => focusSel());            // after the refocus that the page's new draw queued
 }
 
 /** Select the Claude on the PR's branch in periscope, or open the start popover under the opened row. It reads the

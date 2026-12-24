@@ -62,6 +62,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
 - **Insights → Time** (with **Hours** on): your hours by client for a week or a month. Click a client to see its tickets. Click a day to answer for that day.
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.
 - **Run now:** press **r**, then **↵**, to read all your sources now.
+- **Find:** press **⌘K** on any page, then type to find an issue, a client, a page or an action. **↑** **↓** and **↵** pick, and **esc** closes.
 - **?** shows every keyboard shortcut.
 
 TodoHub never sends a message for you. You copy a drafted reply and send it yourself.

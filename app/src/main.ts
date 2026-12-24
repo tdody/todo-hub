@@ -3,6 +3,9 @@ import { api, ApiError, isOff, needsSetup, waitForBackend } from "./api";
 import { copyText, h, link, listWords, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
 import { closeDisconnectedPicker, closePicker, picker } from "./picker";
+import type { Groups } from "./picker-filter";
+import { isPaletteOpen, openPalette, PALETTE_LABEL, refreshPalette } from "./palette";
+import type { PaletteItem } from "./palette";
 import { emptyInboxText, runningText } from "./runs";
 import { flatten, forest } from "./subtree";
 import {
@@ -13,12 +16,12 @@ import {
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { countInsightsView, insightsKey, insightsView, invalidateInsights, showLog, showSweepHistory } from "./insights";
 import { SIGNAL_NAME } from "./insights-signals";
-import { countPullsView, loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
+import { copyBranch, countPullsView, listedPulls, loadPulls, pullsCount, pullsKey, pullsView, selectedPull, setupPulls, showPull } from "./pulls";
 import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, linearChoices, loadSettings, settingsView } from "./settings";
+import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, linearChoices, loadSettings, scrollToSection, SETTINGS_SECTIONS, settingsView } from "./settings";
 import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
 import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
@@ -4662,6 +4665,11 @@ function matches(x: Candidate | Issue): boolean {
 }
 
 // ---- sidebar --------------------------------------------------------------------------------
+const TAB_NAME: Record<Tab, string> = {
+  inbox: "Inbox", today: "Today", client: "Client", internal: "Internal", calendar: "Calendar", pulls: "Pull requests",
+  insights: "Insights", settings: "Settings",
+};
+const tabKey = (id: Tab) => `⌘${TAB_ORDER.indexOf(id) + 1}`;
 const NAV_ICON: Record<Tab, string[]> = {
   inbox: ["M3 11.5 5.2 4.6A1.5 1.5 0 0 1 6.6 3.6h6.8a1.5 1.5 0 0 1 1.4 1L17 11.5V15a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15z",
           "M3 11.5h4l1 2h4l1-2h4"],
@@ -4991,14 +4999,14 @@ function renderHeader() {
     internal: state.issues.filter((i) => i.list === "internal").length,
     calendar: 0,
   };
-  const item = (id: Tab, label: string, key: number) => {
+  const item = (id: Tab) => {
     const showCount = id === "pulls" ? pullsCount() !== null
       : id !== "insights" && id !== "settings" && id !== "calendar" && (id === "inbox" || id === "today" || state.issuesLoaded);
     const on = state.tab === id && !((id === "client" || id === "internal") && state.pickedClient);
     return h("button", {
-      class: `nav${on ? " active" : ""}`, title: `${label} (⌘${key})`, "aria-current": on ? "page" : undefined,
+      class: `nav${on ? " active" : ""}`, title: `${TAB_NAME[id]} (${tabKey(id)})`, "aria-current": on ? "page" : undefined,
       "data-focus": `nav-${id}`, onclick: () => goTab(id),
-    }, navIcon(id), h("span", { class: "nav-label" }, label),
+    }, navIcon(id), h("span", { class: "nav-label" }, TAB_NAME[id]),
       showCount && h("span", { class: `count${id === "inbox" && counts.inbox > 0 ? " hot" : ""}` }, String(counts[id])));
   };
   const clients = state.issuesLoaded && currentSides().client_side ? sidebarClients() : [];
@@ -5012,14 +5020,11 @@ function renderHeader() {
       h("strong", { class: "nav-label" }, "TodoHub"),
       h("button", {
         class: "icon add", title: "Capture a task (c)", "aria-label": "Capture a task", "data-focus": "capture",
-        onclick: () => { goTab("inbox"); captureInput.focus(); },
+        onclick: capture,
       }, "+"),
       hideButton()),
     h("nav", { class: "side-nav", "aria-label": "Sections" },
-      item("inbox", "Inbox", 1), item("today", "Today", 2), tabShown("client") && item("client", "Client", 3),
-      item("internal", "Internal", 4), item("calendar", "Calendar", 5), tabShown("pulls") && item("pulls", "Pull requests", 6),
-      item("insights", "Insights", 7), h("div", { class: "nav-gap" }),
-      item("settings", "Settings", 8)),
+      ...TAB_ORDER.filter((id) => id !== "settings" && tabShown(id)).map(item), h("div", { class: "nav-gap" }), item("settings")),
     h("div", { class: "side-lists" },
       clients.length > 0 ? h("div", { class: "side-group" }, "Clients") : "",
       clients.length > 0 ? h("div", { class: "side-clients" },
@@ -5145,7 +5150,7 @@ setupCalendar({
   },
 });
 setupPulls({
-  rerender: () => { if (state.tab === "pulls" && !editing()) render(); else renderHeader(); },
+  rerender: () => { if (state.tab === "pulls" && !editing()) render(); else { renderHeader(); refreshPalette(); } },
   toast: (m) => void toast(m),
   offerUndo,
   issues: () => state.issues,
@@ -5261,6 +5266,7 @@ function render({ ifChanged = false } = {}) {
     });
   });
   closeDisconnectedPicker();
+  refreshPalette();
   scrollTo(0, y);
   renderedTab = state.tab;
 }
@@ -5277,6 +5283,8 @@ const captureInput = h("input", {
 const captureStatus = h("span", { class: "muted small capture-status" });
 const captureBtn = h("button", { class: "secondary", onclick: () => void submitCapture() }, "Add");
 const captureBar = h("div", { class: "capture" }, captureInput, captureBtn, captureStatus);
+
+function capture() { goTab("inbox"); captureInput.focus(); }
 
 function setCapturing(on: boolean, message = "") {
   captureBtn.disabled = on;
@@ -5332,6 +5340,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     id: "global", title: "Global",
     items: [
       ["⌘1 – ⌘8", "Switch tabs (Settings: ⌘,)"],
+      ["⌘K", PALETTE_LABEL],
       ["c / ⌥⌘T", "Capture a task (in app / from anywhere)"],
       ["/", "Filter the current list"],
       ["⌘Z", "Undo the last action (up to 10 min)"],
@@ -5479,6 +5488,43 @@ function showShortcuts() {
      link("Where your data goes ↗", `${DOCS_URL}/data-flow.md`, "ghost-btn small-btn")]);
 }
 
+// ---- the command palette ------------------------------------------------------------------------
+/** The selected item's actions. An issue's are the buttons of its reading pane, so a pick is a click on the button. */
+function selectedActions(): [string, PaletteItem[]] {
+  const pull = selectedPull();
+  if (pull) return [`Selected pull request: #${pull.number}`, [{ text: "Copy branch name", run: () => copyBranch(pull) }]];
+  const pane = document.querySelector(":is(.td-st, .tl-pane)[aria-label]");
+  const buttons = pane?.querySelectorAll<HTMLButtonElement>(":is(.td-acts, .tl-pane-acts) > button:enabled, .pane-menu button[aria-label]") ?? [];
+  return [`Selected issue: ${pane?.getAttribute("aria-label")}`, [...buttons].map((b) => ({
+    text: b.getAttribute("aria-label") ?? b.firstChild!.textContent!, key: b.querySelector("kbd")?.textContent, run: () => b.click() }))];
+}
+
+/** All that ⌘K finds, from what the app holds in memory. */
+function paletteGroups(): Groups<PaletteItem> {
+  const go = (show: () => void) => () => { show(); focusSelectedRow(); };
+  const sweeps = state.run.status !== "running" && !state.run.week_cost?.paused;
+  const clients = currentSides().client_side ? sidebarClients() : [];
+  return [
+    selectedActions(),
+    ["Actions", [
+      ...(sweeps ? [{ text: "Run now", note: "Sweep every source", run: () => void runNow() }] : []),
+      ...(state.brief?.plan_run?.status !== "running" ? [{ text: "Re-plan", note: "Today", run: () => void replan() }] : []),
+      { text: "Capture a task", key: "c", run: capture },
+    ]],
+    ["Pages", [
+      ...TAB_ORDER.filter(tabShown).map((id) => ({ text: TAB_NAME[id], key: tabKey(id), run: go(() => goTab(id)) })),
+      ...SETTINGS_SECTIONS.map(([id, name]) => ({ text: `Settings → ${name}`, run: () => { goTab("settings"); scrollToSection(id, true, "auto"); } })),
+    ]],
+    ["Clients", clients.map((c) => ({ text: c.name, note: `${c.open} open`, run: go(() => pickClient(c.name)) }))],
+    ["Projects", sidebarProjects().map((p) => ({ text: p.name, note: `${p.open} open`, run: go(() => pickProject(p.name)) }))],
+    ["Issues", state.issues.filter(isOpen).map((i) => ({ text: `${i.identifier} ${i.title}`, note: i.client ?? i.project ?? "",
+      run: go(() => goTab(i.list, [i.identifier])) }))],
+    ["Pull requests", (tabShown("pulls") ? listedPulls() : []).map((p) => ({ text: `#${p.number} ${p.title}`, note: p.repo, run: () => showPull(p) }))],
+    ["Inbox", state.candidates.map((c) => ({ text: state.drafts.get(c.id)?.title || c.title, note: SOURCE_NAME[c.source],
+      run: go(() => { state.filter = ""; state.focus = c.id; goTab("inbox"); }) }))],
+  ];
+}
+
 // Swapping what's under the pointer before it's released would lose the click.
 let pointerIsDown = false;
 document.addEventListener("pointerup", () => { pointerIsDown = false; }, true);
@@ -5535,12 +5581,18 @@ const isSetupShown = () => !!document.querySelector("#app.setup-mode");
 
 /** The page's keys. A key that did something prevents its default action, or gives true. */
 function pressKey(e: KeyboardEvent): true | void {
-  if (isSetupShown()) return;       // the setup has its own keys
+  if (isSetupShown() || isPaletteOpen()) return;       // they have their own keys
   const target = e.target as HTMLElement;
   const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
   if ((e.metaKey || e.ctrlKey) && e.key === ",") {          // the Mac's usual Settings shortcut
     e.preventDefault();
     goTab("settings");
+    return;
+  }
+  // Not ⌃K: in a text field, it deletes to the end of the line.
+  if (e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k" && !document.querySelector(".overlay, .pick-menu")) {
+    e.preventDefault();
+    openPalette(paletteGroups);
     return;
   }
   if (e.metaKey && e.ctrlKey && e.key.toLowerCase() === "s") {   // the Mac's usual Show/Hide Sidebar
@@ -5687,7 +5739,7 @@ function pressKey(e: KeyboardEvent): true | void {
       }
       break;
     case "/": e.preventDefault(); document.querySelector<HTMLInputElement>(".filter")?.focus(); break;
-    case "c": e.preventDefault(); goTab("inbox"); captureInput.focus(); break;
+    case "c": e.preventDefault(); capture(); break;
     case "j": if (state.tab === "inbox") moveFocus(1); else if (issueList) stepList(1); break;
     case "k": if (state.tab === "inbox") moveFocus(-1); else if (issueList) stepList(-1); break;
     case "a": if (c) decide(c); break;

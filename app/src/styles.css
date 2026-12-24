@@ -1735,6 +1735,14 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .pick-empty { padding: 6px 10px; font-size: 13px; color: var(--muted); }
 .pick-foot { border-top: 1px solid var(--border); padding: 6px 10px; display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
 
+/* ---- The command palette (palette.ts): the pickers' box and rows in a dialog that keeps its top while it filters ---- */
+.dialog.palette { align-self: flex-start; margin-top: 8vh; width: min(560px, 100%); max-height: 70vh; padding: 0; }
+.palette > .dialog-head { display: none; }
+.palette-body { display: flex; flex-direction: column; min-height: 0; }
+.palette-body .pick-filter { margin: 8px 8px 4px; padding: 8px 10px; font-size: 14px; }
+.palette-body .pick-row .v { font-weight: 400; }
+.palette-note { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+
 /* ---- Insights: details folded under a panel; the sweep history in a wide dialog ---------------- */
 details.more { margin-top: 10px; }
 details.more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px;

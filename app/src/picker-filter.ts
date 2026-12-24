@@ -2,15 +2,19 @@
 // It imports nothing: Node runs it as it is.
 
 /** [head, values] in menu order. */
-export type Groups = [string, string[]][];
+export type Groups<V = string> = [string, V[]][];
 
 /** The values whose text holds what is typed (any case). In each group, names that start with it come
- *  first, then words that start with it, then the rest. Empty text keeps every value; an empty group goes. */
-export function filterGroups(groups: Groups, typed: string, text: (v: string) => string): Groups {
+ *  first (as a whole word before a part of one: ENG-1, then ENG-10), then words that start with it, then the rest.
+ *  Empty text keeps every value; an empty group goes. */
+export function filterGroups<V>(groups: Groups<V>, typed: string, text: (v: V) => string): Groups<V> {
   const q = typed.trim().toLowerCase();
-  const rank = (v: string) => { const t = text(v).toLowerCase(); return t.startsWith(q) ? 0 : t.includes(` ${q}`) ? 1 : t.includes(q) ? 2 : 3; };
+  const rank = (v: V) => {
+    const t = text(v).toLowerCase();
+    return `${t} `.startsWith(`${q} `) ? 0 : t.startsWith(q) ? 1 : t.includes(` ${q}`) ? 2 : t.includes(q) ? 3 : 4;
+  };
   return groups
-    .map(([head, values]): [string, string[]] => [head, q ? values.map((v) => [rank(v), v] as const).filter(([r]) => r < 3)
+    .map(([head, values]): [string, V[]] => [head, q ? values.map((v) => [rank(v), v] as const).filter(([r]) => r < 4)
       .sort((a, b) => a[0] - b[0]).map(([, v]) => v) : values])
     .filter(([, values]) => values.length);
 }

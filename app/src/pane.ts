@@ -111,9 +111,10 @@ const paneDrafts = new Map<string, string>();
 let rebuilding = false;        // rebuildKeepingPane is replacing the page
 
 /** A field lost focus because you left it: not because a re-render removed it, and not because you
- *  switched to another app (the field gets the focus back when you return). */
+ *  switched to another app or opened a dialog (the field gets the focus back when you return). */
 function isLeaving(e: Event): boolean {
-  return !rebuilding && (e.target as Element).isConnected && document.hasFocus();
+  return !rebuilding && (e.target as Element).isConnected && document.hasFocus()
+    && !((e as FocusEvent).relatedTarget as Element | null)?.closest(".overlay");
 }
 
 /** Open the title or description editor with ``text``, cursor at the end. */

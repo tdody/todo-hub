@@ -48,15 +48,15 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
  *  ``onClose`` runs once after the dialog closes. */
 export function modal(title: string, body: Node, actions: Node[] = [], cls = "", onClose?: () => void): () => void {
   const opener = document.activeElement as HTMLElement | null;     // the focus goes back there when it closes
-  const openerKey = opener?.dataset.focus;                         // finds its copy after a re-render
+  const { focus, edit } = opener?.dataset ?? {};                   // finds its copy after a re-render
+  const copy = focus ? `[data-focus="${CSS.escape(focus)}"]` : edit ? `[data-edit="${CSS.escape(edit)}"]` : null;
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
     overlay.remove();
     document.removeEventListener("keydown", onKey);
-    const back = opener?.isConnected ? opener
-      : openerKey ? document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(openerKey)}"]`) : null;
+    const back = opener?.isConnected ? opener : copy ? document.querySelector<HTMLElement>(copy) : null;
     back?.focus();
     onClose?.();
   };
