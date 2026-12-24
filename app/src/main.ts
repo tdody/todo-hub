@@ -1401,7 +1401,7 @@ function dropMenu(c: Candidate, busy: boolean): HTMLElement {
     (note) => { menu.open = false; void drop(c, "other", note); },
     () => { menu.open = false; summary.focus({ preventScroll: true }); },
   );
-  const menu = h("details", { class: "drop-menu" },
+  const menu = h("details", { class: "drop-menu reason-menu" },
     summary,
     h("div", { class: "menu", role: "menu" },
       ...DROP_REASONS.map((r, i) =>
@@ -5559,7 +5559,7 @@ document.addEventListener("keydown", (e) => {
         else document.querySelector<HTMLElement>('[data-focus="ds-trigger"]')?.focus({ preventScroll: true });
       } else if (c && c.kind === "stale") { void drop(c, "other"); }
       else if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
-      else if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.drop-menu:not(.snooze-menu)"); if (m) m.open = true; }
+      else if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.reason-menu"); if (m) m.open = true; }
       break;
     case "s": if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.snooze-menu"); if (m) m.open = true; } break;
     case "L": case "P":         // Caps Lock alone gives "L" too; preventDefault: the key must not type into the filter

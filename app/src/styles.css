@@ -304,7 +304,7 @@ select, input[type="date"] {
   border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad);
   background: color-mix(in srgb, var(--bad) 9%, var(--surface));
 }
-.card.dropped details.drop-menu:not(.snooze-menu) > summary { color: var(--bad); border-color: var(--bad); }
+.card.dropped details.reason-menu > summary { color: var(--bad); border-color: var(--bad); }
 .card-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
 .chip {
   padding: 1px 8px;
