@@ -300,10 +300,6 @@ The bundled backend also has the CLI built in, for example:
 /Applications/TodoHub.app/Contents/MacOS/todohub-backend cli check
 ```
 
-### 5. Dead Man's Snitch (optional)
-
-Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each successful sweep pings it.
-
 ## Settings (`~/Library/Application Support/TodoHub/config.toml`)
 
 | Key | Default | What it does |
@@ -335,7 +331,6 @@ Create a snitch with a **daily** interval and put its URL in `snitch_url`. Each 
 | `sweep.gmail_account` | empty | Your Gmail address, used in "Open in Gmail" links. Empty: the links open the first Google account signed in to the browser |
 | `sweep.extra_denied_servers` | `[]` | Your own MCP servers that no Claude run of TodoHub may use: sweeps, captures, the plan, the midday note, the wrap-up, Block time and Save as Gmail draft |
 | `sweep.gh_path` | `gh` | GitHub CLI |
-| `sweep.snitch_url` | empty | Dead Man's Snitch URL |
 | `app.periscope_url` | empty (off) | Where periscope listens, for example `http://127.0.0.1:17374`. Setting it turns on Start in periscope |
 | `app.periscope_app_id` | empty | The macOS app ID that **Show** opens, for example `com.tom.periscope.app`. Empty: **Show** only selects the Claude |
 

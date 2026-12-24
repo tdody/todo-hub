@@ -33,7 +33,6 @@ Who sees an issue in Linear: everyone who can see its team. For a private team, 
 
 - **Anthropic.** Each read, capture, plan, note and wrap-up is a Claude Code run. The run sends Claude the source content that it reads, and a prompt with the list of your open Linear issues. Block time, Save as Gmail draft and the names of new Claude sessions are Claude runs too.
 - **The web (optional, off by default).** When you turn on **Settings → Appearance → Client logos**, TodoHub sends each website domain in `client_domains.json` to Google's and DuckDuckGo's icon services to fetch the client's logo, and caches it in `logos/`. Off by default: TodoHub makes no web lookup and only uses icons already in `logos/`.
-- **Dead Man's Snitch** (optional). When you set `snitch_url`, each read sends Claude's short summary of the read (up to 250 characters).
 - **Checks that send nothing about you.** The update check reads the newest release from GitHub. When a connector fails, TodoHub reads Anthropic's status page.
 
 ## Writes outside Linear

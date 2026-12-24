@@ -772,15 +772,6 @@ def read_mentions(settings: Settings, db: DB, run_id: int, since: datetime) -> s
     return sources.mentions_section(found)
 
 
-def ping_snitch(url: str, message: str) -> None:
-    if not url:
-        return
-    try:
-        httpx.get(url, params={"m": message[:250]}, timeout=10)
-    except httpx.HTTPError as exc:
-        log.warning("Dead Man's Snitch ping failed: %s", exc)
-
-
 @contextmanager
 def _exclusive(settings: Settings, name: str):
     """One sweep at a time (and, separately, one capture at a time)."""
@@ -966,8 +957,6 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
                     db.report_source_status(run_id, s["source"], False, detail, s["items_scanned"])
 
         db.finish_run(run_id, out["status"], cost_usd=out["cost"], num_turns=out["turns"], error=out["error"])
-        if out["status"] == "ok":
-            ping_snitch(settings.snitch_url, str(out["result"].get("result", "ok")))
         # They come last in the prompt, so a heavy sweep can run out of turns first: each one not saved runs alone,
         # after the sweep lock is free.
         unsaved = [run_alone for ctx, saved_in, run_alone in

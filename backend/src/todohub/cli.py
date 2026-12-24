@@ -147,7 +147,6 @@ def cmd_check(_: argparse.Namespace) -> int:
               "GitHub (gh): not signed in. Run `gh auth login`." if state == "signed_out" else
               f"GitHub (gh): not found as {settings.gh_path!r}. The Pull requests tab and the review cards need it.")
     print(f"Schedule: {schedule.summary(settings) if schedule.installed() else 'not installed'}")
-    print(f"Dead Man's Snitch: {'set' if settings.snitch_url else 'not set'}")
     return 0 if ok else 1
 
 
