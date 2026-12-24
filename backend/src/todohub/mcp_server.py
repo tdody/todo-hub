@@ -31,7 +31,7 @@ class Link(BaseModel):
 
 
 class Subtask(BaseModel):
-    title: str = Field(description="Short imperative title, e.g. 'Pull the new-customer list from BigQuery'")
+    title: str = Field(description="Short imperative title, e.g. 'Get the price list from Robin'")
     due_date: str | None = Field(default=None, description="YYYY-MM-DD, only when the source states one")
 
 
@@ -134,7 +134,7 @@ def add_candidate(
         The same client and the same deliverable is merge, not new.
     sender: who sent it: the sender's email address for email, the person's Slack display name for
         Slack, the commenter's name for Linear, the note's author for HubSpot. Used for mute rules.
-    channel: Slack only: the channel name, e.g. "#data-team", or "DM".
+    channel: Slack only: the channel name, e.g. "#support", or "DM".
     reply_draft: Slack or email asks only: the reply the user could send now, in the user's voice. Answer
         it if the source has what's needed; otherwise acknowledge and say when the user will do it. Plain text,
         no subject line or greeting boilerplate, usually 1 to 4 sentences.
@@ -145,9 +145,10 @@ def add_candidate(
     milestone: with project only: one of that project's open milestones from the prompt's list, by name.
     team: only when the prompt lists teams: the key of the team the issue belongs in, by the prompt's team rule.
     team_reason: with team: one short sentence saying why, e.g. "It names the people you review".
-    category: the kind of work: code (build/fix software), analysis (data, queries, audits, metrics),
-        model (train/tune/score models), review (code or document review), meeting (prep or follow-up
-        for a call), email (reply, send, follow up with someone), writing (docs, decks, reports), admin.
+    category: the kind of work: code (build, change or fix software, also its queries and metrics),
+        analysis (find an answer in data, audit, compare), model (build or tune a statistical or machine
+        learning model), review (code or document review), meeting (prep or follow-up for a call), email
+        (reply, send, follow up with someone), writing (docs, decks, reports), admin.
     """
     return _call(
         tools.add_candidate, _get_db(), _run_id(),
