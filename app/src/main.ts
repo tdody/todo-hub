@@ -3,6 +3,7 @@ import { api, ApiError, isOff, needsSetup, waitForBackend } from "./api";
 import { copyText, h, link, listWords, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
 import { closeDisconnectedPicker, closePicker, picker } from "./picker";
+import { emptyInboxText, runningText } from "./runs";
 import { flatten, forest } from "./subtree";
 import {
   cloneDisplay, compareIssues, displayDefaultKey, displayEquals, displayKey, DISPLAY_PROPS, displaySummary,
@@ -83,7 +84,6 @@ const state = {
   candidates: [] as Candidate[],
   issues: [] as Issue[],
   issuesLoaded: false,
-  issuesError: null as string | null,
   briefError: null as string | null,
   planReopen: false,
   inboxShowFields: new Set<number>(),
@@ -285,14 +285,8 @@ async function loadCandidates() {
 }
 
 async function loadIssues() {
-  try {
-    state.issues = await api.issues();
-    state.issuesLoaded = true;
-    state.issuesError = null;
-  } catch (e) {
-    state.issuesError = e instanceof ApiError ? e.message : String(e);
-    throw e;
-  }
+  state.issues = await api.issues();
+  state.issuesLoaded = true;
 }
 
 async function loadToday() {
@@ -360,6 +354,23 @@ async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") 
   briefReminders(freshData);
   if (!editing()) render();
 }
+
+let backendUp = false;
+
+/** "Try again" in an error banner: read everything again. */
+function tryAgain(): HTMLElement {
+  return h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+    onclick: () => {
+      if (!backendUp) { location.reload(); return; }      // start() stopped: run all of it again
+      state.briefAt = 0; state.briefError = null; state.error = null;
+      void refresh(true);
+      render();
+    } }, "Try again");
+}
+
+/** A page before its data is there. After an error it is empty: the error banner above it says why. */
+const loading = (text = "Loading from Linear…") =>
+  h("div", { class: "empty" }, !state.error && h("p", { class: "muted" }, text));
 
 let pollTimer: number | undefined;
 function pollWhileRunning() {
@@ -754,11 +765,12 @@ async function runNow(source?: Source) {
   try {
     await api.runNow(source);
     api.count(source ? "check_source" : "run_now");
+    const showRun = () => { if (state.tab === "inbox" && !editing()) render(); else renderHeader(); };
     state.run = { ...state.run, status: "running", started_at: new Date().toISOString(), scope: source ?? null };
-    renderHeader();
+    showRun();
     setTimeout(async () => {
       await loadRun().catch(() => undefined);
-      renderHeader();
+      showRun();
       pollWhileRunning();
     }, 1500);
   } catch (e) {
@@ -2158,11 +2170,12 @@ function candidateCardBody(c: Candidate): HTMLElement {
 function inboxView(): HTMLElement {
   const items = state.candidates.filter(matches);
   if (!items.length) {
+    if (!state.run.week_cost) return loading("Loading…");      // each reply about the latest sweep has it
     const next = nextSweep();
     return h("div", {},
       h("div", { class: "empty" },
-        h("p", {}, state.filter ? "No tasks match the filter." : "Nothing to review."),
-        !state.filter && next && h("p", { class: "muted" }, `Next sweep: ${next}.`)),
+        h("p", {}, state.filter ? "No tasks match the filter." : emptyInboxText(state.run, SOURCE_NAME)),
+        !state.filter && next && state.run.status !== "running" && h("p", { class: "muted" }, `Next sweep: ${next}.`)),
       mutedList(), decidedList());
   }
   // List on the left, the selected candidate in full on the right (like the Today list). After a
@@ -2574,7 +2587,6 @@ function ensureBrief() {
   api.brief()
     .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (canRefreshBriefTab()) render(); })
     .catch((e) => {
-      state.briefAt = 0;
       state.briefError = e instanceof ApiError ? e.message : String(e);
       if (state.tab === "today" && !editing()) render();
     });
@@ -4064,15 +4076,9 @@ function todayView(): HTMLElement {
   const sub = new Date(day + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
   const plainHead = pageHead("Today", { sub });
   if (!b || !state.issuesLoaded) {
-    const err = state.briefError ?? state.issuesError;
-    if (err) {
-      return h("div", { class: "td" }, plainHead,
-        h("div", { class: "banner error", role: "alert" },
-          `Couldn't load Today from Linear: ${err} `,
-          h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
-            onclick: () => { state.briefAt = 0; state.briefError = null; state.issuesError = null; void refresh(true); ensureBrief(); render(); } }, "Try again")));
-    }
-    return h("div", { class: "td" }, plainHead, h("p", { class: "muted" }, "Loading from Linear…"));
+    return h("div", { class: "td" }, plainHead, state.briefError && !state.error
+      ? h("div", { class: "banner error", role: "alert" }, `Couldn't load Today: ${state.briefError} `, tryAgain())
+      : loading());
   }
   const ctx = todayCtx(b);
   if (ctx.moment === "cover") {
@@ -4363,15 +4369,7 @@ function subGroupHead(subGroup: GroupBy, sb: GroupBucket): HTMLElement {
 }
 
 function configuredListView(section: DisplaySection, kind: "client" | "dev", projectName?: string): HTMLElement {
-  if (!state.issuesLoaded) {
-    if (state.issuesError) {
-      return h("div", { class: "banner error", role: "alert" },
-        `Couldn't load issues from Linear: ${state.issuesError} `,
-        h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
-          onclick: () => { state.issuesError = null; void refresh(true); render(); } }, "Try again"));
-    }
-    return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
-  }
+  if (!state.issuesLoaded) return loading();
   const allMatching = state.issues.filter((i) =>
     (projectName ? i.project === projectName && isOpen(i) : i.list === kind) && matches(i));
   if (!allMatching.length) {
@@ -4830,9 +4828,8 @@ function sweepStatus(): HTMLElement {
           }, "↻"));
   };
 
-  const scopeName = r.scope ? SOURCE_NAME[r.scope as Source] ?? r.scope : "";
   const line = running
-    ? [h("span", { class: "spinner" }), h("span", { class: "src-line-text" }, scopeName ? `Checking ${scopeName}…` : "Sweeping…")]
+    ? [h("span", { class: "spinner" }), h("span", { class: "src-line-text" }, runningText(r, SOURCE_NAME))]
     : paused ? [h("span", { class: "src-dot warn" }), h("span", { class: "src-line-text" }, "Sweeps paused")]
     : !overview.length
       ? [h("span", { class: "src-dot none" }), h("span", { class: "src-line-text" }, "No sweeps yet")]
@@ -5026,6 +5023,7 @@ setupCalendar({
   render,
   toast: (m) => void toast(m),
   issues: () => state.issuesLoaded ? state.issues.filter((i) => i.due_date) : null,
+  loading,
   matches,
   row: (i, due) => listItem("calendar", i, null, 0, due),
   pane: issuePane,
@@ -5128,7 +5126,7 @@ function render() {
   rebuildKeepingPane(() => {
     main.replaceChildren(
       head,
-      state.error ? h("div", { class: "banner error" }, state.error) : "",
+      state.error ? h("div", { class: "banner error" }, `${state.error} `, tryAgain()) : "",
       state.tab === "inbox" && state.run.status !== "running" && problems.length
         ? h("div", { class: "banner warn" },
             ...problems.map((p) => h("div", {}, `${SOURCE_NAME[p.source]}: ${p.detail ?? "problem during the last sweep"}`)))
@@ -5594,6 +5592,7 @@ async function start() {
     render();
     return;
   }
+  backendUp = true;
   // Before the slow reads below: a page picked during them has its own count.
   countPage();
   api.count(`theme_${currentTheme()}`);
