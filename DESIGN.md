@@ -483,6 +483,7 @@ Soft and friendly, small and calm.
 
 - **Style:** full-pill, Shaded Paper, 12px at 500. Source chips color only their text. Warning chips use Morning Amber; the kind chip (Close, Update) uses the accent fill.
 - **Issue chips:** every issue Claude names in its text is a chip, not a link: a 6px rounded box in Shaded Paper with a Hairline border, the ID at 12px tabular in a softened Pencil, then a short label at 13px. Hover tints the border 45% toward the accent; an issue already done is struck through in Pencil and not clickable. On a sky the chip turns light-on-dark: 12% white fill, 30% white border, white text.
+- **Blocker chip:** "Blocked by ENG-123" (11px, 600) starts the meta line of an issue that an open issue blocks, and follows the slips in the reading pane. It is Shaded Paper with Pencil text, because you cannot act on the issue yet. "Unblocked" has the Done pill's colors.
 - **New client chip:** in an Inbox list item, "Hooli (new)": the client chip's accent text, with a 1px accent-tinted outline in place of its fill. It shows only when the card's action creates an issue.
 
 ### Cards (Inbox)

@@ -1804,6 +1804,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def issues() -> list[dict]:
         return shape_issues(linear_call(lambda l: l.my_open_issues()))
 
+    @app.get("/api/blockers", dependencies=auth)
+    def blockers() -> dict[str, list[dict]]:
+        """The open issues that block yours, by the id of yours (Linear.my_blockers)."""
+        try:
+            return linear_call(lambda l: l.my_blockers())
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No blockers from Linear: %s", exc.detail)
+            raise
+
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 
     @app.get("/api/linear-image", dependencies=auth)

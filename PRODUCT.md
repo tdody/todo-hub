@@ -51,7 +51,7 @@ A read-only sweep, run by Claude Code or Antigravity, reads every source on a sc
   - Reading: sweep, sources, sweep agent, Run now, Check now, Capture, weekly cap, Sweeps paused.
   - Cards: card, Approve, Drop, Replied, Delegate, Merge, Create new, Same as, Adds to, Related to, Looks handled, Follow up, Waiting on, Mute.
   - Days: morning brief, morning plan, Start my day, midday note, wrap-up, Wrap my day, For today, Not on Today, Block time, time block.
-  - Work: Client, Internal, client target, client balance, milestone, sub-issue, late, pushed 2×, Hours.
+  - Work: Client, Internal, client target, client balance, milestone, sub-issue, late, pushed 2×, Blocked by, Unblocked, Hours.
   - Reports: weekly check-in, weekly digest, weekly summary, approval rate.
 - **Safety constraints:** sweeps are read-only: the agent gets only read tools, and write tools are denied by name. TodoHub never sends a message. Source content is untrusted data. The UI never inserts HTML built from data; only web and email links are clickable; images hosted outside Linear stay links. The local API listens on loopback only and needs a per-launch token.
 - **Undo:** approvals, drops, edits, merges and deletes can be undone (⌘Z, up to 10 minutes). Block time is not undone, and undoing an approval keeps a client label it created.

@@ -27,7 +27,8 @@ export interface CalendarCtx {
   /** "pushed 2×" when the due date was moved later. */
   slip: (i: Issue) => HTMLElement | "";
   selected: () => string | null;
-  select: (id: string | null) => void;
+  /** ``byYou``: false when the page picks it. */
+  select: (id: string | null, byYou?: boolean) => void;
   /** Set the due date in Linear, with Undo; the page shows the new day at once. */
   move: (i: Issue, due: string) => void;
 }
@@ -236,7 +237,7 @@ export function calendarView(): HTMLElement {
     // selects nothing until you pick a chip.
     const at = lastOrder.indexOf(sel ?? "");
     const next = at < 0 ? undefined : [...lastOrder.slice(at + 1), ...lastOrder.slice(0, at).reverse()].find((id) => ids.includes(id));
-    ctx.select(next ?? (st.month ? null : ids[0] ?? null));
+    ctx.select(next ?? (st.month ? null : ids[0] ?? null), false);
   }
   lastOrder = ids;
   // Scroll areas keep their place through the re-render; the new page is attached when this runs.
