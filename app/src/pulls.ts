@@ -12,6 +12,7 @@ import { rebuildKeepingPane } from "./pane";
 import { DAY, groupCell, groupKey, groupName, groupOf, HOUR, isReady, keyOf, linearOf, linearRef, membersOf, MIN, needsYou,
   plural, rootOf, setupStacks, since, stepOf, waitDays } from "./stacks";
 import type { Tone } from "./stacks";
+import type { UsageEvent } from "./usage";
 import { forgetStart, openReview, popoverPull, reviewPopover, reviewTargets } from "./start";
 
 export interface PullsCtx {
@@ -35,7 +36,7 @@ export function setupPulls(c: PullsCtx) {
 type Side = "mine" | "review";
 const SIDE_NAME: Record<Side, string> = { mine: "Mine", review: "To review" };
 interface View {
-  id: string; label: string; has: (p: PullRequest) => boolean; none: () => string;
+  id: string; event: UsageEvent; label: string; has: (p: PullRequest) => boolean; none: () => string;
   /** The list it shows, when it is not its side's. */
   list?: "reviewed";
   /** A part of the view, named under its count; clicking it filters the table to that part. */
@@ -112,37 +113,39 @@ function icon(name: string, cls = "i"): SVGElement {
 const mine = () => st.data?.mine ?? [];
 const VIEWS: Record<Side, View[]> = {
   mine: [
-    { id: "needs", label: "Needs you", has: needsYou,
+    { id: "needs", event: "pulls_mine_needs", label: "Needs you", has: needsYou,
       note: { text: (n) => `${n} CI failing`, tone: "red", has: (p) => p.ci.state === "failing" },
       none: () => {
         const n = mine().filter((p) => p.stage !== "draft" && !needsYou(p)).length;
         return `Nothing needs you. ${n === 1 ? "1 pull request waits" : `${n} pull requests wait`} on others.`;
       } },
-    { id: "in_review", label: "In review", has: (p) => p.stage === "in_review",
+    { id: "in_review", event: "pulls_mine_in_review", label: "In review", has: (p) => p.stage === "in_review",
       note: { text: (n) => `${n} waiting 2+ days`, tone: "amb", has: (p) => waitDays(p) >= 2 },
       none: () => "No pull request is in review." },
-    { id: "changes_requested", label: "Changes requested", has: (p) => p.stage === "changes_requested",
+    { id: "changes_requested", event: "pulls_mine_changes_requested", label: "Changes requested", has: (p) => p.stage === "changes_requested",
       note: { text: (n) => `${n} with open threads`, tone: "amb", has: (p) => p.open_threads > 0 },
       none: () => "No pull request has changes requested." },
-    { id: "approved", label: "Approved", has: (p) => p.stage === "approved",
+    { id: "approved", event: "pulls_mine_approved", label: "Approved", has: (p) => p.stage === "approved",
       note: { text: (n) => `${n} ready to merge`, tone: "ok", has: isReady },
       none: () => "No pull request is approved." },
-    { id: "all", label: "All open", has: () => true,
+    { id: "all", event: "pulls_mine_all", label: "All open", has: () => true,
       note: { text: (n) => `${n} with conflicts`, tone: "red", has: (p) => p.conflicts },
       none: () => "No open pull requests." },
   ],
   review: [
-    { id: "all", label: "Waiting on you", has: () => true,
+    { id: "all", event: "pulls_review_all", label: "Waiting on you", has: () => true,
       note: { text: (n) => `${n} CI failing`, tone: "red", has: (p) => p.ci.state === "failing" },
       none: () => "Nobody is waiting on your review." },
-    { id: "old", label: "Waiting 3+ days", has: (p) => since(p.asked_at) >= 3 * DAY,
+    { id: "old", event: "pulls_review_old", label: "Waiting 3+ days", has: (p) => since(p.asked_at) >= 3 * DAY,
       none: () => "No review has waited 3 days or more." },
-    { id: "reviewed", label: "Reviewed", list: "reviewed", has: () => true, none: () => "No open pull request that you reviewed." },
-    { id: "again", label: "Asked again", has: (p) => p.reviewed_at !== null, none: () => "Nobody asked you again." },
+    { id: "reviewed", event: "pulls_review_reviewed", label: "Reviewed", list: "reviewed", has: () => true, none: () => "No open pull request that you reviewed." },
+    { id: "again", event: "pulls_review_again", label: "Asked again", has: (p) => p.reviewed_at !== null, none: () => "Nobody asked you again." },
   ],
 };
 const viewOf = () => VIEWS[st.side].find((v) => v.id === st.view[st.side]) ?? VIEWS[st.side][0];
 const listOf = (v: View) => v.list ?? st.side;
+/** Count the view that shows, in Mine or To review. */
+export const countPullsView = () => api.count(viewOf().event);
 const shownList = () => listOf(viewOf());
 
 // A header's first click sorts the way you most often want.
@@ -412,7 +415,7 @@ function refreshButton(p: PullRequest): HTMLElement {
 // ---- the page -------------------------------------------------------------------------------------
 const filterInput = h("input", {
   class: "filter", type: "search", "aria-label": "Filter pull requests",
-  oninput: () => { st.filter = filterInput.value; paint(); },
+  oninput: () => { if (!st.filter) api.count("filter"); st.filter = filterInput.value; paint(); },
   // Esc empties the filter first; the app's own Esc then leaves it.
   onkeydown: (e: KeyboardEvent) => {
     if (e.key === "Escape" && filterInput.value) { e.stopPropagation(); filterInput.value = ""; st.filter = ""; paint(); }
@@ -725,6 +728,7 @@ export async function loadPulls(force = false): Promise<void> {
   paint();
   try {
     st.data = await api.pulls(force);
+    if (force && !st.data.error) api.count("refresh_pulls");
     st.unreachable = null;
   } catch (e) {
     st.unreachable = e instanceof ApiError ? e.message : String(e);
@@ -743,6 +747,7 @@ async function refreshOne(p: PullRequest): Promise<void> {
   paint();
   try {
     const d = (st.data = await api.pull(p.repo, p.number));
+    api.count("refresh_pull");
     const listed = [...d.mine, ...d.review, ...d.reviewed].some((x) => keyOf(x) === key);
     ctx.toast(listed ? `Refreshed #${p.number}` : `#${p.number} is merged or closed, so it left the list.`);
   } catch (e) {
@@ -766,6 +771,7 @@ async function hide(p: PullRequest): Promise<void> {
   const from = SIDE_NAME[st.side];
   try {
     const d = await api.hidePull(p);
+    api.count("hide_pull");
     moveSelOut((r) => r.dataset.key === keyOf(p));
     showRead(d);
     ctx.offerUndo(`Hid #${p.number} from ${from}. Nothing changes on GitHub.`, `#${p.number} is back in ${from}`,
@@ -780,6 +786,7 @@ async function restore(p: PullRequest): Promise<void> {
   const at = st.data?.hidden[st.side].findIndex((x) => keyOf(x) === keyOf(p)) ?? 0;
   try {
     showRead(await api.restorePull(p));
+    api.count("restore_pull");
     ctx.toast(`#${p.number} is back in ${SIDE_NAME[st.side]}`);
     queueMicrotask(() => {                     // after the refocus that the page's new draw queued
       const left = root?.querySelectorAll<HTMLElement>('[data-act="restore"]') ?? [];
@@ -807,7 +814,7 @@ function focusSel(scroll = true) {
 const rowKeys = () => [...(root?.querySelectorAll<HTMLElement>("tr.pr-row") ?? [])].map((r) => r.dataset.key!);
 const prOf = (key: string | null | undefined) => (key ? st.data?.[shownList()].find((p) => keyOf(p) === key) : undefined);
 function toggle(key: string) {
-  if (!st.open.delete(key)) st.open.add(key);
+  if (!st.open.delete(key)) { st.open.add(key); api.count("open_pull"); }
   st.sel = key;
   paint();
 }
@@ -821,6 +828,7 @@ function moveSelOut(inside: (row: HTMLElement) => boolean) {
 }
 /** Fold a stack to its summary row, or unfold it. */
 function foldStack(id: string) {
+  api.count("fold_stack");
   if (!st.foldedStacks.delete(id)) {
     st.foldedStacks.add(id);
     moveSelOut((r) => r.dataset.stack === id);
@@ -839,16 +847,18 @@ function foldSection(key: string) {
  *  Next step. */
 function setGrouped(on: boolean) {
   if (st.grouped === on) return;
+  api.count("group_pulls");
   st.grouped = on;
   savePref(GROUPS_PREF, on ? "on" : "off");
   if (on && st.sorts.mine.id === "group") st.sorts.mine = { id: STEP_COL.id, dir: STEP_COL.first };
   paint();
 }
-function pickView(id: string) { st.view[st.side] = id; st.note = false; paint(); }
+function pickView(id: string) { st.view[st.side] = id; st.note = false; countPullsView(); paint(); }
 function switchSide(side: Side) {
   if (side === st.side) return;
   forgetStart();
   st.side = side;
+  countPullsView();
   st.note = false;
   st.open.clear();
   st.sel = null;
@@ -857,21 +867,21 @@ function switchSide(side: Side) {
 
 function act(kind: string, p: PullRequest | undefined) {
   if (!p) return;
-  if (kind === "gh") void openUrl(p.url);
+  if (kind === "gh") { api.count("open_pull_in_github"); void openUrl(p.url); }
   else if (kind === "lin") {
     const lin = linearOf(p);
-    if (lin?.url) void openUrl(lin.url);
+    if (lin?.url) { api.count("open_pull_issue"); void openUrl(lin.url); }
     else ctx.toast("No Linear issue in the branch name or title.");
   } else if (kind === "show") {
     const issue = linearOf(p)?.issue;
-    if (issue) ctx.goTab(issue.list, [issue.identifier]);
+    if (issue) { api.count("show_pull_issue"); ctx.goTab(issue.list, [issue.identifier]); }
   } else if (kind === "review") {
     st.sel = keyOf(p);
     void openReview(p, linearOf(p)?.ident ?? "");
   } else if (kind === "periscope") void openInPeriscope(p); else if (kind === "refresh") void refreshOne(p);
   else if (kind === "hide") void hide(p);
   else if (kind === "copy") {
-    navigator.clipboard.writeText(p.head).then(() => ctx.toast(`Copied ${p.head}`), () => ctx.toast("Could not copy the branch name."));
+    navigator.clipboard.writeText(p.head).then(() => { api.count("copy_branch"); ctx.toast(`Copied ${p.head}`); }, () => ctx.toast("Could not copy the branch name."));
   }
 }
 
@@ -882,7 +892,7 @@ async function openInPeriscope(p: PullRequest) {
   await loadClaudes();
   const pid = claudeOf(p);
   if (pid) {
-    api.showInPeriscope(pid).catch((e) => ctx.toast(`Could not open #${p.number} in periscope: ${e instanceof ApiError ? e.message : String(e)}`));
+    api.showInPeriscope(pid).then(() => api.count("show_in_periscope")).catch((e) => ctx.toast(`Could not open #${p.number} in periscope: ${e instanceof ApiError ? e.message : String(e)}`));
     return;
   }
   st.open.add(keyOf(p));
@@ -901,12 +911,14 @@ function onClick(e: MouseEvent) {
   const d = t.dataset;
   if (d.view) return pickView(d.view);
   if (d.note) {
+    api.count("pulls_note");
     const same = st.view[st.side] === d.note && st.note;
     st.view[st.side] = d.note;
     st.note = !same;
     return paint();
   }
   if (d.sort) {
+    api.count("sort_pulls");
     const c = COLS.find((x) => x.id === d.sort)!, s = st.sorts[st.side];
     st.sorts[st.side] = s.id === c.id ? { id: c.id, dir: -s.dir } : { id: c.id, dir: c.first };
     return paint();
@@ -969,6 +981,7 @@ export function pullsKey(e: KeyboardEvent): boolean {
     case "j": case "ArrowDown": return move(1);
     case "k": case "ArrowUp": return move(-1);
     case " ": case "Enter":
+      if (el.matches?.(".tt") && !e.repeat) api.count("key_pulls_open");
       if (el.matches?.("button, a, input")) return false;       // the button does it
       if (!st.sel) return false;
       e.preventDefault();

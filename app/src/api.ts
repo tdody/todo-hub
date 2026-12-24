@@ -1,5 +1,6 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
+import type { UsageEvent } from "./usage";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
@@ -918,6 +919,8 @@ export async function waitForBackend(): Promise<void> {
 }
 
 export const api = {
+  /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored. */
+  count: (event: UsageEvent) => void call("POST", "/api/usage", { event }).catch(() => undefined),
   meta: (refresh = false) => call<Meta>("GET", `/api/meta${refresh ? "?refresh=true" : ""}`),
   /** The open project with this name, added to the team in Linear when there is none. */
   createProject: (name: string) => call<{ id: string; name: string }>("POST", "/api/projects", { name }),

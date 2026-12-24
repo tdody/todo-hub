@@ -10,6 +10,7 @@ import { agentTools } from "./start";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
+import type { UsageEvent } from "./usage";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
 import { DEFAULT_WORKDAY, clock12, formatDuration, formatHM, parseHM } from "./workday";
 
@@ -142,11 +143,24 @@ export function hourLabel(h: number): string {
   return `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
 }
 
+/** The section of a saved setting, by its ``save`` key. */
+function sectionEvent(key: string): UsageEvent {
+  if (/^(sides|about-me|slack-groups)$/.test(key)) return "settings_you";
+  if (/^(client-logos|daylight)$/.test(key)) return "settings_appearance";
+  if (/^agent/.test(key)) return "settings_agent";
+  if (/^(linear|prompt-team)$/.test(key)) return "settings_linear";
+  if (/^(schedule|workday|weekly-cap|install)$/.test(key)) return "settings_schedule";
+  if (key === "notifications") return "settings_notifications";
+  if (/^(repo-|prompt-(code|review|chat)$)/.test(key)) return "settings_start";
+  return "settings_sources";       // src-…, meeting-prep, and the prompt of a source or of every source
+}
+
 async function save(key: string, ctx: SettingsCtx, call: () => Promise<AppSettings>, done?: string) {
   busy = key;
   ctx.rerender();
   try {
     data = await call();
+    api.count(sectionEvent(key));
     if (done) ctx.toast(done);
   } catch (e) {
     ctx.fail(e);
@@ -1158,6 +1172,7 @@ async function addRepo(ctx: SettingsCtx) {
   ctx.rerender();
   try {
     data = await api.addRepo(repoPath.trim());
+    api.count("settings_start");
     repoPath = "";
     ctx.metaChanged();
   } catch (e) {

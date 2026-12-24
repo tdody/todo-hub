@@ -91,7 +91,7 @@ export function hoursStep(day: string, ctx: HoursCtx, wrap?: () => void) {
     {
       onFill: fill,
       onSaving: (saving) => { save.disabled = saving; },
-      onSaved: () => { if (!wrap) ctx.toast("Hours saved."); ctx.saved?.(); },
+      onSaved: () => { api.count("save_hours"); if (!wrap) ctx.toast("Hours saved."); ctx.saved?.(); },
       onFail: ctx.fail,
       onClose: () => { closeModal(); wrap?.(); },
     },

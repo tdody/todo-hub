@@ -4,6 +4,7 @@
 // Month: a grid of chips, the late pile in a tray, and the pane in a popover by the chip. Drag an
 // issue onto a day, or press [ ] { }, to move its due date in Linear (⌘Z undoes it): it travels to
 // its new day and keeps an outline until you point at it.
+import { api } from "./api";
 import type { Issue } from "./api";
 import { taskAvatar } from "./avatars";
 import { h, loadPref, pageHead, savePref, svg } from "./dom";
@@ -248,9 +249,12 @@ export function calendarView(): HTMLElement {
   return st.month ? monthView() : listView();
 }
 
-function setSide(s: Side) { st.side = s; st.pop = null; ctx.render(); }
+/** Count the view that shows: List or Month. */
+export const countCalendarView = () => api.count(st.month ? "calendar_month" : "calendar_list");
+function setSide(s: Side) { api.count("calendar_side"); st.side = s; st.pop = null; ctx.render(); }
 function setMonth(on: boolean) {
   st.month = on;
+  countCalendarView();
   st.pop = null;
   st.reveal = true;
   savePref(VIEW, on ? "month" : "list");
@@ -584,6 +588,7 @@ export function calendarKey(e: KeyboardEvent): boolean {
     case "v": setMonth(!st.month); break;
     case "1": case "2": case "3":
       if (menu || !currentSides().client_side) return false;
+      api.count("key_calendar_side");
       setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]);
       break;
     case "Enter":
