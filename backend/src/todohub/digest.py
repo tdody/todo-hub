@@ -35,10 +35,11 @@ def _pct(x: float) -> str:
 
 
 def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], slips: dict,
-          decisions: list[dict], runs: list[dict], target: float | None,
+          decisions: list[dict], runs: list[dict], target: float | None, sources: list[str],
           today: date | None = None) -> dict:
     """``week_offset`` 0 = this week, 1 = last week. ``completed`` and ``open_issues`` are shaped
-    issues; ``completed`` must reach back to the start of the previous week of the one shown."""
+    issues; ``completed`` must reach back to the start of the previous week of the one shown.
+    ``sources`` are the ones that are on: only they can be called noisy."""
     today = today or datetime.now(stats.local_tz()).date()
     start = stats.week_start(today) - timedelta(weeks=week_offset)
     prev = start - timedelta(weeks=1)
@@ -58,7 +59,7 @@ def build(*, week_offset: int, completed: list[dict], open_issues: list[dict], s
     approved = sum(r["approved"] for r in by_source.values())
     dropped = sum(r["dropped"] for r in by_source.values())
     noisy = max(((s, r) for s, r in by_source.items()
-                 if r["approved"] + r["dropped"] >= NOISY_MIN and r["dropped"] / (r["approved"] + r["dropped"]) >= NOISY_RATE),
+                 if s in sources and r["approved"] + r["dropped"] >= NOISY_MIN and r["dropped"] / (r["approved"] + r["dropped"]) >= NOISY_RATE),
                 key=lambda x: x[1]["dropped"], default=None)
 
     week_runs = [r for r in runs if r.get("trigger") != "capture" and _in_week(r.get("started_at"), start)]

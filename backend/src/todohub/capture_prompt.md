@@ -8,10 +8,10 @@ $input
 
 ## Steps
 
-1. Open each Slack, Gmail or Grain link above with the read tools$capture_read_hint. For Slack, read the thread; for email, the thread; for Grain, the meeting's notes and action items.
+1. Open each message or meeting link above with the read tools{gmail:$capture_read_hint}. For a message, read the thread; for a meeting, the notes and action items.
 2. Call `add_candidate` once for each distinct task you find for $first_name. Because $first_name asked explicitly, add at least one candidate even if the item looks like an FYI: use the words $first_name typed, if any, for the title.
 3. Use the same field rules as the scheduled sweep:
-   - `source_url` is required: the Slack permalink, the Grain link from `resolve_urls`, or "" for email.
+   - `source_url` is required{slack:; for Slack, the permalink}{grain:; for Grain, the link from `resolve_urls`}{gmail:; for email, ""}.
    - `links`: the documents, files, PRs and dashboards the task needs.
    - `steps` (a checklist in the issue) and `subtasks` (sub-issues): only when the parts are spelled out. A part with its own deliverable or due date is a subtask; the others are steps. The parts that one of the open issues below already covers go in one candidate for that issue, as its `steps`, with `possible_duplicate` set to that issue and `duplicate_advice` `merge`.
    - `client_label`: one of: $client_labels. $client_rule Otherwise leave it empty (development or internal work).

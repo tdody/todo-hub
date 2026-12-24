@@ -201,11 +201,11 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
-/// Menu-bar item: Open, Capture…, Run sweep now, Quit.
+/// Menu-bar item: Open, Capture…, Run now, Quit.
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open TodoHub", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Capture…  (⌥⌘T)", true, None::<&str>)?;
-    let run = MenuItem::with_id(app, "run", "Run sweep now", true, None::<&str>)?;
+    let run = MenuItem::with_id(app, "run", "Run now", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit TodoHub", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &capture, &run, &PredefinedMenuItem::separator(app)?, &quit])?;
     // Black sunrise glyph drawn as a template image, so macOS tints it for light and dark menu bars.

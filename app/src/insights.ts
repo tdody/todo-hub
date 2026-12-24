@@ -265,7 +265,7 @@ function signalTable(a: ApprovalStats): Node {
 async function showLog(run: Run) {
   try {
     const log = await api.runLog(run.id!);
-    modal(`Log: ${run.trigger} run ${run.id}`,
+    modal(`Log: ${runKind(run)}, run ${run.id}`,
       log.missing ? h("p", { class: "muted" }, "The log file is gone.")
                   : h("pre", { class: "log" }, (log.truncated ? "…(start cut)\n" : "") + log.text));
   } catch (e) {
@@ -282,7 +282,7 @@ function runsTable(runs: Run[]): Node {
       const note = r.error ?? (failed.length ? `Problem: ${failed.join(", ")}` : "");
       return h("tr", {},
         h("td", {}, new Date(r.started_at!).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })),
-        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger),
+        h("td", {}, runKind(r)),
         h("td", { class: `run-${r.status}` }, r.status === "ok" ? "OK" : r.status === "running" ? "Running" : "Failed"),
         h("td", { class: "num" }, String(r.added ?? 0)),
         h("td", { class: "num", title: r.cost_usd == null && r.status === "ok" ? "No USD cost reported (e.g. Antigravity)" : "" },
@@ -297,6 +297,7 @@ function runsTable(runs: Run[]): Node {
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
   wrapup: "Wrap-up", note: "Midday note", block: "Block time", name: "Session name" };
+const runKind = (r: Run) => r.scope ? "Check now" : TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger;
 
 /** Average cost of a sweep (not captures, re-plans or wrap-up redos) over the last 7 days against the 7 before. */
 function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {
@@ -589,7 +590,7 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
   return h("section", { class: "panel", id: "panel-approval" },
     panelHead("Approval rate", [sideTag()]),
     h("p", { class: "lead" }, now.all
-      ? `${pct(now.rate)} of the ${sideWord()}candidates you decided ${w.when} were kept (${now.kept} of ${now.all}).`
+      ? `${pct(now.rate)} of the ${sideWord()}cards you decided ${w.when} were kept (${now.kept} of ${now.all}).`
       : `No ${sideWord()}decisions ${w.when}.`,
       then.all ? ` ${pct(then.rate)} in the ${w.weeks} weeks before.` : ""),
     rateChart("Weekly approval rate, all sources", a.weeks.map((wk) => ({ week: wk.week, rate: wk.sources.all.rate,
@@ -603,8 +604,8 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
         h("h3", {}, w.weeks === 1 ? "By signal, 1 week shown" : `By signal, all ${w.weeks} weeks shown`),
         signalTable(a),
       )),
-    h("p", { class: "muted small" }, "Approved ÷ (approved + dropped), for candidates decided that week. Captured notes aren't counted. "
-      + "A candidate is client work when its card has a client label."),
+    h("p", { class: "muted small" }, "Approved ÷ (approved + dropped), for cards decided that week. Captured notes aren't counted. "
+      + "A card is client work when it has a client label."),
   );
 }
 
@@ -667,8 +668,9 @@ function overview(): HTMLElement {
         "panel-slips", repeat ? "warn" : ""),
       tile("Cost", `$${cost.usd.toFixed(2)}`, [recorded, perCard, thisWeek].filter(Boolean).join(" · "),
         `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Block time and `
-          + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). The filter does not change it. "
-          + "Per approved card = this cost ÷ the candidates you approved in these weeks. "
+          + "session names. The cost is Claude Code's figure at Anthropic's public prices: what you pay depends on your Claude plan. "
+          + "Antigravity reports no cost. The filter does not change this tile. "
+          + "Per approved card = this cost ÷ the cards you approved in these weeks. "
           + "Set a weekly cap in Settings → Schedule. Click for the sweep history.",
         () => void showSweepHistory(), wc?.paused ? "warn" : "", "History ↗"),
     ),
@@ -780,7 +782,7 @@ function digestView(): HTMLElement {
           h("span", { class: "dtitle" }, x.title),
           h("span", { class: "dclient" }, `pushed ${x.count}× · ${x.days} day${x.days === 1 ? "" : "s"}`))),
         ...overdueOnly.map((x) => h("li", {}, h("span", { class: "dmark bad" }, "!"), link(x.identifier, x.url, "ident"),
-          h("span", { class: "dtitle" }, x.title), h("span", { class: "dclient bad" }, `due ${day(x.due_date!)}`))))) : "",
+          h("span", { class: "dtitle" }, x.title), h("span", { class: "dclient bad" }, `due ${day(x.due_date!)}, late`))))) : "",
 
     h("section", {},
       h("h2", {}, "Inbox and sweeps"),
@@ -805,8 +807,8 @@ function digestView(): HTMLElement {
         const btn = e.currentTarget as HTMLButtonElement;
         try { await navigator.clipboard.writeText(digestText(d)); btn.textContent = "Copied"; api.count("copy_digest"); }
         catch { btn.textContent = "Couldn't copy"; }
-        setTimeout(() => { btn.textContent = "Copy as Slack update"; }, 1500);
-      } }, "Copy as Slack update")),
+        setTimeout(() => { btn.textContent = "Copy digest"; }, 1500);
+      } }, "Copy digest")),
     h("p", { class: "muted small digest-def" },
       "Closed: your Linear issues completed that week, Monday to Sunday; canceled ones don't count. " +
       "Client share: closed client-labeled issues ÷ all closed. Inbox: suggestions approved or dropped that week, not captured notes. " +
@@ -830,7 +832,7 @@ export async function showSweepHistory() {
   const lastWeek = runs.filter((r) => ageDays(r) < 7);
   const cost = lastWeek.reduce((n, r) => n + (r.cost_usd ?? 0), 0);
   modal("Sweep history", h("div", { class: "history" },
-    h("p", { class: "lead" }, `Last 7 days: ${lastWeek.length} runs, $${cost.toFixed(2)} at list price.`, sweepCostTrend(runs, ageDays)),
+    h("p", { class: "lead" }, `Last 7 days: ${lastWeek.length} runs, $${cost.toFixed(2)} at public prices.`, sweepCostTrend(runs, ageDays)),
     runsTable(runs.slice(0, 30))), [], "wide");
 }
 

@@ -322,9 +322,9 @@ function youSection(ctx: SettingsCtx): HTMLElement {
       initiativeRow()),
     field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
-    field("slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
-      ? h("p", { class: "set-sub set-warn" }, "Your Slack prompt has no ", h("code", {}, "{slack_groups}"),
-        ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
+    field("slack-groups", "Slack groups", data!.slack_groups.length && slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
+      ? h("p", { class: "set-sub set-warn" }, "You changed the Slack prompt, and it leaves out this list. "
+        + "The sweep does not read what is sent to these groups. To fix this, open Sources → Slack → Prompt.")
       : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. "
         + "Leave out rotation groups such as on-call: each page would become a card. ↵ saves."),
       data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
@@ -798,7 +798,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
         s.status?.ok === false && s.via.includes("claude.ai")
           ? link("Open claude.ai ↗", CONNECTORS_URL, "link-btn") : "",
         h("button", { type: "button", class: "link-btn", disabled: !on || running || !!d.cost.paused || unready,
-          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check ${s.name} now` : "Paused"),
+          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check now: ${s.name}` : "Paused"),
           onclick: () => ctx.runNow(s.key) }, "Check now")),
       h("input", { type: "checkbox", class: "set-check", checked: on, disabled: busy === key,
         "data-focus": `toggle-${s.key}`,
@@ -817,13 +817,13 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
       h("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", "data-focus": "prompt-every",
         onclick: () => openPrompt("every", "Every source", d.every_source, ctx) }, d.every_source.text ? "Edit rules" : "Add rules")) : "",
     h("div", { class: "set-btns" },
-      h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "",
+      h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "Sweep every source now",
         disabled: running || !!d.cost.paused || !listed.some((s) => s.state === "on"),
-        onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Check all now"),
+        onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Run now"),
       d.agent.provider === "claude"
         ? link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "ghost-btn small-btn")
         : h("span", { class: "set-sub set-agy-hint" },
-            "Manage Antigravity MCP & plugins with ", h("code", {}, "agy"), " → ", h("code", {}, "/mcp"))));
+            "To connect your apps to Antigravity, open Terminal and run ", h("code", {}, "agy"), " then type ", h("code", {}, "/mcp"))));
 }
 
 // ---- sweep prompts ------------------------------------------------------------------------------
@@ -1060,7 +1060,8 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
           .then(ctx.weeklyCapChanged))),
     h("div", { class: "set-sub" }, `${s.hours.length * (s.days === "weekdays" ? 5 : 7)} runs a week.`),
     h("div", { class: "set-sub", title: "Every TodoHub run since Monday: sweeps, captures, plans, notes, wrap-ups, "
-      + "Block time and session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost)." },
+      + "Block time and session names. The cost is Claude Code's figure at Anthropic's public prices: what you pay depends on your Claude plan. "
+      + "Antigravity reports no cost." },
       `This week: $${cost.week_usd.toFixed(2)}${cost.weekly_cap ? ` of $${cost.weekly_cap}` : ""}.`));
 
   const cols = Array.from({ length: s.end - s.start + 1 }, (_, n) => s.start + n);
@@ -1121,7 +1122,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     h("p", { class: "set-sub set-workday-windows" },
       `Plan ${hourLabel(w.plan_start_hour)}–${hourLabel(w.plan_end_hour)} · midday note ${hourLabel(w.note_hour)}–${hourLabel(w.wrapup_hour)} · wrap-up from ${hourLabel(w.wrapup_hour)}.`));
 
-  const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run all.")
+  const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run now.")
     : !s.installed ? h("div", { class: "banner warn set-install" },
         h("span", {}, "The schedule isn't set up on this Mac, so sweeps only run when you start one."),
         h("button", { type: "button", class: "primary small-btn", disabled: busy === "install",
