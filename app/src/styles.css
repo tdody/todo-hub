@@ -7,7 +7,7 @@
   --muted: #5d6878;
   --accent: #1f3a5f;
   --accent-ink: #ffffff;
-  --good: #2f7d57;
+  --good: #2b724f;
   --warn-bg: #fff4dc;
   --warn-ink: #7a4b00;
   --bad: #b3261e;
@@ -2277,7 +2277,7 @@ button.seg-n:not([aria-pressed="true"]):hover { text-decoration: underline; text
 .seg-n.red[aria-pressed="true"] { background: var(--bad-bg); }
 .seg-n.amb { color: var(--warn-ink); }
 .seg-n.amb[aria-pressed="true"] { background: var(--warn-bg); font-weight: 600; }
-.seg-n.ok { color: var(--s-done-ink); }   /* --good falls under 4.5:1 on the pressed and hover fills */
+.seg-n.ok { color: var(--s-done-ink); }
 .seg-n.ok[aria-pressed="true"] { background: var(--s-done-bg); font-weight: 600; }
 /* the table: whole-pixel widths, because fractional columns leave seams between tinted cells */
 .pr-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
