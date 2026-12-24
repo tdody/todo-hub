@@ -780,7 +780,7 @@ function digestView(): HTMLElement {
           h("span", { class: "dtitle" }, x.title),
           h("span", { class: "dclient" }, `pushed ${x.count}× · ${x.days} day${x.days === 1 ? "" : "s"}`))),
         ...overdueOnly.map((x) => h("li", {}, h("span", { class: "dmark bad" }, "!"), link(x.identifier, x.url, "ident"),
-          h("span", { class: "dtitle" }, x.title), h("span", { class: "dclient bad" }, `due ${day(x.due_date!)}`))))) : "",
+          h("span", { class: "dtitle" }, x.title), h("span", { class: "dclient bad" }, `due ${day(x.due_date!)}, late`))))) : "",
 
     h("section", {},
       h("h2", {}, "Inbox and sweeps"),

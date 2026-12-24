@@ -983,18 +983,20 @@ function dateText(value: string | null): string {
   return new Date(value + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-/** A due date that stays quiet: plain text ("Nov 9", red when late) or nothing when empty. The
+/** A due date that stays quiet: plain text ("Nov 9"; "Nov 9, late" in red) or nothing when empty. The
  *  date field shows on hover of its row or card, or on focus; the Today pane always shows it. */
 function dateInput(value: string | null, onChange: (v: string | null) => void, cls = "", focusKey?: string) {
-  const text = h("span", { class: "qdate-text", "aria-hidden": "true" }, dateText(value));
+  const late = cls === "overdue";
+  const name = late ? "Due date, late" : "Due date";
+  const text = h("span", { class: "qdate-text", "aria-hidden": "true" }, `${dateText(value)}${late ? ", late" : ""}`);
   const wrap = h("span", { class: `qdate${value ? "" : " is-empty"} ${cls}`.trim() },
     text,
     h("input", {
       type: "date",
       class: `date ${cls}`,
       value: value ?? "",
-      title: "Due date",
-      "aria-label": "Due date",
+      title: name,
+      "aria-label": name,
       "data-focus": focusKey,
       onchange: (e: Event) => {
         const v = (e.target as HTMLInputElement).value || null;
@@ -1002,7 +1004,8 @@ function dateInput(value: string | null, onChange: (v: string | null) => void, c
         wrap.classList.toggle("is-empty", !v);
         onChange(v);
       },
-    }));
+    }),
+    late && h("span", { class: "qdate-late", "aria-hidden": "true" }, "late"));
   return wrap;
 }
 
@@ -2201,7 +2204,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   else if (client) chips.push(h("span", { class: "ib-chip client" }, client));
   if (priority === 1 || priority === 2) chips.push(priorityTag(priority));
   if (due) chips.push(h("span", { class: `ib-chip${due < today ? " late" : due === today ? " soon" : ""}` },
-    `${c.kind === "waiting" || c.kind === "followup" ? "Follow up " : ""}${dateText(due)}`));
+    `${c.kind === "waiting" || c.kind === "followup" ? "Follow up " : ""}${dateText(due)}${due < today ? ", late" : ""}`));
   return h("div", {
     class: `ib-item${on ? " sel" : ""}${state.selected.has(c.id) ? " picked" : ""}${state.busy.has(`c${c.id}`) ? " busy" : ""}`,
     "data-id": String(c.id), "data-focus": `ib-item-${c.id}`,
@@ -4959,7 +4962,7 @@ function renderHeader() {
       projects.length > 0 ? h("div", { class: "side-clients" },
         ...shownProjects.map((p) => {
           const next = milestonesOf(p.name).find((m) => m.next);
-          const nextDay = next?.target_date ? shortDay(next.target_date) : "";
+          const nextDay = next?.target_date ? `${shortDay(next.target_date)}${milestoneDue(next) === "late" ? ", late" : ""}` : "";
           return h("button", {
           class: `client-link${state.tab === "dev" && state.pickedClient === p.name ? " active" : ""}`,
           title: `${p.name}: ${p.open} open${p.late ? `, ${p.late} overdue` : ""}${next ? `. Next milestone: ${next.name}${nextDay ? `, ${nextDay}` : ""}` : ""}`,
