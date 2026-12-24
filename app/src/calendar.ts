@@ -571,6 +571,7 @@ export function calendarKey(e: KeyboardEvent): boolean {
     notice(id);
     ctx.select(id);
     if (st.pop) st.pop = { kind: "issue", key: id };
+    st.reveal = true;
     ctx.render();
     focusSelectedRow();
   };

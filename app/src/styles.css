@@ -904,6 +904,7 @@ button.theme:hover { color: var(--ink); }
   display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 9px; cursor: pointer;
   border: 1px solid transparent;
 }
+.ib-item, .tl-item { scroll-margin: 10px 0; }                  /* room for the focus ring, and clear of a list's faded edge */
 .tl-item:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .tl-item.sel { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); box-shadow: var(--shadow); }
 
