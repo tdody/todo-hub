@@ -70,6 +70,20 @@ def test_the_private_team_of_an_older_release_is_your_first_other_team(tmp_home)
     assert load_settings().other_team_keys == []
 
 
+def test_linear_choices_win_over_config_toml(tmp_home):
+    tmp_home.mkdir(exist_ok=True)
+    (tmp_home / "config.toml").write_text(
+        '[linear]\ntodo_state = "Ready"\nwaiting_state = "Blocked"\ndone_state = "Shipped"\n'
+        "followup_days = 45\ndefault_priority = 2\n")
+    read = lambda s: (s.todo_state, s.waiting_state, s.done_state, s.followup_days, s.default_priority)
+    config.write_overrides({"linear": {"team_key": "ENG"}})
+    assert read(load_settings()) == ("Ready", "Blocked", "Shipped", 45, 2)
+    config.write_overrides({"linear": {"waiting_state": "On hold", "followup_days": 5, "default_priority": 0}})
+    assert read(load_settings()) == ("Ready", "On hold", "Shipped", 5, 0)
+    config.write_overrides({"linear": {"waiting_state": 7, "done_state": "", "followup_days": "5", "default_priority": 9}})
+    assert read(load_settings()) == ("Ready", "Blocked", "Shipped", 45, 2)
+
+
 def test_overrides_turn_sources_off_and_back_on(tmp_home):
     tmp_home.mkdir(parents=True, exist_ok=True)
     (tmp_home / "config.toml").write_text("[sweep]\ngmail_tools = []\ngithub_reviews = false\n")
@@ -703,3 +717,70 @@ def test_settings_api_agent_switch_and_status(monkeypatch):
     gmail_prompt = next(s for s in r.json()["sources"] if s["key"] == "gmail")["prompt"]
     assert gmail_prompt["custom"] is False
     assert gmail_prompt["saved_for_agent"] is None
+
+
+def program(path, mode=0o755):
+    path.write_text("#!/bin/sh\n")
+    path.chmod(mode)
+    return str(path)
+
+
+def test_the_claude_path_in_settings_wins_over_config_toml(tmp_path):
+    client, settings, _ = client_for()
+    settings.config_path.write_text('[sweep]\nclaude_path = "/from/config/claude"\n')
+    claude = program(tmp_path / "claude")
+    for bad in ("claude", "bin/claude", str(tmp_path), str(tmp_path / "missing"), program(tmp_path / "text", 0o644)):
+        r = client.put("/api/settings/agent", json={"claude_path": bad})
+        assert r.status_code == 400 and bad in r.json()["error"]
+    r = client.put("/api/settings/agent", json={"claude_path": f" {claude} "})
+    assert r.status_code == 200 and r.json()["agent"]["claude_path"] == claude
+    assert load_settings().claude_path == claude
+    assert client.put("/api/settings/agent", json={"claude_path": ""}).json()["agent"]["claude_path"] == "/from/config/claude"
+
+
+def test_a_claude_that_only_the_login_shell_finds_is_saved_once(tmp_path, monkeypatch):
+    client, settings, _ = client_for()
+    claude, looks = program(tmp_path / "claude"), []
+    monkeypatch.setattr(agents, "check_all_statuses", lambda s: {})
+    monkeypatch.setattr(sweep, "EXTRA_PATH", [])
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    monkeypatch.setattr(claude_code, "find_in_login_shell", lambda: looks.append(1) or claude)
+    client.get("/api/settings/agent/status")
+    assert load_settings().claude_path == claude
+    client.get("/api/settings/agent/status", params={"recheck": "true"})
+    assert looks == [1]
+
+
+def test_a_claude_path_you_set_is_never_replaced(tmp_path, monkeypatch):
+    client, settings, _ = client_for()
+    settings.claude_path = "/gone/claude"
+    monkeypatch.setattr(agents, "check_all_statuses", lambda s: {})
+    monkeypatch.setattr(claude_code, "find_in_login_shell", lambda: 1 / 0)
+    assert client.get("/api/settings/agent/status").status_code == 200
+
+
+def test_the_periscope_url_must_be_on_this_mac():
+    client, settings, _ = client_for()
+    settings.config_path.write_text('[app]\nperiscope_url = "http://127.0.0.1:1"\n')
+    for bad in ("127.0.0.1:17374", "https://127.0.0.1:17374", "http://example.com:17374", "http://127.0.0.1",
+                "http://127.0.0.1:99999", "http://127.0.0.1:17374/api", "http://127.0.0.1:17374@example.com",
+                "http://127.0.0.1.example.com:80", "file:///etc/hosts"):
+        assert client.put("/api/settings/periscope", json={"periscope_url": bad}).status_code == 400, bad
+    for good in ("http://127.0.0.1:17374", "http://localhost:17374/", "http://[::1]:17374"):
+        r = client.put("/api/settings/periscope", json={"periscope_url": f" {good} "})
+        assert r.status_code == 200 and r.json()["start"]["periscope_url"] == good
+        assert load_settings().periscope_on
+    client.put("/api/settings/periscope", json={"periscope_url": ""})      # off, whatever config.toml says
+    assert load_settings().periscope_url == ""
+
+
+def test_the_label_types_in_settings_replace_the_ones_in_config_toml():
+    client, settings, _ = client_for()
+    settings.config_path.write_text('[linear.label_types]\n"Data Quality" = "analysis"\nOdd = "nonsense"\n')
+    assert load_settings().label_types == {"data quality": "analysis"}
+    r = client.put("/api/settings/linear", json={"label_types": {" Docs ": "writing", "Bug": "review"}})
+    assert r.status_code == 200 and r.json()["linear"]["label_types"] == {"docs": "writing", "bug": "review"}
+    assert load_settings().label_types == {"docs": "writing", "bug": "review"}
+    for bad in ({"docs": "nonsense"}, {" ": "code"}, {"x" * 81: "code"}):
+        assert client.put("/api/settings/linear", json={"label_types": bad}).status_code == 422, bad
+    assert client.put("/api/settings/linear", json={"label_types": {}}).json()["linear"]["label_types"] == {}

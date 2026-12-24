@@ -191,6 +191,16 @@ def test_milestones_pick_and_describe_issues():
     assert len(picked) == plan.MAX_CANDIDATES and picked[0]["identifier"] == "ENG-9"
 
 
+def test_the_plan_names_the_parent_of_a_sub_issue():
+    from todohub.linear import shape_issue
+    sub = make_issue("ENG-2", "Write the tests", due="2026-11-05")
+    sub["parent"] = {"id": "id-ENG-1", "identifier": "ENG-1", "title": "Ship the export"}
+    s = load_settings()
+    bits = plan.issue_bits(shape_issue(sub, s), date(2026, 11, 5), s.waiting_state)
+    assert bits == ["due today", "sub-issue of ENG-1", "Todo"]
+    assert "sub-issue" not in " ".join(plan.issue_bits(shape_issue(make_issue("ENG-1", "Ship the export"), s), date(2026, 11, 5), s.waiting_state))
+
+
 def test_plan_gather_uses_the_cached_milestones(monkeypatch):
     db = DB(load_settings().db_path)
     fake = FakeLinear()

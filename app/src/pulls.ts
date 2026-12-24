@@ -8,6 +8,8 @@ import type { Issue, Meta, PullRequest, Pulls } from "./api";
 import { groupMark } from "./avatars";
 import type { Group } from "./avatars";
 import { h, loadPref, pageHead, savePref, svg } from "./dom";
+import { when } from "./issues";
+import { clock, num } from "./locale";
 import { rebuildKeepingPane } from "./pane";
 import { DAY, groupCell, groupKey, groupName, groupOf, HOUR, isReady, keyOf, linearOf, linearRef, membersOf, MIN, needsYou,
   plural, rootOf, setupStacks, since, stepOf, waitDays } from "./stacks";
@@ -85,11 +87,9 @@ const st = {
 const claudeKey = (repo: string, branch: string) => `${repo.toLowerCase()} ${branch}`;
 const claudeOf = (p: PullRequest) => st.claudes.get(claudeKey(p.repo, p.head));
 const domId = (key: string) => `pr-${key.replace(/[^A-Za-z0-9]/g, "-")}`;
-const num = (x: number) => x.toLocaleString("en-US");
 const ago = (ms: number) => (ms < HOUR ? `${Math.max(1, Math.round(ms / MIN))}m` : ms < DAY ? `${Math.round(ms / HOUR)}h` : `${Math.round(ms / DAY)}d`);
 const long = (ms: number) => (ms < HOUR ? plural(Math.max(1, Math.round(ms / MIN)), "minute")
   : ms < DAY ? plural(Math.round(ms / HOUR), "hour") : plural(Math.round(ms / DAY), "day"));
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const dur = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`);
 
 const PATHS: Record<string, string> = {
@@ -322,7 +322,7 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
     h("td", { class: "ci" }, ciCell(p)),
     h("td", { class: "cm" }, commentsCell(p.comments, p.open_threads)),
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
-    h("td", { class: "up r", title: new Date(p.updated_at).toLocaleString() }, ago(since(p.updated_at)),
+    h("td", { class: "up r", title: when(p.updated_at) }, ago(since(p.updated_at)),
       showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: st.sel === key ? "0" : "-1", "aria-keyshortcuts": "x",
         "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (x). Nothing changes on GitHub.` },
         icon("no"))));

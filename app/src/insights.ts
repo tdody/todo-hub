@@ -12,6 +12,7 @@ import { linesByRepo, scaleTop } from "./insights-lines";
 import { signalLabel, summarizeSignals, topReasonSummary } from "./insights-signals";
 import type { Period, Range, Weeks } from "./insights-range";
 import { localToday } from "./issues";
+import { clock, num, usd } from "./locale";
 import { currentSides } from "./settings";
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
@@ -67,7 +68,7 @@ function pct(v: number | null | undefined): string {
 }
 
 const sum = <T>(rows: T[], f: (row: T) => number) => rows.reduce((n, row) => n + f(row), 0);
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const count = (n: number, one: string) => `${num(n)} ${one}${n === 1 ? "" : "s"}`;
 /** The middle value: half of the values are under it. null for no values. */
 function median(values: number[]): number | null {
   if (!values.length) return null;
@@ -162,9 +163,9 @@ function pairChart(label: string, names: [string | null, string], weeks: { week:
     const bar = (n: number | null, x: number, cls: string) => {
       const y = top + plotH * (1 - (n ?? 0) / max);
       return [n ? svg("rect", { x, y, width: barW, height: top + plotH - y, class: cls, rx: 3 }) : "",
-        svg("text", { x: x + barW / 2, y: y - 7, class: "value", "text-anchor": "middle" }, String(n ?? "–"))];
+        svg("text", { x: x + barW / 2, y: y - 7, class: "value", "text-anchor": "middle" }, n === null ? "–" : num(n))];
     };
-    const one = `${w.main ?? "no"} ${names[1].toLowerCase()}`;
+    const one = `${w.main === null ? "no" : num(w.main)} ${names[1].toLowerCase()}`;
     g.append(weekColumn(w.week, mid - band / 2, band, H,
       `${weekLabel(w.week)}: ${names[0] === null ? one : `${w.pale} ${names[0].toLowerCase()}, ${one}`}`,
       ...(names[0] === null ? bar(w.main, mid - barW / 2, "bar-main")
@@ -262,12 +263,14 @@ function signalTable(a: ApprovalStats): Node {
 }
 
 // ---- runs ---------------------------------------------------------------------------------------
-async function showLog(run: Run) {
+/** A run's log, in a dialog, with why the run failed. A log can hold message text: it is only shown. */
+export async function showLog(run: Pick<Run, "id" | "error">) {
   try {
     const log = await api.runLog(run.id!);
-    modal(`Log: ${run.trigger} run ${run.id}`,
-      log.missing ? h("p", { class: "muted" }, "The log file is gone.")
-                  : h("pre", { class: "log" }, (log.truncated ? "…(start cut)\n" : "") + log.text));
+    api.count("run_log");
+    modal(`Log of run ${run.id}`, h("div", {}, run.error ? h("p", {}, run.error) : "",
+      log.missing ? h("p", { class: "muted" }, "There is no log file for this run. A run that stops early, or at its time limit, writes none.")
+                  : h("pre", { class: "log" }, (log.truncated ? "…(start cut)\n" : "") + log.text)));
   } catch (e) {
     modal("Log", h("p", {}, e instanceof ApiError ? e.message : String(e)));
   }
@@ -281,12 +284,12 @@ function runsTable(runs: Run[]): Node {
       const failed = (r.sources ?? []).filter((s) => !s.ok).map((s) => SOURCES[s.source] ?? s.source);
       const note = r.error ?? (failed.length ? `Problem: ${failed.join(", ")}` : "");
       return h("tr", {},
-        h("td", {}, new Date(r.started_at!).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })),
-        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger),
+        h("td", {}, clock(r.started_at!, true)),
+        h("td", {}, runKind(r)),
         h("td", { class: `run-${r.status}` }, r.status === "ok" ? "OK" : r.status === "running" ? "Running" : "Failed"),
         h("td", { class: "num" }, String(r.added ?? 0)),
         h("td", { class: "num", title: r.cost_usd == null && r.status === "ok" ? "No USD cost reported (e.g. Antigravity)" : "" },
-          r.cost_usd != null ? `$${r.cost_usd.toFixed(2)}` : "–"),
+          r.cost_usd != null ? usd(r.cost_usd) : "–"),
         h("td", { class: "num" }, r.num_turns != null ? String(r.num_turns) : "–"),
         h("td", { class: "note", title: note }, note),
         h("td", {}, h("button", { type: "button", class: "ghost small-btn", onclick: () => void showLog(r) }, "Log")),
@@ -297,6 +300,7 @@ function runsTable(runs: Run[]): Node {
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
   wrapup: "Wrap-up", note: "Midday note", block: "Block time", name: "Session name" };
+const runKind = (r: Run) => r.scope ? "Check now" : TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger;
 
 /** Average cost of a sweep (not captures, re-plans or wrap-up redos) over the last 7 days against the 7 before. */
 function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {
@@ -305,10 +309,10 @@ function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {
   const now = sweeps.filter((r) => ageDays(r) < 7);
   const before = sweeps.filter((r) => ageDays(r) >= 7 && ageDays(r) < 14);
   if (!now.length) return "";
-  const text = ` Average per sweep: $${avg(now).toFixed(2)}`;
+  const text = ` Average per sweep: ${usd(avg(now))}`;
   if (!before.length) return `${text}.`;
   const change = avg(now) / avg(before) - 1;
-  return `${text}, against $${avg(before).toFixed(2)} the week before (${change <= 0 ? "" : "+"}${Math.round(change * 100)}%).`;
+  return `${text}, against ${usd(avg(before))} the week before (${change <= 0 ? "" : "+"}${Math.round(change * 100)}%).`;
 }
 
 
@@ -351,7 +355,6 @@ function slipsPanel(s: Slips | null): Node | "" {
 }
 
 const total = (values: number[]) => sum(values, (n) => n);
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const repoName = (repo: string) => (repo === "Other" ? "Other repos" : repo.split("/")[1]);
 
 /** A bar a week: the lines added above the line in greens, the lines deleted below it in reds, a shade for each
@@ -379,7 +382,7 @@ function linesChart(p: PullWeeks): Node {
       });
       return [...bars,
         all > scale ? svg("rect", { x: x - 2, y: end - dir * 9 - 1.5, width: barW + 4, height: 3, class: "cut" }) : "",
-        svg("text", { x: mid, y: dir < 0 ? end - 7 : end + 14, class: "value", "text-anchor": "middle" }, sign + compact.format(all))];
+        svg("text", { x: mid, y: dir < 0 ? end - 7 : end + 14, class: "value", "text-anchor": "middle" }, sign + num(all, { notation: "compact", maximumFractionDigits: 1 }))];
     };
     const byRepo = repos.map((repo, r) => (w.added[r] || w.deleted[r] ? `\n${repoName(repo)}: ${lines(w.added[r], w.deleted[r])}` : "")).join("");
     g.append(weekColumn(w.week, mid - band / 2, band, H, `${weekLabel(w.week)}: ${lines(total(w.added), total(w.deleted))}${byRepo}`,
@@ -394,7 +397,7 @@ function linesChart(p: PullWeeks): Node {
       ...soFarKey(weeks)), g);
 }
 
-const lines = (added: number, deleted: number) => `+${added.toLocaleString("en-US")} −${deleted.toLocaleString("en-US")}`;
+const lines = (added: number, deleted: number) => `+${num(added)} −${num(deleted)}`;
 
 function pullsPanel(p: PullWeeks | null, w: Weeks): Node | "" {
   if (!p) return "";
@@ -412,7 +415,7 @@ function pullsPanel(p: PullWeeks | null, w: Weeks): Node | "" {
       pairChart("Pull requests reviewed for others and merged, per week", ["Reviewed", "Merged"],
         p.weeks.map((x) => ({ week: x.week, pale: x.reviewed, main: x.merged }))),
       h("p", { class: "lead" },
-        `Your merged pull requests added ${added(p.weeks).toLocaleString("en-US")} lines and deleted ${deleted(p.weeks).toLocaleString("en-US")} ${w.when}.`,
+        `Your merged pull requests added ${num(added(p.weeks))} lines and deleted ${num(deleted(p.weeks))} ${w.when}.`,
         now ? ` This week so far: ${lines(added([now]), deleted([now]))}.` : ""),
       linesChart(p)]),
     h("p", { class: "muted small" },
@@ -589,7 +592,7 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
   return h("section", { class: "panel", id: "panel-approval" },
     panelHead("Approval rate", [sideTag()]),
     h("p", { class: "lead" }, now.all
-      ? `${pct(now.rate)} of the ${sideWord()}candidates you decided ${w.when} were kept (${now.kept} of ${now.all}).`
+      ? `${pct(now.rate)} of the ${sideWord()}cards you decided ${w.when} were kept (${now.kept} of ${now.all}).`
       : `No ${sideWord()}decisions ${w.when}.`,
       then.all ? ` ${pct(then.rate)} in the ${w.weeks} weeks before.` : ""),
     rateChart("Weekly approval rate, all sources", a.weeks.map((wk) => ({ week: wk.week, rate: wk.sources.all.rate,
@@ -603,8 +606,8 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
         h("h3", {}, w.weeks === 1 ? "By signal, 1 week shown" : `By signal, all ${w.weeks} weeks shown`),
         signalTable(a),
       )),
-    h("p", { class: "muted small" }, "Approved ÷ (approved + dropped), for candidates decided that week. Captured notes aren't counted. "
-      + "A candidate is client work when its card has a client label."),
+    h("p", { class: "muted small" }, "Approved ÷ (approved + dropped), for cards decided that week. Captured notes aren't counted. "
+      + "A card is client work when it has a client label."),
   );
 }
 
@@ -645,11 +648,11 @@ function overview(): HTMLElement {
   const slips = data.slips && !data.slips.error ? data.slips : null;
   const repeat = slips ? Object.values(slips.slips).filter((x) => x.count >= 2 && inSide(x.client)).length : null;
   const wc = data.weekCost, cost = data.cost;
-  const thisWeek = wc ? `this week $${wc.week_usd.toFixed(2)}${wc.weekly_cap ? ` of $${wc.weekly_cap}` : ""}${wc.paused ? ": sweeps paused" : ""}` : "";
+  const thisWeek = wc ? `this week ${usd(wc.week_usd)}${wc.weekly_cap ? ` of $${num(wc.weekly_cap)}` : ""}${wc.paused ? ": sweeps paused" : ""}` : "";
   const recorded = cost.first_run === null ? "no runs yet"
-    : cost.first_run > w.start ? `since ${day(cost.first_run)}` : `$${(cost.usd / w.weeks).toFixed(2)} a week`;
+    : cost.first_run > w.start ? `since ${day(cost.first_run)}` : `${usd(cost.usd / w.weeks)} a week`;
   const approved = sum(data.approval.all.weeks, (wk) => wk.sources.all.approved);
-  const perCard = approved ? `$${(cost.usd / approved).toFixed(2)} per approved card` : "";
+  const perCard = approved ? `${usd(cost.usd / approved)} per approved card` : "";
   const closedTile = (label: string, f: (x: (typeof weeks)[number]) => number, definition: string) =>
     tile(label, String(sum(weeks, f)), `${sum(before, f)} in the ${w.weeks} weeks before`, definition, "panel-issues");
 
@@ -665,10 +668,11 @@ function overview(): HTMLElement {
         "Open issues whose due date was moved later at least twice. Setting a first date, clearing it, or moving it earlier doesn't count. "
           + "It counts your open issues now, for any range.",
         "panel-slips", repeat ? "warn" : ""),
-      tile("Cost", `$${cost.usd.toFixed(2)}`, [recorded, perCard, thisWeek].filter(Boolean).join(" · "),
+      tile("Cost", usd(cost.usd), [recorded, perCard, thisWeek].filter(Boolean).join(" · "),
         `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Block time and `
-          + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). The filter does not change it. "
-          + "Per approved card = this cost ÷ the candidates you approved in these weeks. "
+          + "session names. The cost is Claude Code's figure at Anthropic's public prices: what you pay depends on your Claude plan. "
+          + "Antigravity reports no cost. The filter does not change this tile. "
+          + "Per approved card = this cost ÷ the cards you approved in these weeks. "
           + "Set a weekly cap in Settings → Schedule. Click for the sweep history.",
         () => void showSweepHistory(), wc?.paused ? "warn" : "", "History ↗"),
     ),
@@ -780,7 +784,7 @@ function digestView(): HTMLElement {
           h("span", { class: "dtitle" }, x.title),
           h("span", { class: "dclient" }, `pushed ${x.count}× · ${x.days} day${x.days === 1 ? "" : "s"}`))),
         ...overdueOnly.map((x) => h("li", {}, h("span", { class: "dmark bad" }, "!"), link(x.identifier, x.url, "ident"),
-          h("span", { class: "dtitle" }, x.title), h("span", { class: "dclient bad" }, `due ${day(x.due_date!)}`))))) : "",
+          h("span", { class: "dtitle" }, x.title), h("span", { class: "dclient bad" }, `due ${day(x.due_date!)}, late`))))) : "",
 
     h("section", {},
       h("h2", {}, "Inbox and sweeps"),
@@ -788,7 +792,7 @@ function digestView(): HTMLElement {
         ? `${decided} suggestion${decided === 1 ? "" : "s"} decided, ${d.inbox.approved} approved (${Math.round(d.inbox.approved / decided * 100)}%). ` +
           sources.map(([s, r]) => `${s}: ${r.approved} of ${r.approved + r.dropped} kept`).join(" · ") + "."
         : "No suggestions decided.",
-        ` ${d.sweeps.runs} sweep${d.sweeps.runs === 1 ? "" : "s"}, $${d.sweeps.cost_usd.toFixed(2)}.`)),
+        ` ${d.sweeps.runs} sweep${d.sweeps.runs === 1 ? "" : "s"}, ${usd(d.sweeps.cost_usd)}.`)),
 
     d.recommendations.length ? h("section", {},
       h("h2", {}, d.current ? "For next week" : "Suggested then"),
@@ -805,8 +809,8 @@ function digestView(): HTMLElement {
         const btn = e.currentTarget as HTMLButtonElement;
         try { await navigator.clipboard.writeText(digestText(d)); btn.textContent = "Copied"; api.count("copy_digest"); }
         catch { btn.textContent = "Couldn't copy"; }
-        setTimeout(() => { btn.textContent = "Copy as Slack update"; }, 1500);
-      } }, "Copy as Slack update")),
+        setTimeout(() => { btn.textContent = "Copy digest"; }, 1500);
+      } }, "Copy digest")),
     h("p", { class: "muted small digest-def" },
       "Closed: your Linear issues completed that week, Monday to Sunday; canceled ones don't count. " +
       "Client share: closed client-labeled issues ÷ all closed. Inbox: suggestions approved or dropped that week, not captured notes. " +
@@ -830,7 +834,7 @@ export async function showSweepHistory() {
   const lastWeek = runs.filter((r) => ageDays(r) < 7);
   const cost = lastWeek.reduce((n, r) => n + (r.cost_usd ?? 0), 0);
   modal("Sweep history", h("div", { class: "history" },
-    h("p", { class: "lead" }, `Last 7 days: ${lastWeek.length} runs, $${cost.toFixed(2)} at list price.`, sweepCostTrend(runs, ageDays)),
+    h("p", { class: "lead" }, `Last 7 days: ${lastWeek.length} runs, ${usd(cost)} at public prices.`, sweepCostTrend(runs, ageDays)),
     runsTable(runs.slice(0, 30))), [], "wide");
 }
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from todohub import claude_desktop, cursor, hours
+from todohub import claude_code, claude_desktop, cursor, hours
 from todohub.linear import TeamMeta
 
 
@@ -24,7 +24,8 @@ def new_york_time(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_claude_desktop_or_cursor(monkeypatch):
-    """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript."""
+    """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript or your login shell."""
+    monkeypatch.setattr(claude_code, "find_in_login_shell", lambda: None)
     monkeypatch.setattr(claude_desktop, "is_installed", lambda: False)
     monkeypatch.setattr(cursor, "is_installed", lambda: False)
 
@@ -162,6 +163,9 @@ class FakeLinear:
     def my_open_issues(self):
         return self.issues
 
+    def my_blockers(self):
+        return self.blockers
+
     def issues_numbered(self, team_key, numbers):
         call = (team_key, sorted(numbers))
         self.numbered_asked = call
@@ -235,6 +239,7 @@ class FakeLinear:
         self.links.append((issue_id, url, title))
         return f"att-{len(self.links)}"
 
+    blockers: dict = {}
     existing_links: dict = {}
     due_history: list = []
     due_history_calls = 0

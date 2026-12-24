@@ -11,6 +11,7 @@
 // config.toml ([app] daylight_latitude / daylight_longitude), or else the city the Mac's time zone
 // is named after. Neighboring light phases blend over 30 minutes; Dusk to Night and Night to
 // Morning switch at once, since half-light, half-dark colors would be hard to read.
+import { clock } from "./locale";
 import { TZ_COORDS } from "./tzcoords";
 
 export type Phase = "morning" | "day" | "afternoon" | "dusk" | "night";
@@ -135,7 +136,7 @@ let timer: number | undefined;
 export function clockText(minutes: number): string {
   const d = new Date();
   d.setHours(0, Math.round(minutes) % (24 * 60), 0, 0);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return clock(d);
 }
 
 /** Sets the theme on <html>: data-theme day-light or day-dark (the status colors' base), plus

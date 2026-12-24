@@ -27,13 +27,14 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
-from .categories import categorize
-from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
+from .categories import CATEGORIES, categorize
+from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
+                     LUNCH_MINUTES_MAX, is_periscope_url,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, WORKDAY_MIN_MINUTES, Settings,
                      get_linear_key, load_settings, parse_hhmm, read_overrides, set_linear_key, source_state,
@@ -44,7 +45,7 @@ from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams,
 from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError, gh_state
-from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
+from .start import (SESSIONS_KEY, StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
 from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, next_working_day, rules_values,
                     source_prompt, sweep_starts, team_rule_values, week_cost)
@@ -117,6 +118,7 @@ class SourceStateIn(BaseModel):
 class AgentIn(BaseModel):
     provider: str | None = None
     model: str | None = None
+    claude_path: str | None = Field(default=None, max_length=500)       # ~ is allowed; empty: back to config.toml's
 
 
 class ScheduleIn(BaseModel):
@@ -148,12 +150,37 @@ class AboutMeIn(BaseModel):
     about_me: str = Field(max_length=500)
 
 
+class SessionCommentIn(BaseModel):
+    session_comment: bool
+
+
+class PeriscopeIn(BaseModel):
+    periscope_url: str = Field(max_length=100)      # empty: periscope is off
+
+
+LabelName = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=80)]
+
+
 class LinearIn(BaseModel):
     """Settings → Linear; only the fields sent change."""
     team_key: str = Field(default="", min_length=1)
     other_team_keys: list[str] = []  # the teams a card can go to, after your team
     quote_excerpt: bool = True
     due_today: bool = True
+    todo_state: str = ""             # names of your team's statuses, each of a type in STATUS_TYPES
+    waiting_state: str = ""
+    done_state: str = ""
+    followup_days: int = Field(default=3, ge=1, le=FOLLOWUP_DAYS_MAX)
+    default_priority: int = Field(default=4, ge=0, le=4)
+    label_types: dict[LabelName, Literal[CATEGORIES]] = Field(default={}, max_length=100)     # all of them
+
+
+# The Linear status types that each status setting can use. settings.ts lists the same.
+STATUS_TYPES = {
+    "todo_state": ("backlog", "unstarted"),
+    "waiting_state": ("backlog", "unstarted", "started"),
+    "done_state": ("completed",),
+}
 
 
 class SlackGroupsIn(BaseModel):
@@ -423,10 +450,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         finally:
             client.close()
 
-    def add_session_comment(issue: dict, agent: str, email: str | None, session_id: str) -> list[str]:
-        """Record a new session of ``agent`` on the issue. A comment that Linear refuses is a warning, not an error:
-        the agent already runs."""
-        comment = session_comment(agent, email, session_id, datetime.now(stats.local_tz()))
+    def record_session(issue: dict, agent: str, email: str | None, session_id: str) -> list[str]:
+        """Record a new session of ``agent`` in a comment on the issue. A comment that Linear refuses is a warning, not
+        an error: the agent already runs. With the session comment off, todohub.db keeps a Claude one for Resume."""
+        now = datetime.now(stats.local_tz())
+        comment = session_comment(agent, email, session_id, now)
+        if not settings.session_comment:
+            if agent == "claude":
+                kept = {"body": comment, "createdAt": now.astimezone(timezone.utc).isoformat()}
+                db.set_meta(SESSIONS_KEY, {**db.get_meta(SESSIONS_KEY, {}), issue["id"]: kept})
+            return []
         client = linear_factory()
         try:
             client.create_comment(issue["id"], comment)
@@ -627,6 +660,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         write_overrides(data)
         reload_settings()
 
+    def look_for_claude() -> None:
+        """When no path is set and the sweeps' PATH has no Claude Code, save the path that the login shell has."""
+        if (settings.claude_path == "claude" and not claude_code.find_claude(settings)
+                and (path := claude_code.find_in_login_shell())):
+            save_override(agent={"claude_path": path})
+
     def own_prompt(text: str, default: str) -> str:
         """The prompt you saved, or "" when it is the default's text: a later default then still reaches you."""
         return "" if text.strip() == default else text.strip()
@@ -665,6 +704,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 "short_name": settings.agent_short_name,
                 "models": {"claude": settings.model, "antigravity": settings.agy_model},
                 "options": agents.agent_options(settings),
+                "claude_path": settings.claude_path,
             },
             "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
                              "custom": bool(settings.every_source_rules), "default_changed": False},
@@ -699,9 +739,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 "digest_hour": settings.notify_digest_hour,
             },
             "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
-                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
+                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today,
+                       "todo_state": settings.todo_state, "waiting_state": settings.waiting_state,
+                       "done_state": settings.done_state, "followup_days": settings.followup_days,
+                       "default_priority": settings.default_priority,
+                       "label_types": settings.label_types},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
+                      "session_comment": settings.session_comment,
+                      "periscope_url": settings.periscope_url,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
                       "default_chat_prompt": DEFAULT_CHAT_PROMPT},
         }
@@ -717,6 +763,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                     and time.time() - agent_status_cache["at"] <= AGENT_STATUS_TTL_SECONDS):
                 return {"statuses": agent_status_cache["statuses"]}
             gen = agent_status_cache["gen"]
+        look_for_claude()
         statuses = agents.check_all_statuses(settings)
         with agent_status_lock:
             if agent_status_cache["gen"] == gen:
@@ -733,6 +780,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             model = body.model.strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}", model):
                 raise HTTPException(400, "Invalid model name.")
+        claude_path: str | None = None
+        if body.claude_path is not None:
+            claude_path = os.path.expanduser(body.claude_path.strip())
+            if claude_path and not (os.path.isabs(claude_path) and os.path.isfile(claude_path) and os.access(claude_path, os.X_OK)):
+                raise HTTPException(400, f"No program at {claude_path}. Give the full path that `which claude` prints in Terminal.")
         changed = False
         with overrides_lock:
             provider = body.provider if body.provider is not None else settings.agent
@@ -745,6 +797,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                                    if isinstance(existing_agent, dict) and isinstance(existing_agent.get("models"), dict)
                                    else {})
                 agent_patch["models"] = {**existing_models, provider: model}
+            if claude_path is not None:
+                agent_patch["claude_path"] = claude_path
             if agent_patch:
                 _save_override_unlocked(agent=agent_patch)
                 changed = True
@@ -841,8 +895,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/linear", dependencies=auth)
     def set_linear(body: LinearIn) -> dict:
-        """Where an approved task goes (your team, your other teams) and what it shows (the quote, a due date)."""
+        """Where an approved task goes (your team, your other teams), the statuses TodoHub uses, and what an issue
+        gets (the quote, a due date, a priority)."""
         changes = body.model_dump(include=body.model_fields_set)
+        if statuses := changes.keys() & STATUS_TYPES.keys():
+            states = team_meta().states
+            for key in statuses:
+                if changes[key] not in [s["name"] for s in states if s["type"] in STATUS_TYPES[key]]:
+                    raise HTTPException(400, f"Team {settings.team_key} has no status {changes[key]!r} for this setting")
+            todo = changes.get("todo_state") or (todo_status(states) or {}).get("name")
+            if statuses != {"done_state"} and changes.get("waiting_state", settings.waiting_state) == todo:
+                raise HTTPException(400, f"Approved tasks go to {todo}, so waiting items need another status")
         teams_change = "team_key" in changes or "other_team_keys" in changes
         if teams_change:
             team_key = changes.get("team_key", settings.team_key)
@@ -862,6 +925,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """What the first-run setup checks: the Linear key, your team, Claude Code, Claude Desktop and gh.
         The checks run at the same time, so the reply waits only for the slowest one."""
         def claude_check() -> tuple[str | None, dict]:
+            look_for_claude()
             claude = claude_code.find_claude(settings)
             return claude, claude_code.auth_status(settings) if claude else {}
 
@@ -993,6 +1057,21 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
         default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
         save_override(start={f"{kind}_prompt": own_prompt(prompt, default)})
+        return settings_body()
+
+    @app.put("/api/settings/periscope", dependencies=auth)
+    def set_periscope(body: PeriscopeIn) -> dict:
+        """Where periscope listens; it turns on Start in periscope."""
+        url = body.periscope_url.strip()
+        if url and not is_periscope_url(url):
+            raise HTTPException(400, "Give an address on this Mac with its port, for example http://127.0.0.1:17374.")
+        save_override(start={"periscope_url": url})
+        return settings_body()
+
+    @app.put("/api/settings/session-comment", dependencies=auth)
+    def set_session_comment(body: SessionCommentIn) -> dict:
+        """Whether a start adds a comment with its session to the issue."""
+        save_override(start={"session_comment": body.session_comment})
         return settings_body()
 
     @app.put("/api/settings/source-prompts/{key}", dependencies=auth)
@@ -1682,7 +1761,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/runs", dependencies=auth)
     def runs(limit: int = 30) -> list[dict]:
-        return db.list_runs(max(1, min(limit, 200)))
+        scopes = db.get_meta("run_scopes", {}) or {}
+        return [r | {"scope": scopes.get(str(r["id"]))} for r in db.list_runs(max(1, min(limit, 200)))]
 
     @app.get("/api/runs/{run_id}/log", dependencies=auth)
     def run_log(run_id: int) -> dict:
@@ -1803,6 +1883,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def issues() -> list[dict]:
         return shape_issues(linear_call(lambda l: l.my_open_issues()))
 
+    @app.get("/api/blockers", dependencies=auth)
+    def blockers() -> dict[str, list[dict]]:
+        """The open issues that block yours, by the id of yours (Linear.my_blockers)."""
+        try:
+            return linear_call(lambda l: l.my_blockers())
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No blockers from Linear: %s", exc.detail)
+            raise
+
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 
     @app.get("/api/linear-image", dependencies=auth)
@@ -1858,7 +1947,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def require_periscope() -> None:
         if not settings.periscope_on:
-            raise HTTPException(404, "Start in periscope is off. Set app.periscope_url in config.toml.")
+            raise HTTPException(404, "Start in periscope is off. Set the Periscope URL in Settings → Agent tools.")
 
     periscope_auth = [*dev_auth, Depends(require_periscope)]       # Dev tools off: the 404 says so
 
@@ -1888,6 +1977,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         raw = linear_call(lambda l: l.get_issue(issue_id))
         [issue] = shape_issues([raw])
         catalog = periscope_call(lambda p: p.catalog())
+        kept = db.get_meta(SESSIONS_KEY, {}).get(raw["id"])
         repos = [{"repo": r["repo"], "label": r["label"]} for r in catalog["repos"]]
         repo, hint = default_repo(db, issue, [r["repo"] for r in repos])
         branch = raw["branchName"]
@@ -1902,7 +1992,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "prompt": fill_prompt(settings.code_prompt, issue),
             "prs": prs, "pr_hint": pr_hint,
             # After the catalog call: when periscope is not running, that call fails first and Linear is not asked.
-            "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"]))),
+            "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"])) + ([kept] if kept else [])),
         }
 
     @app.post("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
@@ -1910,8 +2000,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Ask periscope to start the agent on the branch, or on the PR, with the prompt and a name from Haiku. A
         branch start remembers the repo for the issue's project (or client); a PR start does not, because the PR
         chose the repo. The agent already on the branch is answered as mode "existing". Periscope's warning is the
-        first warning. A new session goes into a comment on the issue, with the agent that periscope answers; a
-        comment that fails is a warning."""
+        first warning. ``record_session`` records a new session, with the agent that periscope answers."""
         branch = body.branch.strip()
         if bool(branch) == (body.pr is not None):
             raise HTTPException(400, "Send a branch or a PR.")
@@ -1923,8 +2012,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             remember_repo(db, issue, body.repo)
         agent = result.get("agent", "claude")             # an older periscope answers no agent: it started Claude
         if result.get("session_id"):
-            result["warnings"] += add_session_comment(issue, agent, result.get("email"), result["session_id"])
-        elif result["mode"] == "spawned" and agent == "antigravity":
+            result["warnings"] += record_session(issue, agent, result.get("email"), result["session_id"])
+        elif settings.session_comment and result["mode"] == "spawned" and agent == "antigravity":
             result["warnings"].append(f"Periscope found no Antigravity session, so {issue['identifier']} records none.")
         return result
 
@@ -2000,15 +2089,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.post("/api/issues/{issue_id}/claude-code", dependencies=claude_code_auth)
     def claude_code_start(issue_id: str, body: StartIn) -> dict:
         """Find or make the worktree on the branch, then open a script that starts Claude Code there with the
-        prompt and a name from Haiku, then remember the repo for the issue's project (or client). The new
-        session goes into a comment on the issue; a comment that fails is a warning."""
+        prompt and a name from Haiku, then remember the repo for the issue's project (or client), and record the
+        new session."""
         branch = listed_branch(body)
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         result = start_in_claude_code(issue["identifier"], issue["title"], issue["identifier"], body.prompt,
                                       claude_code.find_or_add_worktree(body.repo, branch))
         remember_repo(db, issue, body.repo)
-        result["warnings"] += add_session_comment(issue, "claude", claude_code.account_email(settings),
-                                                  result["session_id"])
+        result["warnings"] += record_session(issue, "claude", claude_code.account_email(settings),
+                                             result["session_id"])
         return result
 
     # ---- Start in Cursor: the popover asks the Claude Code route above for its options ------------
@@ -2188,7 +2277,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
                             slips=slips(), decisions=db.decisions_since(since), runs=db.runs_since(since),
-                            target=settings.client_share_target)
+                            target=settings.client_share_target, sources=settings.enabled_sources())
 
     @app.get("/api/logos", dependencies=auth)
     def client_logos(clients: str = "") -> dict:

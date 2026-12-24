@@ -238,6 +238,26 @@ def test_client_labels_of_returns_the_ones_in_the_client_group():
     assert client_labels_of(make_issue("ENG-2", "Fix the copy"), "client") == []
 
 
+def test_my_blockers_are_the_open_issues_that_block_mine():
+    sent = []
+
+    def relation(kind, identifier, state):
+        return {"type": kind, "issue": {"identifier": identifier, "title": f"About {identifier}", "state": {"type": state}}}
+
+    def handler(request):
+        sent.append(json.loads(request.content)["query"])
+        return httpx.Response(200, json={"data": {"viewer": {"assignedIssues": {
+            "nodes": [{"id": "i1", "inverseRelations": {"nodes": [
+                relation("blocks", "OPS-4", "started"), relation("related", "ENG-7", "started"),
+                relation("blocks", "ENG-8", "completed"), relation("blocks", "ENG-9", "canceled"),
+                relation("blocks", "ENG-10", "duplicate"), relation("blocks", "ENG-3", "backlog")]}}],
+            "pageInfo": {"hasNextPage": False, "endCursor": None}}}}})
+
+    assert Linear("k", transport=transport(handler)).my_blockers() == {
+        "i1": [{"identifier": "OPS-4", "title": "About OPS-4"}, {"identifier": "ENG-3", "title": "About ENG-3"}]}
+    assert "hasBlockedByRelations: { eq: true }" in sent[0] and "inverseRelations(first: 20)" in sent[0]
+
+
 def test_issues_carry_linears_branch_name():
     from todohub.linear import ISSUE_FIELDS
 

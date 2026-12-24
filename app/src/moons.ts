@@ -2,7 +2,8 @@
 // right in the order you last touched them, each moon's phase its status. The last one is where you stopped, with
 // Claude's next step for it. At Start my day the sun rises behind it and the dawn lights the moons you checked.
 import { h, svg } from "./dom";
-import { clock, isoDay } from "./issues";
+import { isoDay } from "./issues";
+import { clock } from "./locale";
 import type { Issue } from "./api";
 
 export type Moon = { issue: Issue; touched_at: string | null; next: string | null };

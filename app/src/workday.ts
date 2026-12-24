@@ -1,7 +1,8 @@
 // Working hours, free calendar stretches, plan fit, and multi-task slot packing.
 // Free of DOM and Tauri APIs so node --test can test every branch (app/test/workday.test.ts).
-// Uses type-only imports from ./api, which Node strips.
+// Uses type-only imports from ./api, which Node strips, and locale.ts with its extension, which Node needs.
 import type { AgendaEvent, TodayItem, WorkdaySettings } from "./api";
+import { clock } from "./locale.ts";
 
 export const DEFAULT_WORKDAY: WorkdaySettings = {
   start: "08:30",
@@ -77,18 +78,6 @@ export function parseHM(hhmm: string): number {
 export function formatHM(minutes: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(minutes)));
   return `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`;
-}
-
-/** 12-hour time without AM/PM ("4:00") — Today's established compact clock format. */
-export function hm12(hhmm: string): string {
-  const [hh, mm] = hhmm.split(":").map(Number);
-  return `${hh % 12 || 12}:${String(mm).padStart(2, "0")}`;
-}
-
-/** 12-hour time with AM/PM ("4:00 PM") — for Settings selects, tooltips, and toasts. */
-export function clock12(hhmm: string): string {
-  const [hh, mm] = hhmm.split(":").map(Number);
-  return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
 }
 
 export function formatDuration(minutes: number): string {
@@ -253,7 +242,7 @@ export function fitFor(
   return {
     text: rightNow
       ? `~${formatDuration(minutes)} · fits the ${formatDuration(w.to - w.from)} ${before(w)}`
-      : `~${formatDuration(minutes)} · ${ws[0] && ws[0].from <= nowM + 5 ? "too long for now; " : ""}fits ${hm12(formatHM(w.from))}–${hm12(formatHM(w.to))}, ${before(w)}`,
+      : `~${formatDuration(minutes)} · ${ws[0] && ws[0].from <= nowM + 5 ? "too long for now; " : ""}fits ${clock(formatHM(w.from))}–${clock(formatHM(w.to))}, ${before(w)}`,
     over: !rightNow,
     pct: Math.min(100, Math.round((minutes / (w.to - w.from)) * 100)),
     start: formatHM(w.from),

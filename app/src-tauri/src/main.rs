@@ -180,6 +180,24 @@ fn start_tab() -> Option<String> {
     std::env::args().find_map(|a| a.strip_prefix(TAB).map(String::from))
 }
 
+/// The Mac's region and its 12- or 24-hour clock as a language tag ("en-US-u-hc-h23"). The web view knows only the
+/// language.
+#[tauri::command]
+fn mac_locale() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{ns_string, NSDateFormatter, NSLocale};
+        let locale = NSLocale::currentLocale();
+        let hour = NSDateFormatter::dateFormatFromTemplate_options_locale(ns_string!("j"), 0, Some(&locale))?;
+        let clock = if hour.to_string().contains(['H', 'k']) { "h23" } else { "h12" };
+        #[allow(deprecated)] // regionCode needs macOS 14
+        let region = locale.countryCode().map(|c| format!("-{c}")).unwrap_or_default();
+        Some(format!("{}{region}-u-hc-{clock}", locale.languageCode()))
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 /// Update and restart: open the new app with its window and on `tab`, also when login started this one with --hidden.
 #[tauri::command]
 fn restart_shown(app: tauri::AppHandle, tab: String) {
@@ -201,11 +219,11 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
-/// Menu-bar item: Open, Capture…, Run sweep now, Quit.
+/// Menu-bar item: Open, Capture…, Run now, Quit.
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open TodoHub", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Capture…  (⌥⌘T)", true, None::<&str>)?;
-    let run = MenuItem::with_id(app, "run", "Run sweep now", true, None::<&str>)?;
+    let run = MenuItem::with_id(app, "run", "Run now", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit TodoHub", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &capture, &run, &PredefinedMenuItem::separator(app)?, &quit])?;
     // Black sunrise glyph drawn as a template image, so macOS tints it for light and dark menu bars.
@@ -235,7 +253,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 ///   TodoHub action. A stock Undo item would take ⌘Z before the page could see it.
 /// - View → Reload (⇧⌘R) restarts the backend and reloads the window, so a code change on
 ///   either side shows up without quitting. (Shift, as in Periscope: a menu shortcut is taken
-///   before the page sees the key.)
+///   before the page sees the key.) A release build has no View menu: its items are for work on TodoHub.
 fn build_app_menu(app: &tauri::App) -> tauri::Result<()> {
     let h = app.handle();
     let mut app_menu = SubmenuBuilder::new(h, "TodoHub").about(None).separator();
@@ -261,13 +279,16 @@ fn build_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .paste()
         .select_all()
         .build()?;
-    let view = SubmenuBuilder::new(h, "View")
-        .item(&MenuItemBuilder::with_id("app-reload", "Reload").accelerator("Shift+CmdOrCtrl+R").build(h)?)
-        .item(&MenuItemBuilder::with_id("app-devtools", "Developer Tools").accelerator("Alt+CmdOrCtrl+I").build(h)?)
-        .build()?;
     let window = SubmenuBuilder::new(h, "Window").minimize().close_window().build()?;
-    let menu = MenuBuilder::new(h).items(&[&app_menu, &edit, &view, &window]).build()?;
-    app.set_menu(menu)?;
+    let mut menu = MenuBuilder::new(h).items(&[&app_menu, &edit]);
+    if cfg!(debug_assertions) {
+        let view = SubmenuBuilder::new(h, "View")
+            .item(&MenuItemBuilder::with_id("app-reload", "Reload").accelerator("Shift+CmdOrCtrl+R").build(h)?)
+            .item(&MenuItemBuilder::with_id("app-devtools", "Developer Tools").accelerator("Alt+CmdOrCtrl+I").build(h)?)
+            .build()?;
+        menu = menu.item(&view);
+    }
+    app.set_menu(menu.item(&window).build()?)?;
     Ok(())
 }
 
@@ -378,7 +399,7 @@ fn main() {
                 .build(),
         )
         .manage(start_backend())
-        .invoke_handler(tauri::generate_handler![backend_info, set_tray_count, start_tab, restart_shown])
+        .invoke_handler(tauri::generate_handler![backend_info, set_tray_count, start_tab, mac_locale, restart_shown])
         .setup(|app| {
             #[cfg(desktop)]
             first_run_login_item(app.handle());

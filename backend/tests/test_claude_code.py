@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from todohub import claude_code, sweep
 from todohub.api import create_app
+from todohub.claude_code import find_in_login_shell
 from todohub.config import DEFAULT_CODE_PROMPT, load_settings
 from todohub.db import DB
 from todohub.linear import LinearError
@@ -653,3 +654,19 @@ def test_auth_status_is_empty_when_claude_gives_nothing_useful(tmp_path, stdout)
     settings = load_settings()
     settings.claude_path = fake_claude(tmp_path, stdout)
     assert claude_code.auth_status(settings) == {}
+
+
+def test_find_in_login_shell_reads_the_path_of_the_login_shell(tmp_path, monkeypatch):
+    claude = tmp_path / "nvm" / "claude"
+    claude.parent.mkdir()
+    claude.write_text("#!/bin/sh\n")
+    claude.chmod(0o755)
+    shell = tmp_path / "shell"                 # it prints a greeting, as an rc file can, and sets its own PATH
+    shell.write_text(f'#!/bin/sh\necho Welcome\nPATH="{claude.parent}"\nexport PATH\nshift\nexec /bin/sh -c "$1"\n')
+    shell.chmod(0o755)
+    monkeypatch.setattr(claude_code.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_shell=str(shell)))
+    assert find_in_login_shell() == str(claude)
+    claude.unlink()
+    assert find_in_login_shell() is None
+    monkeypatch.setattr(claude_code.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_shell=str(tmp_path / "gone")))
+    assert find_in_login_shell() is None

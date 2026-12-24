@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import pwd
 import re
 import shlex
 import shutil
@@ -169,6 +171,18 @@ def fetch_branch(repo: str, branch: str) -> list[str]:
 def find_claude(settings: Settings) -> str | None:
     """Claude Code's full path, on the PATH that the sweeps use; None when it is not there."""
     return shutil.which(settings.claude_path, path=_env()["PATH"])
+
+
+def find_in_login_shell() -> str | None:
+    """Claude Code's full path on the PATH of your login shell, which nvm or another version manager can change; None
+    when it is not there. An rc file can print a greeting, so only the last line counts."""
+    try:
+        proc = subprocess.run([pwd.getpwuid(os.getuid()).pw_shell, "-lic", "/usr/bin/printenv PATH"], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=QUICK_SECONDS, start_new_session=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("The login shell gave no PATH: %s", exc)
+        return None
+    return shutil.which("claude", path=(proc.stdout.splitlines() or [""])[-1])
 
 
 def start_command(settings: Settings, name: str, session_id: str, prompt: str) -> list[str]:

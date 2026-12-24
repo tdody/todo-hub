@@ -23,6 +23,15 @@ LABEL_TYPES = {"data quality": "analysis", "retraining": "model"}
     ("Draft the Globex readout deck", [], "writing"),
     ("Retrain the initech propensity model", [], "model"),
     ("Renew the conference badge", [], "admin"),
+    ("Add feature flag", [], "code"),
+    ("Fix the query in the metrics endpoint", [], "code"),
+    ("Check the deploy script", [], "code"),
+    ("Migrate the audit log", [], "code"),
+    ("Add a slide on the March numbers", [], "analysis"),
+    ("Build the Q3 deck", [], "writing"),
+    ("Build a churn model", [], "model"),
+    ("Test the new checkout", [], "code"),
+    ("Analyze churn by region", [], "analysis"),
 ])
 def test_categorize(title, labels, expected):
     assert categorize(title, labels, label_types=LABEL_TYPES) == expected

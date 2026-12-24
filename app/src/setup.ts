@@ -3,7 +3,7 @@
 import { api, ApiError } from "./api";
 import type { AppSettings, SetupState, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
-import { hourLabel } from "./settings";
+import { hourLabel } from "./locale";
 
 type StepId = "key" | "team" | "agent" | "desktop" | "gh" | "schedule";
 type Mark = "ok" | "todo" | "off" | "later" | "fix" | "bad";

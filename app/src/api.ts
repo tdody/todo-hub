@@ -1,5 +1,6 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
+import type { Category } from "./avatars";
 import type { UsageEvent } from "./usage";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
@@ -320,6 +321,12 @@ export interface LinearSettings {
   other_team_keys: string[];      // the teams a card can go to, after your team
   quote_excerpt: boolean;         // the issue quotes the card's excerpt; off, it only links to the source
   due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
+  todo_state: string;             // statuses by name, as saved: your team may not have them (see Meta.todo_state)
+  waiting_state: string;
+  done_state: string;
+  followup_days: number;          // working days before a "waiting on" item is due
+  default_priority: number;       // 0 none, 1 urgent … 4 low
+  label_types: Record<string, Category>;   // your team's labels, in lower case, and the task type of each
 }
 
 /** What the first-run setup checks (GET /api/setup). */
@@ -440,6 +447,7 @@ export interface AgentSettings {
   short_name: string;
   models: Record<AgentProvider, string>;
   options: AgentOption[];
+  claude_path: string;            // "claude": the one on the PATH
 }
 
 export interface AgentStatusResponse {
@@ -574,12 +582,14 @@ export interface StartSettings {
   code_prompt: string;                        // Start in periscope and Start in Claude Code
   review_prompt: string;                      // Review in To review, and Start in periscope for a review ticket's PR
   chat_prompt: string;                        // Start in Claude Desktop
+  periscope_url: string;                      // where periscope listens; "": off
+  session_comment: boolean;                   // Start in periscope and Start in Claude Code add a comment to the issue
   default_code_prompt: string;
   default_review_prompt: string;
   default_chat_prompt: string;
 }
 
-/** An issue's newest Claude session, from its session comment. */
+/** An issue's newest Claude session, from its session comment, or from todohub.db when the comment is off. */
 export interface PeriscopeSession {
   id: string;
   created: string;                              // the comment's createdAt, ISO
@@ -794,6 +804,12 @@ export interface SubIssue extends Issue {
   sub_issues: SubIssue[];
 }
 
+/** An open issue that blocks one of yours. */
+export interface Blocker {
+  identifier: string;
+  title: string;
+}
+
 export interface TodayItem {
   issue_id: string;
   position: number;
@@ -962,7 +978,7 @@ export const api = {
   settings: () => call<AppSettings>("GET", "/api/settings"),
   agentStatus: (recheck = false) =>
     call<AgentStatusResponse>("GET", `/api/settings/agent/status${recheck ? "?recheck=true" : ""}`),
-  setAgent: (patch: { provider?: AgentProvider; model?: string }) =>
+  setAgent: (patch: { provider?: AgentProvider; model?: string; claude_path?: string }) =>
     call<AppSettings>("PUT", "/api/settings/agent", patch),
   setSource: (key: string, state: SourceState) =>
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
@@ -994,6 +1010,8 @@ export const api = {
     call<AppSettings>("PUT", `/api/settings/source-prompts/${key}`, { prompt }),
   setEverySourceRules: (prompt: string) => call<AppSettings>("PUT", "/api/settings/every-source", { prompt }),
   setTeamRule: (prompt: string) => call<AppSettings>("PUT", "/api/settings/team-rule", { prompt }),
+  setPeriscope: (url: string) => call<AppSettings>("PUT", "/api/settings/periscope", { periscope_url: url }),
+  setSessionComment: (on: boolean) => call<AppSettings>("PUT", "/api/settings/session-comment", { session_comment: on }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
   removeRepo: (repo: string) => call<AppSettings>("DELETE", `/api/settings/repos?repo=${encodeURIComponent(repo)}`),
   daylight: () => call<{ location: { lat: number; lon: number; place: string } | null }>("GET", "/api/daylight"),
@@ -1012,6 +1030,8 @@ export const api = {
   undo: (id: number) =>
     call<{ candidate: Candidate; warnings: string[]; kept_label: string | null }>("POST", `/api/candidates/${id}/undo`),
   issues: () => call<Issue[]>("GET", "/api/issues"),
+  /** By the id of your issue; one with no open blocker is not in it. */
+  blockers: () => call<Record<string, Blocker[]>>("GET", "/api/blockers"),
   slips: (refresh = false) => call<Slips>("GET", `/api/slips${refresh ? "?refresh=true" : ""}`),
   pulls: (refresh = false) => call<Pulls>("GET", `/api/pulls${refresh ? "?refresh=true" : ""}`),
   pull: (repo: string, number: number) => call<Pulls>("POST", `/api/pulls/${repo}/${number}`),

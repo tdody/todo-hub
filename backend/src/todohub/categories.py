@@ -15,15 +15,16 @@ CATEGORIES = ("code", "analysis", "model", "review", "meeting", "email", "writin
 # [linear.label_types] setting. Checked before the title.
 LABEL_RULES = {"bug": "code", "feature": "code", "improvement": "code"}
 
-# Title patterns, in order: the first match wins.
+# Title patterns, in order: the first match wins. "add", "build" and "test" can start any kind of work, so they are last.
 TITLE_RULES = [
     ("review", r"\b(review|pr\s*#?\d+|pull request|approve the)\b"),
     ("meeting", r"\b(prep for|meeting|call with|the \w+ call|sync|agenda|kickoff|demo)\b"),
     ("email", r"\b(reply|respond|email|follow up|follow-up|send|forward|let \w+ know|waiting on)\b"),
-    ("model", r"\b(model|train(ing)?|retrain|outcome|propensity|lookalike|features?|scor(e|ing)|recommender|persona)\b"),
-    ("analysis", r"\b(analy[sz]|audit|investigate|query|check|compare|metrics?|drift|calibrat|backtest|lift|decile|cohort|dashboard|numbers?|roi)\b"),
+    ("code", r"\b(fix|bug|implement|refactor|deploy|ci|endpoint|api|script|migrat\w*|branch|repo|code)\b"),
+    ("model", r"\b(model|train(ing)?|retrain|outcome|propensity|lookalike|scor(e|ing)|recommender|persona)\b"),
+    ("analysis", r"\b(analy[sz]\w*|audit|investigate|query|check|compare|metrics?|drift|calibrat\w*|backtest|lift|decile|cohort|dashboard|numbers?|roi)\b"),
     ("writing", r"\b(write|draft|doc(ument)?s?|deck|slides?|readout|report|summary|notes|spec|proposal|blog)\b"),
-    ("code", r"\b(fix|bug|implement|add|build|refactor|test|deploy|ci|endpoint|api|script|migrat|branch|repo|code)\b"),
+    ("code", r"\b(add|build|test)\b"),
 ]
 _COMPILED = [(c, re.compile(p, re.I)) for c, p in TITLE_RULES]
 

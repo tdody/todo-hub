@@ -3,7 +3,7 @@
 // priority, or the lines the pull request changed. A group keeps its figure night after night (its k-th star always
 // lands on the same spot), so a constellation grows through the week; issues with no project make the Milky Way.
 import { h, svg } from "./dom";
-import { clock } from "./issues";
+import { clock, num } from "./locale";
 import type { Star } from "./api";
 
 export type Box = [number, number, number, number];   // x0, y0, x1, y1
@@ -310,7 +310,7 @@ export function drawSky(stage: HTMLElement, W: number, H: number, ex: Box, stars
     if (!found) { if (!lab) tip.hidden = true; return; }
     const [s, key] = found;
     light(key);
-    const weight = s.kind === "merged" ? `${s.weight} lines` : s.weight ? `${day.priority(s.weight)} priority` : "";
+    const weight = s.kind === "merged" ? `${num(s.weight)} lines` : s.weight ? `${day.priority(s.weight)} priority` : "";
     tip.replaceChildren(h("b", {}, [`${s.kind === "closed" ? "Closed" : "Merged"} ${clock(s.at, !isToday(s.at))}`, weight].filter(Boolean).join(" · ")),
       h("span", {}, h("span", { class: "k" }, s.ref), s.title));
     const box = stage.getBoundingClientRect(), rr = st.getBoundingClientRect(), x = rr.left - box.left + rr.width / 2;
