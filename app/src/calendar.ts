@@ -17,6 +17,8 @@ export interface CalendarCtx {
   toast: (message: string) => void;
   /** Open issues with a due date; null until Linear is read. */
   issues: () => Issue[] | null;
+  /** What the page shows until then. */
+  loading: () => HTMLElement;
   /** The filter box. */
   matches: (i: Issue) => boolean;
   /** A Client or Internal row; ``due`` shows the due date in its meta line. */
@@ -222,7 +224,7 @@ let lastOrder: string[] = [];        // the order as last shown, to select the i
 
 export function calendarView(): HTMLElement {
   const all = ctx.issues();
-  if (!all) return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
+  if (!all) return ctx.loading();
   if (!all.length) {
     return h("div", { class: "empty cal-empty" }, h("p", {}, h("b", {}, "No open issue has a due date.")),
       h("p", { class: "muted" }, `Set one in the reading pane on ${currentSides().client_side ? "Client or Internal" : "Internal"}, or in Linear.`));
@@ -338,7 +340,7 @@ function listView(): HTMLElement {
     h("div", { class: "cal-key muted small" },
       currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw" }), "Client") : "",
       currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw dev" }), "Internal") : "",
-      h("span", {}, "Red when late"), h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved"),
+      h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved"),
       h("span", {}, "Drag rows onto a day above or press ", h("kbd", {}, "["), " ", h("kbd", {}, "]"))),
     h("div", { class: "tl-grid ll-grid cal-cols" },
       h("div", { class: "tl-list ll-list cal-scroll", role: "listbox", "aria-label": "Issues by due day", "data-keep": "list" },
@@ -358,7 +360,7 @@ function chip(i: Issue): HTMLElement {
 
 /** A late issue in the tray, or an issue in a day's popover: avatar, title, then when and whose. */
 function shortRow(i: Issue, fromDay?: string): HTMLElement {
-  const when = isLate(i) ? h("span", { class: "late" }, short(due(i))) : short(due(i));
+  const when = isLate(i) ? h("span", { class: "late" }, `${short(due(i))}, late`) : short(due(i));
   return h("div", {
     class: `cm-li${i.priority === 1 || i.priority === 2 ? ` prio-${i.priority}` : ""}${i.id === ctx.selected() ? " sel" : ""}${st.lit.has(i.id) ? " cal-lit" : ""}`,
     role: "button", tabindex: "0", "data-id": i.id, "data-focus": `cal-item-${i.id}`,

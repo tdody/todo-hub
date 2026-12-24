@@ -7,7 +7,7 @@
   --muted: #5d6878;
   --accent: #1f3a5f;
   --accent-ink: #ffffff;
-  --good: #2f7d57;
+  --good: #2b724f;
   --warn-bg: #fff4dc;
   --warn-ink: #7a4b00;
   --bad: #b3261e;
@@ -1034,6 +1034,13 @@ summary.pill:hover { filter: brightness(0.97); box-shadow: 0 0 0 1px color-mix(i
 .handled-actions { display: flex; gap: 6px; flex: none; }
 .handled-banner { display: flex; align-items: center; gap: 10px; background: var(--s-done-bg); color: var(--ink); }
 .handled-banner .spacer { flex: 1; }
+/* The proposed closes: the button is beside the count, and a long list scrolls, so the cards stay in view. */
+.close-all { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; background: var(--s-done-bg); color: var(--ink); }
+.close-all button { grid-area: 1 / 2; }
+.close-all ul {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 2px 20px;
+  margin: 0; padding: 0; list-style: none; max-height: 110px; overflow: auto; line-height: 1.4; overflow-wrap: anywhere;
+}
 
 /* ---- Sources in the sidebar, each with ↻ to check it alone ------------------------------------ */
 .sweep { gap: 4px; padding-top: 10px; }
@@ -1666,7 +1673,11 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .qdate { display: inline-grid; align-items: center; justify-items: start; min-width: 124px; }
 .qdate > * { grid-area: 1 / 1; }
 .qdate-text { padding: 0 10px; font-size: 13px; color: var(--ink); white-space: nowrap; pointer-events: none; }
-.qdate.overdue .qdate-text { color: var(--bad); font-weight: 600; }
+.qdate.overdue :is(.qdate-text, .qdate-late) { color: var(--bad); font-weight: 600; }
+/* When the field shows, the word stays beside it. */
+.qdate.overdue .qdate-text { grid-column: 1 / 3; }
+.qdate > .qdate-late { grid-column: 2; padding-left: 5px; font-size: 12px; opacity: 0; }
+.qdate:is(:hover, :focus-within) .qdate-late { opacity: 1; }
 .qdate.due-today .qdate-text { color: var(--warn-ink); font-weight: 600; }
 .qdate input.date { opacity: 0; transition: opacity .12s; }
 :is(.card, .sub-row):hover .qdate input.date, .card.show-fields .qdate input.date,
@@ -2278,7 +2289,7 @@ button.seg-n:not([aria-pressed="true"]):hover { text-decoration: underline; text
 .seg-n.red[aria-pressed="true"] { background: var(--bad-bg); }
 .seg-n.amb { color: var(--warn-ink); }
 .seg-n.amb[aria-pressed="true"] { background: var(--warn-bg); font-weight: 600; }
-.seg-n.ok { color: var(--s-done-ink); }   /* --good falls under 4.5:1 on the pressed and hover fills */
+.seg-n.ok { color: var(--s-done-ink); }
 .seg-n.ok[aria-pressed="true"] { background: var(--s-done-bg); font-weight: 600; }
 /* the table: whole-pixel widths, because fractional columns leave seams between tinted cells */
 .pr-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
