@@ -270,6 +270,11 @@ def test_settings_api_daylight():
     assert r.json()["daylight"]["place"] == "Springfield, IL"
     assert client.get("/api/daylight").json()["location"] == {"lat": 39.78, "lon": -89.65, "place": "Springfield, IL"}
     assert client.put("/api/settings/daylight", json={"place": "x", "latitude": 44}).status_code == 400
+    saved = client.put("/api/settings/daylight", json={"place": "burlington, vt"}).json()["daylight"]
+    assert saved == {"place": "Burlington, VT", "latitude": 44.48, "longitude": -73.21}
+    r = client.put("/api/settings/daylight", json={"place": "Nowhereville"})
+    assert r.status_code == 400 and "Nowhereville" in r.json()["error"]
+    assert client.get("/api/daylight").json()["location"]["place"] == "Burlington, VT"      # a place not found changes nothing
     client.put("/api/settings/daylight", json={"place": ""})
     assert client.get("/api/daylight").json()["location"] is None
 

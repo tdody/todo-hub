@@ -503,14 +503,18 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
   const d = data!.daylight;
   const loc = daylightLocation();
   const sun = sunTimes(new Date(), loc.lat, loc.lon);
-  const place = h("input", { type: "text", class: "set-input", value: d.place, placeholder: "Springfield, IL", "aria-label": "Place name" });
+  const typed = textDrafts.daylight;
+  // A new place gets its own coordinates at Save, so the old ones go.
+  const place = h("input", { type: "text", class: "set-input", value: typed ?? d.place, placeholder: "Springfield, IL", "aria-label": "Place name",
+    "data-edit": "daylight", oninput: () => { textDrafts.daylight = place.value; lat.value = lon.value = ""; } });
   const lat = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-90", max: "90",
-    value: d.latitude ?? "", placeholder: "39.78", "aria-label": "Latitude" });
+    value: (typed === undefined ? d.latitude : null) ?? "", placeholder: "39.78", "aria-label": "Latitude" });
   const lon = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-180", max: "180",
-    value: d.longitude ?? "", placeholder: "-89.65", "aria-label": "Longitude" });
+    value: (typed === undefined ? d.longitude : null) ?? "", placeholder: "-89.65", "aria-label": "Longitude" });
   const num = (el: HTMLInputElement) => (el.value.trim() === "" ? null : Number(el.value));
   const apply = (s: AppSettings) => {
     const { latitude: la, longitude: lo, place: p } = s.daylight;
+    delete textDrafts.daylight;
     setDaylightLocation(la != null && lo != null ? { lat: la, lon: lo, place: p || `${la.toFixed(2)}, ${lo.toFixed(2)}` } : null);
     if (currentTheme() === "daylight") { applyTheme(); ctx.themeChanged(); }
   };
@@ -539,7 +543,9 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
     h("div", { class: "set-row-inline" }, place, lat, lon, saveBtn, clear),
     h("div", { class: "set-sub" },
       loc.fromTimeZone ? `Now: ${loc.place}, from your Mac's time zone. ` : `Now: ${loc.place}. `,
-      sun ? `Sunrise ${clockText(sun.rise)} · sunset ${clockText(sun.set)} today.` : ""));
+      sun ? `Sunrise ${clockText(sun.rise)} · sunset ${clockText(sun.set)} today.` : ""),
+    h("div", { class: "set-sub" }, "Type a city and its state or country. For a smaller town, type its latitude and longitude too. "
+      + "The city list is from GeoNames (CC BY 4.0)."));
 }
 
 // ---- sweep agent --------------------------------------------------------------------------------
