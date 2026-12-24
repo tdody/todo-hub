@@ -8,7 +8,7 @@ when the app starts with it and when you pick it: the app remembers both, so a u
 from __future__ import annotations
 
 EVENTS: dict[str, tuple[str, ...]] = {
-    "Pages": ("page_inbox", "page_today", "page_client", "page_dev", "page_calendar", "page_pulls", "page_insights",
+    "Pages": ("page_inbox", "page_today", "page_client", "page_internal", "page_calendar", "page_pulls", "page_insights",
               "page_settings", "pick_client", "pick_project"),
     "Capture": ("run_now", "check_source", "capture_note", "capture_link", "capture_from_anywhere", "key_capture"),
     "Inbox": (

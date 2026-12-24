@@ -316,7 +316,7 @@ class IssueEdit(BaseModel):
     due_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     title: str | None = Field(default=None, max_length=200)
     description: str | None = None      # Markdown; empty or null clears it
-    client: str | None = None           # a client label's name; null makes it a Dev issue
+    client: str | None = None           # a client label's name; null makes it an Internal issue
     project: str | None = None          # an open project's name; null takes it out of its project
     milestone: str | None = None        # a milestone of the issue's project, by name; null takes it out of its milestone
 
@@ -1630,7 +1630,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         issues = [{**i, "list": list_of(c, settings)} for c, found in clients.items() for i in found]
         projects: dict = {}
         for i in issues:
-            if i["list"] == "dev":
+            if i["list"] == "internal":
                 projects.setdefault((i["project"] or {}).get("name"), []).append(i)
         counts = lambda found: stats.issue_counts(found, weeks, end)
         return {**stats.by_list(issues, counts), "clients": [{"client": c, **counts(found)} for c, found in clients.items()],

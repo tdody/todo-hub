@@ -1,7 +1,7 @@
 // Per-section Display, Grouping, and Ordering configuration for Client, Internal, and Project lists.
 import type { Issue, Milestone, Slip, State } from "./api";
 
-export type DisplaySection = "client" | "dev" | "project";
+export type DisplaySection = "client" | "internal" | "project";
 export type GroupBy = "none" | "milestone" | "status" | "priority" | "client" | "project" | "due";
 export type SortBy = "priority" | "due" | "status" | "title" | "updated" | "created" | "pushed";
 export type SortDir = "asc" | "desc";
@@ -109,7 +109,7 @@ export function groupOptionsFor(section: DisplaySection, hasMilestones: boolean,
   opts.push({ id: "status", label: "Status" });
   opts.push({ id: "priority", label: "Priority" });
   if (clientSide && (section === "client" || section === "project")) opts.push({ id: "client", label: "Client" });
-  if (section === "dev" || section === "client") opts.push({ id: "project", label: "Project" });
+  if (section === "internal" || section === "client") opts.push({ id: "project", label: "Project" });
   opts.push({ id: "due", label: "Due date" });
   return opts;
 }
@@ -166,6 +166,11 @@ export function parseDisplay(raw: string | null, section: DisplaySection, legacy
   } catch {
     return base;
   }
+}
+
+/** A saved tab or side, by its name in the app: a saved "dev" is Internal. */
+export function savedName(saved: string | null): string | null {
+  return saved === "dev" ? "internal" : saved;
 }
 
 export function displayKey(section: DisplaySection): string {

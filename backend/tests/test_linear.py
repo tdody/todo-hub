@@ -147,7 +147,7 @@ def test_shape_issue_buckets():
     assert client_issue["created_at"] == "2026-10-20T12:00:00Z"
     assert client_issue["labels"] == [{"name": "Bug", "color": None}]
     shaped = shape_issue(make_issue("ENG-2", "b"), settings)
-    assert shaped["list"] == "dev" and shaped["client"] is None and shaped["estimate"] is None
+    assert shaped["list"] == "internal" and shaped["client"] is None and shaped["estimate"] is None
     assert shaped["labels"] == [{"name": "Bug", "color": None}]
 
 

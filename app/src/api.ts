@@ -141,7 +141,7 @@ export interface Issue {
   parent: { id: string; identifier: string; title: string } | null;
   client: string | null;
   labels?: IssueLabel[];
-  list: "client" | "dev";
+  list: "client" | "internal";
   category: string;
 }
 
@@ -676,7 +676,7 @@ export interface DigestIssue {
   title: string;
   client: string | null;
   url: string | null;
-  list: "client" | "dev";
+  list: "client" | "internal";
   due_date: string | null;
   completed_at: string | null;
 }
@@ -686,7 +686,7 @@ export interface DigestRec {
   action: "open" | "tab";
   label: string;
   url?: string | null;
-  tab?: "inbox" | "client" | "dev";
+  tab?: "inbox" | "client" | "internal";
   issues?: string[];     // identifiers to highlight on that tab
 }
 
@@ -696,7 +696,7 @@ export interface Digest {
   week_end: string;      // Sunday
   current: boolean;
   headline: string;
-  closed: { total: number; client: number; dev: number; client_share: number | null; prev_total: number; target: number | null };
+  closed: { total: number; client: number; internal: number; client_share: number | null; prev_total: number; target: number | null };
   wins: DigestIssue[];
   slipping: { identifier: string; title: string; client: string | null; url: string | null; count: number; days: number; due_date: string | null }[];
   slips_error: string | null;
@@ -707,7 +707,7 @@ export interface Digest {
 }
 
 export interface BalanceStats {
-  weeks: { week: string; client: number; dev: number; client_share: number | null }[];
+  weeks: { week: string; client: number; internal: number; client_share: number | null }[];
   target: number | null;      // the client share to aim for; null: none set, or no Client side
 }
 
@@ -738,7 +738,7 @@ export interface IssueWeeks {
   weeks: { week: string; opened: number; closed: number; still_open: number; close_days: number[]; due_closed: number; on_time: number }[];
 }
 
-export type ByList<T> = { all: T; client: T; dev: T };
+export type ByList<T> = { all: T; client: T; internal: T };
 
 /** My issues per week: all of them, the ones of each list, the ones of each client (null: no client), and the
  *  Internal ones of each project (null: no project). */
@@ -790,7 +790,7 @@ export interface IssueEdit {
   title?: string;
   /** Markdown; empty clears it. */
   description?: string;
-  /** A client label's name; null makes it a Dev issue. */
+  /** A client label's name; null makes it an Internal issue. */
   client?: string | null;
   /** An open project's name; null takes it out of its project (and its milestone). */
   project?: string | null;

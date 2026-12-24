@@ -26,7 +26,7 @@ export interface PullsCtx {
   /** Your open Linear issues: the one a branch or title names shows with its status and due date. */
   issues: () => Issue[];
   meta: () => Meta | null;
-  /** Open Client or Dev with the ``highlight`` issue selected in the reading pane. */
+  /** Open Client or Internal with the ``highlight`` issue selected in the reading pane. */
   goTab: (tab: Issue["list"], highlight: string[]) => void;
 }
 let ctx: PullsCtx;
@@ -521,7 +521,7 @@ function sections(us: Unit[]): Section[] {
   return [...byKey.values()].sort((a, b) => Number(!a.group) - Number(!b.group));
 }
 
-/** A section's heading, as in Client and Dev: the logo or initial, the name, what the section shows
+/** A section's heading, as in Client and Internal: the logo or initial, the name, what the section shows
  *  (not the grey rows that are there only for their stack), and a rule. A click folds the section. */
 function sectionHead(s: Section, span: number): HTMLElement {
   const ps = s.units.flatMap((u) => u.all.filter((p) => u.shown.has(p)));

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   compareIssues, defaultDisplay, displayEquals, dueBucket, groupIssues, groupOptionsFor,
-  parseDisplay, resolveGroup, resolveSubGroup,
+  parseDisplay, resolveGroup, resolveSubGroup, savedName,
 } from "../src/display.ts";
 import type { Issue, Milestone, State } from "../src/api.ts";
 
@@ -18,9 +18,14 @@ function issue(id: string, over: Partial<Issue> = {}): Issue {
     id, identifier: id, title: `Task ${id}`, url: `https://linear.app/x/${id}`,
     priority: 0, due_date: null, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-10T10:00:00Z",
     state: S_TODO, project: "Scoring API v2", milestone: null, parent: null, client: null,
-    labels: [], list: "dev", category: "code", ...over,
+    labels: [], list: "internal", category: "code", ...over,
   };
 }
+
+test("a saved dev tab or side is Internal, and other names do not change", () => {
+  assert.equal(savedName("dev"), "internal");
+  for (const saved of ["internal", "client", "all", null]) assert.equal(savedName(saved), saved);
+});
 
 test("parseDisplay migrates legacy status layout and rejects invalid values", () => {
   const fromLegacy = parseDisplay(null, "client", "status");

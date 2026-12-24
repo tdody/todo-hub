@@ -2,7 +2,7 @@
 // by page or feature (test_usage.py compares them). A count is a day, a name from this list and a number: no content.
 export const USAGE_EVENTS = [
   // Pages
-  "page_inbox", "page_today", "page_client", "page_dev", "page_calendar", "page_pulls", "page_insights", "page_settings",
+  "page_inbox", "page_today", "page_client", "page_internal", "page_calendar", "page_pulls", "page_insights", "page_settings",
   "pick_client", "pick_project",
   // Capture
   "run_now", "check_source", "capture_note", "capture_link", "capture_from_anywhere", "key_capture",
@@ -68,7 +68,7 @@ const PAGE_KEYS: Record<string, KeyEvents> = {
     m: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", d: "key_today_date", a: "key_today_add",
     o: "key_today_open", w: "key_today_wrap", v: "key_today_sort" },
   client: LIST,
-  dev: LIST,
+  internal: LIST,
   calendar: { ...PANE, ...arrows("key_calendar_move"), "[": "key_calendar_date", "]": "key_calendar_date", "{": "key_calendar_date",
     "}": "key_calendar_date", v: "key_calendar_view", enter: "key_calendar_open", "⌘enter": "key_calendar_done" },
   pulls: { ...arrows("key_pulls_move"), 1: "key_pulls_view", " ": "key_pulls_open", enter: "key_pulls_open", o: "key_pulls_github",
