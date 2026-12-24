@@ -137,7 +137,12 @@ def _source(source: str) -> str:
 
 
 def is_seen(db: DB, source: str, source_id: str) -> dict:
-    return {"seen": db.is_seen(_source(source), source_id.strip())}
+    src, sid = _source(source), source_id.strip()
+    if cards := db.unfinished_cards(src, sid):
+        return {"seen": False, "cards": cards, "notes": [
+            "An earlier run stopped in this item. The tasks in `cards` are in the review queue or decided already: do "
+            "not add them again. Read the item and add only its other tasks. If it has no other task, call `mark_seen`."]}
+    return {"seen": db.is_seen(src, sid)}
 
 
 def mark_seen(db: DB, source: str, source_id: str) -> dict:

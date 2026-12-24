@@ -59,7 +59,8 @@ def _run_id() -> int | None:
 def is_seen(source: Literal["slack", "gmail", "grain", "calendar", "linear", "hubspot"], source_id: str) -> dict:
     """Check whether a message, email or meeting already produced a candidate task.
 
-    Call this before reading an item in depth; skip items that return seen=true.
+    Call this before reading an item in depth; skip items that return seen=true. An item that an earlier
+    run stopped in returns seen=false with a note: do what the note says.
     """
     return _call(tools.is_seen, _get_db(), source, source_id)
 
