@@ -849,7 +849,7 @@
       {
         "name": "menu",
         "value": "0 6px 20px rgba(0, 0, 0, 0.14)",
-        "purpose": "Drop, snooze, pill and type menus."
+        "purpose": "Drop, pill and type menus."
       },
       {
         "name": "toast",
@@ -1061,8 +1061,8 @@
       "name": "Ghost Button",
       "kind": "button",
       "refersTo": "button-ghost",
-      "description": "Every action that isn't the decision: Snooze, Drop, Copy.",
-      "html": "<button class=\"ds-btn-ghost\">Snooze</button>",
+      "description": "Every action that isn't the decision: Drop, Copy.",
+      "html": "<button class=\"ds-btn-ghost\">Drop</button>",
       "css": ".ds-btn-ghost { font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; background: transparent; color: var(--muted, #5d6878); border: 1px solid var(--border, #dfe3e8); border-radius: 6px; padding: 6px 14px; cursor: pointer; } .ds-btn-ghost:hover { filter: brightness(1.06); color: var(--ink, #1b2330); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--accent, #1f3a5f); outline-offset: 1px; }"
     },
     {

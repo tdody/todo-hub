@@ -47,7 +47,6 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
 - **Inbox:** each card shows the task, why it is a task, and a link to its source.
   - **Approve** (**a**) makes the Linear issue.
   - **Drop** (**d**) removes the card. Pick a reason, so the next read learns from it.
-  - **Snooze** (**s**) hides the card for a time.
   - **Undo** (**⌘Z**) reverses the last actions.
 - **Today:** your list for the day.
   - The tabs under the title (or **v**), as in Client and Internal, sort each side **By urgency**, **By status**, or **By client or project**. Each row shows its status, and **High** or **Urgent**.

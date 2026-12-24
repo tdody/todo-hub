@@ -439,7 +439,7 @@ Flat by default. Depth comes from three tonal steps (Desk, Paper, Shaded Paper) 
 
 - **Whisper** (`box-shadow: 0 1px 2px rgba(20, 30, 45, 0.06)`; `none` in Dark): resting cards and the bulk bar.
 - **Selected row** (`box-shadow: 0 1px 3px rgba(27, 35, 48, 0.06)`): the selected item in a list, with a border tinted 35% toward the accent.
-- **Menu** (`box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14)`): drop, snooze, pill and type menus.
+- **Menu** (`box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14)`): drop, pill and type menus.
 - **Toast** (`box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18)`): Undo toasts at the bottom center.
 - **Popover** (`box-shadow: 0 14px 34px rgba(0, 0, 0, 0.18)`): the balance popover, the sources popover and the start popover (Start in periscope, Start in Claude Code and Start in Cursor).
 - **Dialog** (`box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3)`): dialogs, over a 45% dark scrim.
@@ -500,7 +500,7 @@ A card linked to one of your open issues shows the issue, a switch, and the plan
 - **Switch:** the segmented control of the Group control, across the box; the 3 parts share its width. Claude's recommendation has a 6px dot in the text color. Under it, a 12px Pencil line: "Claude recommends Merge" in Ink at 600, then the reason.
 - **Plan:** an 11px uppercase heading ("Merge will change ENG-412"), then one 13px line for each change, with a Pencil icon (✎, +) or a checkbox. An old value is Pencil and struck through; the new one is the Done pill ink (`s-done-ink`) at 600. The comment shows as Markdown in a Paper box with a Hairline border, at 12px.
 - **Drop:** the reasons as radio rows, each with its number key at the right.
-- **Footer:** Snooze ▾ and one primary button that names the pick ("Merge into ENG-412", "Create issue", "Drop"). No Drop ▾ menu.
+- **Footer:** one primary button that names the pick ("Merge into ENG-412", "Create issue", "Drop"). No Drop ▾ menu.
 
 ### New client label box (Inbox)
 
@@ -509,7 +509,7 @@ A card for a customer that has no client label yet. Approving it creates the lab
 - **Box:** the linked issue box's style, above the fields: the heading "New client label", the name at 600 and "has no client label in Linear yet.", then a 12px Pencil line: "Approve creates it in the client label group, where everyone in the workspace sees it." (the button's verb: Approve, Track or Create issue).
 - **Client field:** the first row, under "New client label", is "Hooli (new)". Picking a label or "Internal" removes the box and the suffix.
 - **Button:** the primary button's name ends with ", add label" ("Approve, add label").
-- **Decision group:** in every Inbox card, Snooze ▾, Drop ▾ (when the card has it) and the primary button stay together at the right edge. When they do not fit on one line, the primary button goes to the next line, also at the right edge.
+- **Decision group:** in every Inbox card, Drop ▾ (when the card has it) and the primary button stay together at the right edge. When they do not fit on one line, the primary button goes to the next line, also at the right edge.
 - **Other cards:** when approve creates or finds the label, the other cards for that customer get it, and their box goes.
 
 ### Team box (Inbox)

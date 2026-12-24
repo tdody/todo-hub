@@ -298,7 +298,7 @@ select, input[type="date"] {
   border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad);
   background: color-mix(in srgb, var(--bad) 9%, var(--surface));
 }
-.card.dropped details.drop-menu:not(.snooze-menu) > summary { color: var(--bad); border-color: var(--bad); }
+.card.dropped details.reason-menu > summary { color: var(--bad); border-color: var(--bad); }
 .card-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
 .chip {
   padding: 1px 8px;
@@ -575,7 +575,7 @@ td.run-error { color: var(--bad); }
 pre.log { margin: 0; overflow: auto; max-height: 65vh; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 10px; border-radius: 6px; white-space: pre-wrap; }
 .summary-text { width: 100%; font: inherit; font-size: 13px; line-height: 1.5; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); resize: vertical; }
 
-/* Selection, focus, snooze, bulk */
+/* Selection, focus, bulk */
 .card { cursor: default; }
 .card.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .card.selected { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
@@ -595,11 +595,11 @@ input.select { margin: 0 2px 0 0; width: 14px; height: 14px; accent-color: var(-
   border: 1px solid var(--border); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px;
 }
 .drop-plan-note { width: 100%; margin-top: 6px; }
-.snoozed { margin-top: 16px; }
+.under-list { margin-top: 16px; }
 .link-btn { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 12px; }
-.snoozed-list { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
-.snoozed-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
-.snoozed-row span:first-child { flex: 1; }
+.under-list-rows { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.under-list-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.under-list-row span:first-child { flex: 1; }
 button.help { font-size: 14px; border: 1px solid var(--border); width: 26px; height: 26px; padding: 0; border-radius: 50%; }
 
 button.theme {

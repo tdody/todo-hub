@@ -50,7 +50,6 @@ CREATE TABLE IF NOT EXISTS candidates (
     comment            TEXT,                  -- comment: the proposed update
     project            TEXT,                  -- suggested Linear project name
     milestone          TEXT,                  -- suggested milestone of that project, by name
-    snooze_until       TEXT,                  -- hidden from the Inbox until this date (YYYY-MM-DD)
     category           TEXT,                  -- task type: code | analysis | model | review | meeting | email | writing | admin
     linear_identifier  TEXT,
     linear_url         TEXT,
@@ -149,7 +148,7 @@ WRAPUP_TRIGGERS = ("wrapup",)
 NOTE_TRIGGERS = ("note",)
 CANDIDATE_FIELDS = (
     "id", "run_id", "source", "source_id", "source_url", "title", "signal", "why", "excerpt", "who",
-    "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "drop_note", "kind", "target_issue", "comment", "project", "milestone", "snooze_until", "category",
+    "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "drop_note", "kind", "target_issue", "comment", "project", "milestone", "category",
     "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled", "team_key", "team_reason",
     "linear_identifier", "linear_url", "replied", "delegate", "created_at", "decided_at",
 )
@@ -168,7 +167,6 @@ MIGRATIONS = {
     "comment": "ALTER TABLE candidates ADD COLUMN comment TEXT",
     "project": "ALTER TABLE candidates ADD COLUMN project TEXT",
     "milestone": "ALTER TABLE candidates ADD COLUMN milestone TEXT",
-    "snooze_until": "ALTER TABLE candidates ADD COLUMN snooze_until TEXT",
     "category": "ALTER TABLE candidates ADD COLUMN category TEXT",
     # What an approval did in Linear (JSON), so it can be undone.
     "undo": "ALTER TABLE candidates ADD COLUMN undo TEXT",
@@ -458,28 +456,13 @@ class DB:
                 return False, None
             return True, int(cur.lastrowid)
 
-    def list_candidates(self, status: str = "pending", today: str | None = None) -> list[dict]:
-        """``status`` "pending" leaves out snoozed candidates (shown again on their date);
-        "snoozed" lists only those. With no ``today``, snoozing is ignored."""
-        where, params = "status = ?", [status]
-        if status in ("pending", "snoozed") and today:
-            params = ["pending"]
-            if status == "pending":
-                where = "status = ? AND (snooze_until IS NULL OR snooze_until <= ?)"
-            else:
-                where = "status = ? AND snooze_until > ?"
-            params.append(today)
+    def list_candidates(self, status: str = "pending") -> list[dict]:
         with self.connect() as c:
             rows = c.execute(
-                f"SELECT {', '.join(CANDIDATE_FIELDS)} FROM candidates WHERE {where} ORDER BY created_at DESC, id DESC",
-                params,
+                f"SELECT {', '.join(CANDIDATE_FIELDS)} FROM candidates WHERE status = ? ORDER BY created_at DESC, id DESC",
+                (status,),
             ).fetchall()
         return [_row(r) for r in rows]
-
-    def snooze(self, cid: int, until: str | None) -> dict | None:
-        with self.connect() as c:
-            c.execute("UPDATE candidates SET snooze_until = ? WHERE id = ?", (until, cid))
-        return self.get_candidate(cid)
 
     def set_undo(self, cid: int, record: dict | None) -> None:
         with self.connect() as c:

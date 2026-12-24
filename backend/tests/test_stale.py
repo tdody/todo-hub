@@ -129,15 +129,9 @@ def test_sync_stale_orders_caps_dedups_and_handles_decided_cards_on_force():
     # Existing pending card targeting ENG-SKIP should suppress a duplicate stale card
     db.add_candidate(None, source="slack", source_id="C1:1", title="Close ENG-SKIP", signal="done",
                      kind="close", target_issue="ENG-SKIP")
-    # Existing snoozed card targeting ENG-SNOOZE should also suppress a duplicate stale card
-    _, snoozed_id = db.add_candidate(None, source="linear", source_id="stale:ENG-SNOOZE:2026-11-09",
-                                     title="ENG-SNOOZE: Old", signal="stale_close", kind="stale",
-                                     target_issue="ENG-SNOOZE")
-    db.snooze(snoozed_id, "2026-11-25")
 
     issues = [
         _issue("ENG-SKIP", "Already in inbox", updated_at="2026-09-01T00:00:00Z"),
-        _issue("ENG-SNOOZE", "Snoozed", updated_at="2026-09-01T00:00:00Z"),
         _issue("ENG-SLIP", "Slipping issue", updated_at="2026-11-15T00:00:00Z", due_date="2026-11-20"),
     ]
     for idx in range(1, 7):
@@ -150,9 +144,9 @@ def test_sync_stale_orders_caps_dedups_and_handles_decided_cards_on_force():
     assert added == stale.MAX_STALE_CARDS
     assert db.get_meta("stale_sweep_week") == "2026-11-16"
 
-    pending = [c for c in db.list_candidates("pending", today="2026-11-16") if c["kind"] == "stale"]
+    pending = [c for c in db.list_candidates("pending") if c["kind"] == "stale"]
     targets = [c["target_issue"] for c in pending]
-    assert "ENG-SKIP" not in targets and "ENG-SNOOZE" not in targets
+    assert "ENG-SKIP" not in targets
     assert "ENG-SLIP" in targets
     for idx in range(1, 7):
         assert f"ENG-A{idx}" in targets
@@ -164,7 +158,7 @@ def test_sync_stale_orders_caps_dedups_and_handles_decided_cards_on_force():
         db.decide(c["id"], "dropped", drop_reason="other")
     assert stale.sync_stale(settings, db, None, issues, slips=slips, now=now) == 0
     assert stale.sync_stale(settings, db, None, issues, slips=slips, now=now, force=True) == 3
-    next_targets = {c["target_issue"] for c in db.list_candidates("pending", today="2026-11-16") if c["kind"] == "stale"}
+    next_targets = {c["target_issue"] for c in db.list_candidates("pending") if c["kind"] == "stale"}
     assert next_targets == {"ENG-B4", "ENG-B5", "ENG-B6"}
     assert stale.sync_stale(settings, db, None, issues, slips=slips, now=now, force=True) == 0
 
