@@ -4,15 +4,18 @@
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
 import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, Initiative, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
-import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
+import { CATEGORIES, CATEGORY_NAME } from "./avatars";
+import type { Category } from "./avatars";
+import { clockText, daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
+import { clock, hourLabel, num, usd } from "./locale";
 import { agentTools } from "./start";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
 import type { UsageEvent } from "./usage";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
-import { DEFAULT_WORKDAY, clock12, formatDuration, formatHM, parseHM } from "./workday";
+import { DEFAULT_WORKDAY, formatDuration, formatHM, parseHM } from "./workday";
 
 export interface SettingsCtx {
   rerender: () => void;              // this page
@@ -66,7 +69,7 @@ export function currentNotifications(): NotificationSettings | null {
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
   return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true, todo_state: "Todo",
-    waiting_state: "Pending", done_state: "Done", followup_days: 3, default_priority: 4 };
+    waiting_state: "Pending", done_state: "Done", followup_days: 3, default_priority: 4, label_types: {} };
 }
 
 let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
@@ -140,10 +143,6 @@ function setSelect(key: string, label: string, value: string | number, options: 
 
 const CONNECTORS_URL = "https://claude.ai/settings/connectors";
 
-export function hourLabel(h: number): string {
-  return `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
-}
-
 /** The section of a saved setting, by its ``save`` key. */
 function sectionEvent(key: string): UsageEvent {
   if (/^(sides|about-me|slack-groups)$/.test(key)) return "settings_you";
@@ -152,7 +151,8 @@ function sectionEvent(key: string): UsageEvent {
   if (/^(linear|prompt-team)$/.test(key)) return "settings_linear";
   if (/^(schedule|workday|weekly-cap|install)$/.test(key)) return "settings_schedule";
   if (key === "notifications") return "settings_notifications";
-  if (/^(repo-|prompt-(code|review|chat)$)/.test(key)) return "settings_start";
+  if (key === "periscope-url") return "settings_tools";
+  if (/^(repo-|session-comment$|prompt-(code|review|chat)$)/.test(key)) return "settings_start";
   return "settings_sources";       // src-…, meeting-prep, and the prompt of a source or of every source
 }
 
@@ -230,36 +230,37 @@ function card(id: string, title: string, hint: string, right: Node | "", ...body
 }
 
 // ---- you ----------------------------------------------------------------------------------------
-const youDrafts: Record<string, string> = {};    // a You box as typed, until it is saved
+const textDrafts: Record<string, string> = {};    // a text field as typed, until it is saved
+
+/** One line of text, saved with ↵ or Save. */
+function textField(ctx: SettingsCtx, key: string, label: string, sub: Node, value: string, placeholder: string,
+                   send: (text: string) => Promise<AppSettings>): HTMLElement {
+  const submit = () => void save(key, ctx, async () => {
+    const saved = await send(box.value);
+    delete textDrafts[key];
+    return saved;
+  }, `${label} saved`);
+  const box = h("input", {
+    type: "text", class: "set-input set-about", value: textDrafts[key] ?? value, "aria-label": label, "data-edit": key,
+    placeholder, readOnly: busy === key,
+    oninput: () => { textDrafts[key] = box.value; },
+    onkeydown: (e: KeyboardEvent) => {
+      // keyCode 229: WebKit's Enter that commits an IME composition, with isComposing false.
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
+    },
+  });
+  return h("div", { class: "set-start-part" },
+    h("div", { class: "set-label" }, label),
+    sub,
+    h("div", { class: "set-row-inline" }, box, h("button", {
+      type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": `Save ${label}`, onclick: submit,
+      "data-focus": `save-${key}`,
+    }, busy === key ? "Saving…" : "Save")));
+}
 
 function youSection(ctx: SettingsCtx): HTMLElement {
   const name = ctx.meta()?.viewer_name;
   const slackPrompt = data!.sources.find((s) => s.key === "slack")?.prompt;
-  // One line of text, saved with ↵ or Save.
-  const field = (key: string, label: string, sub: Node, value: string, placeholder: string,
-                 send: (text: string) => Promise<AppSettings>) => {
-    const submit = () => void save(key, ctx, async () => {
-      const saved = await send(box.value);
-      delete youDrafts[key];
-      return saved;
-    }, `${label} saved`);
-    const box = h("input", {
-      type: "text", class: "set-input set-about", value: youDrafts[key] ?? value, "aria-label": label, "data-edit": key,
-      placeholder, readOnly: busy === key,
-      oninput: () => { youDrafts[key] = box.value; },
-      onkeydown: (e: KeyboardEvent) => {
-        // keyCode 229: WebKit's Enter that commits an IME composition, with isComposing false.
-        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
-      },
-    });
-    return h("div", { class: "set-start-part" },
-      h("div", { class: "set-label" }, label),
-      sub,
-      h("div", { class: "set-row-inline" }, box, h("button", {
-        type: "button", class: "ghost small-btn", disabled: busy === key, "aria-label": `Save ${label}`, onclick: submit,
-        "data-focus": `save-${key}`,
-      }, busy === key ? "Saving…" : "Save")));
-  };
   const sides = data!.sides;
   const setSides = (change: Partial<Sides>, done: string) =>
     void save("sides", ctx, async () => { const s = await api.setSides(change); ctx.metaChanged(); return s; }, done);
@@ -321,9 +322,9 @@ function youSection(ctx: SettingsCtx): HTMLElement {
         + "in Claude Code's session files on this Mac; only matched Linear issue IDs are sent to Linear to look up each ticket, and prompt text stays on the Mac"),
       side("weekly_checkin", "Weekly check-in", "a weekly summary drafted by each afternoon wrap-up, shaped by your sides and grouped by a Linear initiative or by project"),
       initiativeRow()),
-    field("about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
+    textField(ctx, "about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
-    field("slack-groups", "Slack groups", data!.slack_groups.length && slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
+    textField(ctx, "slack-groups", "Slack groups", data!.slack_groups.length && slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
       ? h("p", { class: "set-sub set-warn" }, "You changed the Slack prompt, and it leaves out this list. "
         + "The sweep does not read what is sent to these groups. To fix this, open Sources → Slack → Prompt.")
       : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. "
@@ -344,14 +345,16 @@ function teamRuleRow(ctx: SettingsCtx): HTMLElement {
       onclick: () => openPrompt("team", "Team rule", rule, ctx) }, "Edit rule"));
 }
 
+let newLabel = "";                   // the Label types field's text, kept across re-renders
+
 function linearSection(ctx: SettingsCtx): HTMLElement {
   const l = data!.linear;
   if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
-    // The statuses, projects and client labels follow the team, the cards' team field follows the other teams, and
-    // Mark done and an unticked sub-issue follow the status pickers.
-    if (Object.keys(change).some((k) => /_(keys?|state)$/.test(k))) await ctx.metaChanged();
+    // The statuses, projects and client labels follow the team, the cards' team field follows the other teams, Mark done
+    // and an unticked sub-issue follow the status pickers, and an issue's type follows the label types.
+    if (Object.keys(change).some((k) => /_(keys?|state|types)$/.test(k))) await ctx.metaChanged();
     return saved;
   }, done);
   const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
@@ -393,6 +396,20 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
       inUse === saved ? "" : h("p", { class: "set-sub set-warn" },
         `Your team cannot use ${saved} here, so TodoHub uses ${inUse ?? "no status"}. Pick one.`)));
   };
+  const types = Object.entries(l.label_types).sort(([a], [b]) => a.localeCompare(b));
+  const typeOptions = CATEGORIES.map((c): [string, string] => [c, CATEGORY_NAME[c]]);
+  const setType = (label: string, type: string) =>
+    set({ label_types: { ...l.label_types, [label]: type as Category } }, `${label}: ${CATEGORY_NAME[type as Category]}.`);
+  const typeRow = ([label, type]: [string, Category]) => h("div", { class: "set-team" }, h("span", {}, label),
+    h("span", {}, setSelect("linear", `Type of ${label}`, type, typeOptions, (v) => setType(label, v))),
+    h("button", { type: "button", class: "link-btn", disabled: busy === "linear", "aria-label": `Remove ${label}`,
+      onclick: () => set({ label_types: Object.fromEntries(types.filter(([other]) => other !== label)) }, `${label} removed.`) }, "Remove"));
+  const addType = (type: string) => {
+    const label = newLabel.trim().toLowerCase();
+    if (!label) { ctx.toast("Type the label first."); ctx.rerender(); return; }
+    newLabel = "";
+    setType(label, type);
+  };
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
     teams ? part("Team", "Approve puts new issues here, assigned to you.",
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
@@ -433,7 +450,13 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
     part("A task with no date", "Due today shows late in Linear the next day if it is not done.",
       setSelect("linear", "Due date of a task with no date", l.due_today ? "today" : "none",
         [["today", "Due the day you approve it"], ["none", "No due date"]],
-        (v) => set({ due_today: v === "today" }, "Saved."))));
+        (v) => set({ due_today: v === "today" }, "Saved."))),
+    part("Label types", "The type that a label gives an issue, before TodoHub looks at the title. Bug, Feature and Improvement are Code unless they are here.",
+      h("div", {}, types.length ? h("div", { class: "set-teams" }, ...types.map(typeRow)) : "",
+        h("div", { class: "set-row-inline" },
+          h("input", { type: "text", class: "set-input", value: newLabel, placeholder: "data quality", maxLength: 80,
+            "aria-label": "A Linear label", "data-edit": "new-label", oninput: (e: Event) => { newLabel = (e.target as HTMLInputElement).value; } }),
+          setSelect("linear", "Type of the new label", "", [["", "Add with a type…"], ...typeOptions], addType)))));
 }
 
 // ---- appearance ---------------------------------------------------------------------------------
@@ -480,8 +503,6 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
   const d = data!.daylight;
   const loc = daylightLocation();
   const sun = sunTimes(new Date(), loc.lat, loc.lon);
-  const fmt = (m: number) => new Date(new Date().setHours(0, Math.round(m), 0, 0))
-    .toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const place = h("input", { type: "text", class: "set-input", value: d.place, placeholder: "Springfield, IL", "aria-label": "Place name" });
   const lat = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-90", max: "90",
     value: d.latitude ?? "", placeholder: "39.78", "aria-label": "Latitude" });
@@ -518,7 +539,7 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
     h("div", { class: "set-row-inline" }, place, lat, lon, saveBtn, clear),
     h("div", { class: "set-sub" },
       loc.fromTimeZone ? `Now: ${loc.place}, from your Mac's time zone. ` : `Now: ${loc.place}. `,
-      sun ? `Sunrise ${fmt(sun.rise)} · sunset ${fmt(sun.set)} today.` : ""));
+      sun ? `Sunrise ${clockText(sun.rise)} · sunset ${clockText(sun.set)} today.` : ""));
 }
 
 // ---- sweep agent --------------------------------------------------------------------------------
@@ -704,7 +725,7 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
 
   const capNote = provider === "antigravity" && data!.cost.weekly_cap != null
     ? h("p", { class: "set-sub set-note" },
-        `Your $${data!.cost.weekly_cap}/week Claude cap doesn't apply to Antigravity (it doesn't report USD spend).`)
+        `Your $${num(data!.cost.weekly_cap)}/week Claude cap doesn't apply to Antigravity (it doesn't report USD spend).`)
     : "";
 
   let banner: HTMLElement | "" = "";
@@ -751,7 +772,14 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
 
   return card("agent", "Sweep agent",
     "Runs sweeps, daily plans, midday notes, wrap-ups, capture and Block time. Sweeps are always read-only.",
-    recheckBtn, cards, statusErrNote, bar, capNote, banner);
+    recheckBtn, cards, statusErrNote, bar, capNote, banner,
+    textField(ctx, "agent-path", "Claude Code path", h("p", { class: "set-sub" }, "The full path that ", h("code", {}, "which claude"),
+      " prints in Terminal. Empty: TodoHub finds Claude Code itself, also on the PATH of your login shell. ↵ saves."),
+      agent.claude_path === "claude" ? "" : agent.claude_path, "claude", async (path) => {
+        const saved = await api.setAgent({ claude_path: path });
+        loadAgentStatus(ctx);
+        return saved;
+      }));
 }
 
 // ---- sources ------------------------------------------------------------------------------------
@@ -1050,7 +1078,7 @@ function halfHourOptions(fromHour: number, toHour: number, include?: string): [s
   const vals = new Set<string>();
   for (let m = fromHour * 60; m <= toHour * 60; m += 30) vals.add(formatHM(m));
   if (include) vals.add(include);
-  return [...vals].sort().map((hm) => [hm, clock12(hm)]);
+  return [...vals].sort().map((hm) => [hm, clock(hm)]);
 }
 
 function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
@@ -1087,19 +1115,19 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     h("div", { class: "set-f" }, h("label", {}, "Cap"),
       setSelect("weekly-cap", "Weekly cap", cost.weekly_cap ?? 0,      // a cap set another way joins the choices
         [[0, "No weekly cap"], ...[...new Set([10, 20, 30, 50, 75, 100, cost.weekly_cap ?? 0])].filter(Boolean)
-          .sort((a, b) => a - b).map((v): [number, string] => [v, `$${v} a week`])],
+          .sort((a, b) => a - b).map((v): [number, string] => [v, `$${num(v)} a week`])],
         (v) => void save("weekly-cap", ctx, () => api.setWeeklyCap(Number(v) || null),
-          Number(v) ? `Weekly cap: $${v}. Sweeps pause when this week's runs cost that much.` : "No weekly cap.")
+          Number(v) ? `Weekly cap: $${num(Number(v))}. Sweeps pause when this week's runs cost that much.` : "No weekly cap.")
           .then(ctx.weeklyCapChanged))),
     h("div", { class: "set-sub" }, `${s.hours.length * (s.days === "weekdays" ? 5 : 7)} runs a week.`),
     h("div", { class: "set-sub", title: "Every TodoHub run since Monday: sweeps, captures, plans, notes, wrap-ups, "
       + "Block time and session names. The cost is Claude Code's figure at Anthropic's public prices: what you pay depends on your Claude plan. "
       + "Antigravity reports no cost." },
-      `This week: $${cost.week_usd.toFixed(2)}${cost.weekly_cap ? ` of $${cost.weekly_cap}` : ""}.`));
+      `This week: ${usd(cost.week_usd)}${cost.weekly_cap ? ` of $${num(cost.weekly_cap)}` : ""}.`));
 
   const cols = Array.from({ length: s.end - s.start + 1 }, (_, n) => s.start + n);
   const grid = h("div", { class: "set-week", style: `grid-template-columns: 30px repeat(${cols.length}, minmax(0, 1fr))` },
-    h("span"), ...cols.map((c) => h("span", { class: "set-week-h" }, String(c % 12 || 12))),
+    h("span"), ...cols.map((c) => h("span", { class: "set-week-h" }, String(parseInt(hourLabel(c))))),
     ...DAYS.flatMap((day, n) => {
       const weekday = n < 5;
       const runs = weekday || s.days === "every day";
@@ -1191,7 +1219,14 @@ function toolsSection(ctx: SettingsCtx): HTMLElement {
       .filter((t) => data!.sides.dev_tools || t.key === "claude-desktop").map((t) =>       // You → Dev tools
       h("div", { class: `set-tool${t.on ? "" : " off"}` }, toolIcon(t.on),
         h("div", {}, h("div", { class: "set-src-name" }, t.name), h("div", { class: "set-sub" }, t.on ? `On · ${t.shows}` : t.off)),
-        h("span", { class: "set-sub" }, t.on ? t.prompts : "")))));
+        h("span", { class: "set-sub" }, t.on ? t.prompts : "")))),
+    data!.sides.dev_tools ? textField(ctx, "periscope-url", "Periscope URL",
+      h("p", { class: "set-sub" }, "Where periscope listens on this Mac. It turns on Start in periscope. Empty: off. ↵ saves."),
+      data!.start.periscope_url, "http://127.0.0.1:17374", async (url) => {
+        const saved = await api.setPeriscope(url);
+        void ctx.metaChanged();
+        return saved;
+      }) : "");
 }
 
 // ---- repos and prompts --------------------------------------------------------------------------
@@ -1293,6 +1328,15 @@ function startSection(ctx: SettingsCtx): HTMLElement {
     dev ? promptField("code", "Code prompt", "What an agent gets when you start it on an issue.", ctx) : "",
     dev ? promptField("review", "Review prompt",
       "What an agent gets when you start it on a pull request. {pr} becomes the PR's link. For a PR with no Linear issue, each sentence that names {identifier}, {title} or {url} is left out.", ctx) : "",
+    dev ? h("div", { class: "set-start-part" },
+      h("div", { class: "set-label" }, "Session comment"),
+      h("p", { class: "set-sub" }, "Start in periscope and Start in Claude Code add a comment to the Linear issue: the start time, the email of the "
+        + "Claude account and the session ID. Off: only this Mac keeps the session, and Resume in periscope still offers it."),
+      h("label", { class: "set-row-inline" },
+        h("input", { type: "checkbox", class: "set-check", checked: s.session_comment, disabled: busy === "session-comment",
+          onchange: () => void save("session-comment", ctx, () => api.setSessionComment(!s.session_comment),
+            s.session_comment ? "A start adds no comment." : "A start adds a comment to the issue.") }),
+        "Add a comment to the issue")) : "",
     promptField("chat", "Chat prompt", "What a new chat gets, for an agent tool that opens a chat. It cannot start with /.", ctx));
 }
 
@@ -1302,10 +1346,7 @@ const NOTIFY_MODES: [NotificationMode, string][] = [
   ["digest", "One daily digest"],
   ["off", "Off"],
 ];
-const DIGEST_HOURS: [number, string][] = Array.from({ length: 16 }, (_, i) => {
-  const hr = i + 6;
-  return [hr, hourLabel(hr)];
-});
+const DIGEST_HOURS = Array.from({ length: 16 }, (_, i) => i + 6);
 
 function notificationsSection(ctx: SettingsCtx): HTMLElement {
   const n = data!.notifications;
@@ -1344,7 +1385,7 @@ function notificationsSection(ctx: SettingsCtx): HTMLElement {
                 const hr = Number((e.target as HTMLSelectElement).value);
                 set({ digest_hour: hr }, `Daily digest at ${hourLabel(hr)}.`);
               },
-            }, ...DIGEST_HOURS.map(([v, text]) => h("option", { value: String(v), selected: v === n.digest_hour }, text)))),
+            }, ...DIGEST_HOURS.map((v) => h("option", { value: String(v), selected: v === n.digest_hour }, hourLabel(v))))),
           h("p", { class: "set-sub set-notify-note" }, "One Mac notification a day with your Inbox count, urgent tasks, and any failing sources."))
       : h("p", { class: "set-sub set-notify-body" }, "No Mac notifications. The menu bar still shows your Inbox count.");
 

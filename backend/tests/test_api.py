@@ -2004,7 +2004,8 @@ def test_settings_linear_takes_only_teams_linear_has(env):
     linear = client.put("/api/settings/linear", json={"team_key": "ME"}).json()["linear"]
     assert linear == {"team_key": "ME", "other_team_keys": ["LEAD"], "quote_excerpt": True, "due_today": True,
                       "todo_state": "Todo", "waiting_state": "Pending", "done_state": "Done", "followup_days": 3,
-                      "default_priority": 4}
+                      "default_priority": 4,
+                      "label_types": {}}
     assert load_settings().team_key == "ME"          # settings.json wins over config.toml
 
 

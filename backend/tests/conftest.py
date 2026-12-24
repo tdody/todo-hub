@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from todohub import claude_desktop, cursor, hours
+from todohub import claude_code, claude_desktop, cursor, hours
 from todohub.linear import TeamMeta
 
 
@@ -24,7 +24,8 @@ def new_york_time(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_claude_desktop_or_cursor(monkeypatch):
-    """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript."""
+    """Claude Desktop and Cursor are not installed, unless a test says so: no test runs osascript or your login shell."""
+    monkeypatch.setattr(claude_code, "find_in_login_shell", lambda: None)
     monkeypatch.setattr(claude_desktop, "is_installed", lambda: False)
     monkeypatch.setattr(cursor, "is_installed", lambda: False)
 

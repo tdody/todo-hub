@@ -15,6 +15,11 @@ export async function startTab(): Promise<string | null> {
   return inTauri() ? invoke<string | null>("start_tab").catch(() => null) : null;
 }
 
+/** The Mac's region and clock as a language tag, for locale.ts. */
+export async function macLocale(): Promise<string | null> {
+  return inTauri() ? invoke<string | null>("mac_locale").catch(() => null) : null;
+}
+
 export function onDesktopEvent(name: "capture" | "run-now", handler: () => void) {
   if (inTauri()) void listen(name, handler).catch(() => undefined);
 }

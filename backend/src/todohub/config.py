@@ -5,7 +5,8 @@ Everything lives in one folder, ``~/Library/Application Support/TodoHub`` on mac
 
     config.toml      settings you can edit
     settings.json    what the app's Settings page changed (sources, schedule, Daylight place,
-                     the repos and prompts);
+                     the repos and prompts, the session comment, the label types, the Claude Code
+                     path, the periscope URL);
                      it wins over config.toml for those keys
     todohub.db       SQLite: candidate queue, runs, source status
     sweep/           the folder Claude Code runs in (so no repo .mcp.json is picked up)
@@ -21,6 +22,8 @@ import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .categories import CATEGORIES
 
 KEYRING_SERVICE = "todohub"
 KEYRING_LINEAR = "linear-api-key"
@@ -88,7 +91,7 @@ missions_initiative = ""   # Linear initiative name or id for the weekly check-i
 
 [sweep]
 agent = "claude"           # "claude" (Claude Code) or "antigravity" (Antigravity CLI)
-claude_path = "claude"     # full path if launchd can't find it, e.g. "/Users/you/.local/bin/claude"
+claude_path = "claude"     # full path if TodoHub can't find it, e.g. "/Users/you/.local/bin/claude"
 model = "sonnet"
 agy_path = "agy"           # full path if launchd can't find it, e.g. "/Users/you/.local/bin/agy"
 agy_model = "gemini-4-neon-medium"
@@ -228,6 +231,7 @@ class Settings:
     review_prompt: str = DEFAULT_REVIEW_PROMPT
     chat_prompt: str = DEFAULT_CHAT_PROMPT
     repos: list[str] = field(default_factory=list)     # Start in Claude Code's repos: absolute top folders
+    session_comment: bool = True   # Settings → Repos and prompts: a start adds a comment to the issue
     source_prompts: dict[str, str] = field(default_factory=dict)   # Settings → Sources: a source's own prompt
     replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each prompt replaced, at its save
     prompt_agents: dict[str, str] = field(default_factory=dict)    # Settings → Sources: agent that authored a prompt
@@ -373,7 +377,7 @@ def load_settings() -> Settings:
     s.followup_days = int(linear.get("followup_days", s.followup_days))
     s.default_priority = int(linear.get("default_priority", s.default_priority))
     s.missions_initiative = str(linear.get("missions_initiative", s.missions_initiative)).strip()
-    s.label_types = {k.lower(): v for k, v in linear.get("label_types", {}).items()}
+    s.label_types = _label_types(linear.get("label_types"))
     agent = sweep.get("agent")
     if isinstance(agent, str) and agent.strip() in VALID_AGENTS:
         s.agent = agent.strip()
@@ -585,6 +589,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         for key, low, high in (("followup_days", 1, FOLLOWUP_DAYS_MAX), ("default_priority", 0, 4)):
             if type(linear.get(key)) is int and low <= linear[key] <= high:
                 setattr(s, key, linear[key])
+        if "label_types" in linear:
+            s.label_types = _label_types(linear["label_types"])
     if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty
         s.about_me = data["about_me"].strip()
     if isinstance(data.get("meeting_prep"), bool):     # Settings → Sources → Calendar
@@ -603,6 +609,11 @@ def apply_overrides(s: Settings, data: dict) -> None:
         for key in ("code_prompt", "review_prompt", "chat_prompt"):
             if isinstance(start.get(key), str) and start[key].strip():
                 setattr(s, key, start[key])
+        if isinstance(start.get("session_comment"), bool):
+            s.session_comment = start["session_comment"]
+        url = start.get("periscope_url")
+        if isinstance(url, str) and (not url or is_periscope_url(url)):      # "" turns periscope off
+            s.periscope_url = url
     for section in ("source_prompts", "replaced_defaults"):
         prompts = data.get(section)
         if isinstance(prompts, dict):    # "" is a prompt reset to the default
@@ -612,6 +623,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         provider = agent.get("provider")
         if isinstance(provider, str) and provider in VALID_AGENTS:
             s.agent = provider
+        if isinstance(agent.get("claude_path"), str) and os.path.isabs(agent["claude_path"]):
+            s.claude_path = agent["claude_path"]
         models = agent.get("models")
         if isinstance(models, dict):
             claude_model = models.get("claude")
@@ -655,6 +668,22 @@ def source_state(s: Settings, key: str) -> str:
     if key in s.source_states:
         return s.source_states[key]
     return "on" if getattr(s, SOURCE_FIELDS[key][0]) else "removed"
+
+
+_PERISCOPE_URL = re.compile(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})/?")
+
+
+def is_periscope_url(url: str) -> bool:
+    """``url`` is a port on this Mac. Periscope has no sign-in, and a start sends it the issue and the prompt."""
+    m = _PERISCOPE_URL.fullmatch(url)
+    return bool(m) and 0 < int(m[1]) <= 65535
+
+
+def _label_types(value) -> dict[str, str]:
+    """Labels in lower case, each with its task type. An entry with an unknown type is left out."""
+    if not isinstance(value, dict):
+        return {}
+    return {k.strip().lower(): v for k, v in value.items() if k.strip() and v in CATEGORIES}
 
 
 def _percent(value, default: int) -> int:
