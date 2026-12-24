@@ -60,20 +60,20 @@ type KeyPress = Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey">;
 const PANE: KeyEvents = { e: "key_pane_title", E: "key_pane_description", S: "key_pane_sub_issue", C: "key_pane_comment",
   L: "key_pane_client", P: "key_pane_project", p: "key_pane_periscope", o: "key_pane_open" };
 const LIST: KeyEvents = { ...PANE, "⌘enter": "key_list_done", arrowleft: "key_list_fold", arrowright: "key_list_fold",
-  d: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
+  g: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
 const PAGE_KEYS: Record<string, KeyEvents> = {
   inbox: { ...arrows("key_inbox_move"), a: "key_inbox_approve", "⌘enter": "key_inbox_approve", d: "key_inbox_drop",
     m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
   today: { ...PANE, ...arrows("key_today_move"), x: "key_today_check", "⌘enter": "key_today_done",
-    m: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", d: "key_today_date", a: "key_today_add",
+    M: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", D: "key_today_date", a: "key_today_add",
     o: "key_today_open", w: "key_today_wrap", v: "key_today_sort" },
   client: LIST,
   internal: LIST,
   calendar: { ...PANE, ...arrows("key_calendar_move"), "[": "key_calendar_date", "]": "key_calendar_date", "{": "key_calendar_date",
     "}": "key_calendar_date", v: "key_calendar_view", enter: "key_calendar_open", "⌘enter": "key_calendar_done" },
   pulls: { ...arrows("key_pulls_move"), 1: "key_pulls_view", " ": "key_pulls_open", enter: "key_pulls_open", o: "key_pulls_github",
-    l: "key_pulls_issue", g: "key_pulls_group", x: "key_pulls_hide", p: "key_pulls_periscope" },
-  insights: { 1: "key_insights_side", "[": "key_insights_range", "]": "key_insights_range", arrowleft: "key_insights_week",
+    l: "key_pulls_issue", g: "key_pulls_group", h: "key_pulls_hide", p: "key_pulls_periscope" },
+  insights: { 1: "key_insights_side", ",": "key_insights_range", ".": "key_insights_range", arrowleft: "key_insights_week",
     arrowright: "key_insights_week", enter: "key_insights_week" },
 };
 const EVERY_PAGE: KeyEvents = { "⌘1": "key_tab", "⌘,": "key_tab", c: "key_capture", "/": "key_filter", "⌘z": "key_undo",

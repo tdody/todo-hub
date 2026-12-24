@@ -3895,7 +3895,7 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
       waiting ? actButton("Copy nudge", "n", () => void copyDraft(i, nudgeText(i), false), true) : "",
       actButton("Mark done", "⌘↵", () => void markDone(i, ctx), !waiting),
       block,
-      actButton(`Move to ${dayShort(b.next_day)}`, "m", () => void moveToTomorrow(i, false))),
+      actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", () => void moveToTomorrow(i, false))),
     ...stageBody(i, true),
     upNext(i, ctx),
   ];
@@ -3915,8 +3915,8 @@ function wrapStage(i: Issue, ctx: TodayCtx): Child[] {
   const decided = outcome(i, b, a);
   const buttons: Record<string, (primary: boolean) => HTMLElement> = {
     close: (p) => actButton("Mark done", "⌘↵", () => void markDone(i, ctx), p),
-    carry: (p) => actButton(`Move to ${dayShort(b.next_day)}`, "m", () => void moveToTomorrow(i, true), p),
-    move: (p) => actButton(`Set due ${shortDay(a!.move_to!)}`, "d", () => void setClaudeDate(i, a!.move_to!), p),
+    carry: (p) => actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", () => void moveToTomorrow(i, true), p),
+    move: (p) => actButton(`Set due ${shortDay(a!.move_to!)}`, "⇧D", () => void setClaudeDate(i, a!.move_to!), p),
     ask: (p) => actButton("Copy message", "n", () => void copyDraft(i, a!.message ?? "", true), p),
   };
   return [
@@ -3938,8 +3938,8 @@ function offStage(i: Issue, ctx: TodayCtx): Child[] {
   const pick = planPick(b, i);
   const decided = outcome(i, b, a);
   const step = !a || decided ? ""
-    : a.action === "move" ? actButton(`Set due ${shortDay(a.move_to!)}`, "d", () => void setClaudeDate(i, a.move_to!), true)
-    : a.action === "clear_date" ? actButton("Clear the date", "d", () => void setClaudeDate(i, null), true)
+    : a.action === "move" ? actButton(`Set due ${shortDay(a.move_to!)}`, "⇧D", () => void setClaudeDate(i, a.move_to!), true)
+    : a.action === "clear_date" ? actButton("Clear the date", "⇧D", () => void setClaudeDate(i, null), true)
     : actButton("Copy message", "n", () => void copyDraft(i, a.message ?? "", true), true);
   const fit = pick?.minutes ? fitFor(pick.minutes, b.agenda, b.day) : null;
   return [
@@ -4102,9 +4102,10 @@ function todayKey(e: KeyboardEvent): boolean {
   if (e.key === "w" && todayMoment(b) === "wrapup" && !wrapTime(b)) { e.preventDefault(); wrapMyDay(b); return true; }
   if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); stepTodaySel(1); return true; }
   if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); stepTodaySel(-1); return true; }
-  if (!["m", "b", "n", "d", "a", "o"].includes(e.key)) return false;
+  const key = e.shiftKey ? `⇧${e.key.toUpperCase()}` : e.key.toLowerCase();      // as the buttons write it
+  if (!["⇧M", "b", "n", "⇧D", "a", "o"].includes(key)) return false;
   const button = [...document.querySelectorAll<HTMLButtonElement>(".td-st .td-btn, .td-st .td-open")]
-    .find((el) => el.querySelector("kbd")?.textContent === e.key);
+    .find((el) => el.querySelector("kbd")?.textContent === key);
   if (!button || button.disabled) return false;
   e.preventDefault();
   button.click();
@@ -4363,14 +4364,14 @@ function displayTriggerWithFilter(section: DisplaySection, hasMilestones: boolea
   const anchor = h("span", { class: "ds-anchor" },
     h("button", {
       type: "button", class: "ds-trigger", "aria-expanded": String(state.displayOpen), "aria-haspopup": "dialog",
-      "data-focus": "ds-trigger", title: "Display and sort options (d)",
+      "data-focus": "ds-trigger", title: "Display and sort options (g)",
       onclick: () => { state.displayOpen = !state.displayOpen; render(); },
     },
       displayIcon(["M2.5 4.5h11", "M2.5 8h11", "M2.5 11.5h11", "M5.5 3v3", "M10.5 6.5v3", "M7 10v3"], 14),
       h("span", {}, "Display"),
       sum ? h("span", { class: "ds-sum" }, `· ${sum}`) : "",
       customized ? h("span", { class: "ds-dot", title: "Customized from default" }) : "",
-      h("kbd", {}, "d")),
+      h("kbd", {}, "g")),
     state.displayOpen ? renderDisplayPopover(section, hasMilestones, backlogCount) : "");
   const frag = document.createDocumentFragment();
   frag.append(anchor, filter);
@@ -5358,8 +5359,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     id: "today", title: "Today",
     items: [
-      ["⌘↵ · m · b", "Mark done · move to tomorrow · block time"],
-      ["n · d · a · o", () => `Copy message · ${agentName()}'s due date · add to Today · open in Linear`],
+      ["⌘↵ · ⇧M · b", "Mark done · move to tomorrow · block time"],
+      ["n · ⇧D · a · o", () => `Copy message · ${agentName()}'s due date · add to Today · open in Linear`],
       ["x · ↵", "Morning cover: check suggestion · start day"],
       ["w", "Evening wrap-up: move open items to next day"],
       ["v", "Cycle sort (urgency → status → client/project)"],
@@ -5374,7 +5375,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["⇧L · ⇧P", "Pick client · pick project"],
       ["↵ · esc", "Open focused sub-issue · back to parent"],
       ["→ / ←", "Expand / collapse sub-issues (← on sub-issue selects parent)"],
-      ["d", "Display and sort options"],
+      ["g", "Display and sort options"],
       ["v", "Switch grouping (default ↔ status)"],
       ["p", "Start the Sweep agent on the issue in periscope", () => !!state.meta?.periscope],
     ],
@@ -5393,7 +5394,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       ["1 – 5", "Switch view segment", () => currentSides().dev_tools],
       ["Space · o · l", "Expand row · open in GitHub · open Linear issue", () => currentSides().dev_tools],
-      ["g · x", "Group by client/project · hide PR locally", () => currentSides().dev_tools],
+      ["g · h", "Group by client/project · hide PR locally", () => currentSides().dev_tools],
       ["p", "Open or start the Sweep agent in periscope", () => !!state.meta?.periscope || reviewTargets(state.meta).length > 0],
     ],
   },
@@ -5401,7 +5402,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     id: "insights", title: "Insights",
     items: [
       ["1 – 3", "All · Client · Internal", () => currentSides().client_side],
-      ["[ ]", "Earlier · later range"],
+      [", · .", "Earlier · later range"],
       ["← → · enter", "On a chart week: other weeks · its digest"],
     ],
   },
@@ -5697,14 +5698,17 @@ function pressKey(e: KeyboardEvent): true | void {
     case "x": if (c) toggleSelect(c.id); break;
     case "R": if (!e.shiftKey || !c || !makesNewIssue(c)) return; void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
-    case "d":
+    case "g":
       if (issueList) {
         e.preventDefault();
         state.displayOpen = !state.displayOpen;
         render();
         if (state.displayOpen) document.querySelector<HTMLElement>('[data-focus="ds-group"]')?.focus({ preventScroll: true });
         else document.querySelector<HTMLElement>('[data-focus="ds-trigger"]')?.focus({ preventScroll: true });
-      } else if (c && c.kind === "stale") { void drop(c, "other"); }
+      }
+      break;
+    case "d":
+      if (c && c.kind === "stale") { void drop(c, "other"); }
       else if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
       else if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.reason-menu"); if (m) m.open = true; }
       break;

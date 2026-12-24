@@ -323,8 +323,8 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
     h("td", { class: "cm" }, commentsCell(p.comments, p.open_threads)),
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
     h("td", { class: "up r", title: when(p.updated_at) }, ago(since(p.updated_at)),
-      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: st.sel === key ? "0" : "-1", "aria-keyshortcuts": "x",
-        "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (x). Nothing changes on GitHub.` },
+      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: st.sel === key ? "0" : "-1", "aria-keyshortcuts": "h",
+        "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (h). Nothing changes on GitHub.` },
         icon("no"))));
   return open ? [row, detailRow(p, u)] : [row];
 }
@@ -595,7 +595,7 @@ function panel(): HTMLElement {
       : h("div", { class: "empty pr-empty" }, ...empty),
     hiddenList(),
     rows && h("p", { class: "pr-hint" }, kbd("j"), kbd("k"), " move · ", kbd("Space"), " opens or closes · ",
-      showsReview() && kbd("p"), showsReview() && " review · ", showsHide() && kbd("x"), showsHide() && " hide · ", kbd("o"), " GitHub · ",
+      showsReview() && kbd("p"), showsReview() && " review · ", showsHide() && kbd("h"), showsHide() && " hide · ", kbd("o"), " GitHub · ",
       showsPeriscope() && kbd("p"), showsPeriscope() && " periscope · ",
       kbd("l"), " Linear · ", side === "mine" && kbd("g"), side === "mine" && " groups · ",
       kbd("1"), "–", kbd(String(VIEWS[side].length)), " pick a view · ", kbd("?"), " all keys"));
@@ -998,7 +998,7 @@ export function pullsKey(e: KeyboardEvent): boolean {
       if (!showsReview()) return false;
       act("review", prOf(st.sel));
       return true;
-    case "x":
+    case "h":
       if (!showsHide()) return false;
       if (!e.repeat) act("hide", prOf(st.sel));      // holding the key must not hide the next rows too
       return true;
