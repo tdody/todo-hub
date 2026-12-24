@@ -253,7 +253,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 ///   TodoHub action. A stock Undo item would take ⌘Z before the page could see it.
 /// - View → Reload (⇧⌘R) restarts the backend and reloads the window, so a code change on
 ///   either side shows up without quitting. (Shift, as in Periscope: a menu shortcut is taken
-///   before the page sees the key.)
+///   before the page sees the key.) A release build has no View menu: its items are for work on TodoHub.
 fn build_app_menu(app: &tauri::App) -> tauri::Result<()> {
     let h = app.handle();
     let mut app_menu = SubmenuBuilder::new(h, "TodoHub").about(None).separator();
@@ -279,13 +279,16 @@ fn build_app_menu(app: &tauri::App) -> tauri::Result<()> {
         .paste()
         .select_all()
         .build()?;
-    let view = SubmenuBuilder::new(h, "View")
-        .item(&MenuItemBuilder::with_id("app-reload", "Reload").accelerator("Shift+CmdOrCtrl+R").build(h)?)
-        .item(&MenuItemBuilder::with_id("app-devtools", "Developer Tools").accelerator("Alt+CmdOrCtrl+I").build(h)?)
-        .build()?;
     let window = SubmenuBuilder::new(h, "Window").minimize().close_window().build()?;
-    let menu = MenuBuilder::new(h).items(&[&app_menu, &edit, &view, &window]).build()?;
-    app.set_menu(menu)?;
+    let mut menu = MenuBuilder::new(h).items(&[&app_menu, &edit]);
+    if cfg!(debug_assertions) {
+        let view = SubmenuBuilder::new(h, "View")
+            .item(&MenuItemBuilder::with_id("app-reload", "Reload").accelerator("Shift+CmdOrCtrl+R").build(h)?)
+            .item(&MenuItemBuilder::with_id("app-devtools", "Developer Tools").accelerator("Alt+CmdOrCtrl+I").build(h)?)
+            .build()?;
+        menu = menu.item(&view);
+    }
+    app.set_menu(menu.item(&window).build()?)?;
     Ok(())
 }
 

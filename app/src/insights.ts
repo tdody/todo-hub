@@ -263,12 +263,14 @@ function signalTable(a: ApprovalStats): Node {
 }
 
 // ---- runs ---------------------------------------------------------------------------------------
-async function showLog(run: Run) {
+/** A run's log, in a dialog, with why the run failed. A log can hold message text: it is only shown. */
+export async function showLog(run: Pick<Run, "id" | "error">) {
   try {
     const log = await api.runLog(run.id!);
-    modal(`Log: ${run.trigger} run ${run.id}`,
-      log.missing ? h("p", { class: "muted" }, "The log file is gone.")
-                  : h("pre", { class: "log" }, (log.truncated ? "…(start cut)\n" : "") + log.text));
+    api.count("run_log");
+    modal(`Log of run ${run.id}`, h("div", {}, run.error ? h("p", {}, run.error) : "",
+      log.missing ? h("p", { class: "muted" }, "There is no log file for this run. A run that stops early, or at its time limit, writes none.")
+                  : h("pre", { class: "log" }, (log.truncated ? "…(start cut)\n" : "") + log.text)));
   } catch (e) {
     modal("Log", h("p", {}, e instanceof ApiError ? e.message : String(e)));
   }

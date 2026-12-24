@@ -10,7 +10,7 @@ import {
   sortDirTooltip,
 } from "./display";
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
-import { countInsightsView, insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
+import { countInsightsView, insightsKey, insightsView, invalidateInsights, showLog, showSweepHistory } from "./insights";
 import { SIGNAL_NAME } from "./insights-signals";
 import { countPullsView, loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
 import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
@@ -309,6 +309,8 @@ async function loadTodayAndCheckOnCover(issueId: string, subtasks: Issue[]): Pro
   return on(issueId);
 }
 
+const logAction = (run: Run): ToastAction => ({ label: "Show log", run: () => void showLog(run) });
+
 async function loadRun() {
   const before = state.run.status;
   state.run = await api.latestRun();
@@ -319,7 +321,7 @@ async function loadRun() {
     briefReminders(true);
     const n = state.candidates.length;
     if (state.run.status === "ok") toast(`Sweep finished. ${n} task${n === 1 ? "" : "s"} to review.`);
-    else toast(`Sweep failed: ${state.run.error ?? "unknown error"}`, undefined, true);
+    else toast(`Sweep failed: ${state.run.error ?? "unknown error"}`, logAction(state.run), true);
   }
 }
 
@@ -3125,7 +3127,8 @@ function claudeBy(madeAt: string | null, run: Brief["plan_run"], label: string, 
       : h("button", { class: "td-redo", title: `${agentName()} reads your day again and writes this again (about a minute and a few cents)`,
           onclick: (e: Event) => redo(e.currentTarget as HTMLButtonElement) }, redoIcon(), label),
     running ? "" : h("span", {}, "about 1 min"),
-    run?.status === "error" && !running ? h("span", { class: "td-err" }, `The last run didn't finish: ${run.error ?? "see the sweep log"}`) : "");
+    run?.status === "error" && !running ? h("span", { class: "td-err" }, `The last run didn't finish: ${run.error ?? "see its log"} `,
+      h("button", { type: "button", class: "link-btn", onclick: () => void showLog(run) }, "Show log")) : "");
 }
 
 async function renote(btn?: HTMLButtonElement) {
@@ -5182,11 +5185,11 @@ async function submitCapture() {
           render();
           toast(`Added ${run.added} task${run.added === 1 ? "" : "s"} from the link`);
         } else {
-          toast(`Capture failed: ${run.error ?? "unknown error"}`, undefined, true);
+          toast(`Capture failed: ${run.error ?? "unknown error"}`, logAction(run), true);
         }
         return;
       }
-      if (Date.now() - started > 5 * 60_000) throw new ApiError("Capture is taking too long; check logs/capture-*.log");
+      if (Date.now() - started > 5 * 60_000) throw new ApiError("Capture is taking too long. When it ends, its log is in the sources popover → Sweep history.");
       await new Promise((r) => setTimeout(r, 2000));
     }
   } catch (e) {
@@ -5206,7 +5209,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["c / ⌥⌘T", "Capture a task (in app / from anywhere)"],
       ["/", "Filter the current list"],
       ["⌘Z", "Undo the last action (up to 10 min)"],
-      ["⌘R / ⇧⌘R", "Reload from Linear / restart app"],
+      ["⌘R", "Reload from Linear"],
       ["⌃⌘S", "Hide or show sidebar"],
       ["t / r", "Switch theme / Sources popover"],
       ["⌘+ · ⌘− · ⌘0", "Zoom in · out · 100%"],
@@ -5401,7 +5404,7 @@ function pressKey(e: KeyboardEvent): true | void {
     return;
   }
   // ⌘R reloads from Linear now: issues, labels, projects and statuses, and re-checks the Inbox.
-  // (It reloads every minute and when the window comes back anyway; ⇧⌘R restarts the app.)
+  // (It reloads every minute and when the window comes back anyway.)
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r") {
     e.preventDefault();
     toast("Reloading from Linear…");
