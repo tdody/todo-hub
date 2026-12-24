@@ -3691,7 +3691,7 @@ function launchMultiBlock(ctx: TodayCtx) {
   const { b } = ctx;
   const blockedIds = blockedIssueIds(state.today);
   const unblocked = ctx.sections.flatMap((s) => s.rows).filter((i) => isOpen(i) && !blockedIds.has(i.id));
-  if (!unblocked.length) { toast("Every open task on Today is already blocked."); return; }
+  if (!unblocked.length) { toast("Every open task on Today has a time block."); return; }
   openMultiBlockModal({
     tasks: unblocked.map((i) => ({
       id: i.id,
@@ -3732,7 +3732,7 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
         : `~${formatDuration(fit.plannedMinutes)} left · ${formatDuration(free)} free`
       : free !== null
         ? (free > 0 ? `${formatDuration(free)} free today` : "No free time left today")
-        : unblockedN ? `${plural(unblockedN, "task")} unblocked` : "";
+        : unblockedN ? `${plural(unblockedN, "task")} with no time block` : "";
     if (label || unblockedN > 0) {
       fitBar = h("div", { class: `td-fitbar n${!fit.fits ? " over" : ""}` },
         h("span", { class: "td-fitbar-text" }, label),
@@ -5222,7 +5222,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     id: "inbox", title: "Inbox",
     items: [
-      ["j / k / ↑ / ↓", "Next / previous candidate"],
+      ["j / k / ↑ / ↓", "Next / previous card"],
       ["a or ⌘↩", "Approve (or execute linked-card pick)"],
       ["d, then 1–6", "Drop with a reason"],
       ["m", "Linked card: pick Merge, then merge"],
