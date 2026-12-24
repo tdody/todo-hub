@@ -10,9 +10,9 @@ import {
   sortDirTooltip,
 } from "./display";
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
-import { insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
+import { countInsightsView, insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { SIGNAL_NAME } from "./insights-signals";
-import { loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
+import { countPullsView, loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
 import { inTauri, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
@@ -37,10 +37,12 @@ import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setu
 import { renderMarkdown } from "./markdown";
 import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
 import { drawSky, icon as skyIcon } from "./sky";
-import { calendarHead, calendarKey, calendarView, setupCalendar } from "./calendar";
+import { calendarHead, calendarKey, calendarView, countCalendarView, setupCalendar } from "./calendar";
 import { drawMoons } from "./moons";
 import type { Moon } from "./moons";
 import type { Box as SkyBox, SkyDay } from "./sky";
+import { keyEvent } from "./usage";
+import type { UsageEvent } from "./usage";
 
 applyTheme();
 import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
@@ -225,6 +227,7 @@ async function undo(entry?: UndoEntry) {
   undoing = true;
   try {
     const note = await entry.run();
+    api.count("undo");
     toast(`Undone: ${entry.done}`);
     if (note) toast(note);
   } catch (e) {
@@ -408,6 +411,8 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
     if (edit.steps) edit.steps = edit.steps.filter((s) => s.trim());
     if (edit.subtasks) edit.subtasks = edit.subtasks.filter((s) => s.title.trim());
     const { candidate, issue, subtasks, warnings, created_label } = await api.approve(c.id, edit);
+    if (!opts.quiet) api.count(opts.delegate ? "delegate" : `approve_${c.kind}`);
+    if (otherTeam(c, edit)) api.count("other_team");
     // Undo brings the card back with no date: keep a cleared date cleared, not today.
     await finishCandidateDecision(c, { quiet: opts.quiet, keepClearedDate: edit.due_date === null });
     // Other cards for this customer have the label now. If this reload fails, the next refresh catches up.
@@ -417,6 +422,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
     const added = new Set([issue.id, ...subtasks.map((s) => s.id)]);
     if (!opts.delegate) state.issues = [issue, ...subtasks, ...state.issues.filter((i) => !added.has(i.id))];
     const onToday = !!edit.for_today && !opts.delegate && await loadTodayAndCheckOnCover(issue.id, subtasks);
+    if (onToday) api.count("for_today");
     const extra = (subtasks.length ? ` with ${subtasks.length} subtask${subtasks.length === 1 ? "" : "s"}` : "")
       + (created_label ? ` and the client label ${created_label}` : "") + (onToday ? ", on Today" : "");
     const verb = c.kind === "close" ? "Closed" : c.kind === "comment" ? "Updated" : c.kind === "followup" ? "Followed up"
@@ -468,6 +474,7 @@ async function merge(c: Candidate) {
     const change = before ? mergeChanges(c, before) : { due: null, priority: null };
     const flags = { move_due_date: !!change.due && ch.moveDue, raise_priority: !!change.priority && ch.raisePriority };
     const { issue, subtasks, warnings } = await api.merge(c.id, edit, flags);
+    api.count("merge");
     state.drafts.delete(c.id);
     state.candidates = state.candidates.filter((x) => x.id !== c.id);
     await swipeAway(c.id);
@@ -475,6 +482,7 @@ async function merge(c: Candidate) {
     state.issues = [...subtasks, ...state.issues.filter((i) => !added.has(i.id)).map((i) => (i.id === issue.id ? issue : i))];
     previews.delete(issue.identifier);     // it has a new comment now
     const onToday = !!edit.for_today && await loadTodayAndCheckOnCover(issue.id, subtasks);
+    if (onToday) api.count("for_today");
     const did = [
       "comment",
       subtasks.length ? `${subtasks.length} sub-issue${subtasks.length === 1 ? "" : "s"}` : "",
@@ -555,6 +563,7 @@ async function replied(c: Candidate) {
   state.busy.add(key);
   try {
     await api.replied(c.id);
+    api.count("replied");
     await finishCandidateDecision(c);
     offerUndo(`Marked "${c.title}" as replied`, `"${c.title}" is back in the Inbox`, () => undoDecisions([c.id], false));
   } catch (e) {
@@ -620,6 +629,7 @@ async function drop(c: Candidate, reason: DropReason = "other", note?: string | 
   try {
     const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
     await api.drop(c.id, reason, cleanNote);
+    api.count(c.kind === "stale" ? "leave_stale" : reason === "delegated" ? "drop_delegated" : c.handled?.identifier ? "drop_handled" : "drop");
     await finishCandidateDecision(c, { way: "drop" });
     const label = c.kind === "stale" ? (c.target_issue ?? c.title) : `"${c.title}"`;
     const banner = c.kind === "stale" ? `Left ${label} as is` : `Dropped ${label}`;
@@ -633,15 +643,22 @@ async function drop(c: Candidate, reason: DropReason = "other", note?: string | 
   }
 }
 
+const EDIT_EVENTS: Record<keyof IssueEdit, UsageEvent> = {
+  state_id: "edit_status", priority: "edit_priority", due_date: "edit_due_date", title: "edit_title",
+  description: "edit_description", client: "edit_client", project: "edit_project", milestone: "edit_milestone",
+};
+
 /** Change an issue in Linear, with Undo. For a description edit ``issue`` is the pane's preview:
  *  its text is what Undo puts back. Returns whether Linear took the change. ``rerender`` is false
- *  when the caller shows the result itself. */
+ *  when the caller shows the result itself. ``event``: what it counts as; default, an edit of its first field. */
 function editIssue(issue: IssuePreview, change: IssueEdit, rerender?: boolean): Promise<boolean>;
-function editIssue(issue: Issue, change: Omit<IssueEdit, "description">, rerender?: boolean): Promise<boolean>;
-async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerender = true): Promise<boolean> {
+function editIssue(issue: Issue, change: Omit<IssueEdit, "description">, rerender?: boolean, event?: UsageEvent): Promise<boolean>;
+async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerender = true,
+                         event = EDIT_EVENTS[Object.keys(change)[0] as keyof IssueEdit]): Promise<boolean> {
   try {
     const listed = state.issues.some((i) => i.id === issue.id);      // yours and open: not a teammate's sub-issue
     const updated = await api.editIssue(issue.id, change);
+    api.count(event);
     const status = state.meta?.states.find((s) => s.id === updated.state.id);
     const closed = closedType(status?.type ?? updated.state.type);
     state.issues = closed ? state.issues.filter((i) => i.id !== issue.id)
@@ -709,6 +726,7 @@ async function deleteIssue(i: Issue) {
   try {
     const listed = state.issues.some((x) => x.id === i.id);      // yours and open: not a teammate's sub-issue
     const { today_position } = await api.deleteIssue(i.id);
+    api.count("delete_issue");
     state.issues = state.issues.filter((x) => x.id !== i.id);
     state.today = state.today.filter((t) => t.issue_id !== i.id);
     details.delete(i.id);
@@ -735,6 +753,7 @@ function priorityName(value: number): string {
 async function runNow(source?: Source) {
   try {
     await api.runNow(source);
+    api.count(source ? "check_source" : "run_now");
     state.run = { ...state.run, status: "running", started_at: new Date().toISOString(), scope: source ?? null };
     renderHeader();
     setTimeout(async () => {
@@ -935,6 +954,7 @@ function newProjectDialog(onChange: (v: string) => void, name = "") {
     note: "Create adds the project to your team in Linear now. Everyone on the team sees it.",
     initial: name,
     create: (n) => api.createProject(n),
+    onDone: () => api.count("create_project"),
     onPick: onChange,
   });
 }
@@ -948,6 +968,7 @@ function newClientLabelDialog(onChange: (v: string) => void, name = "") {
     initial: name,
     create: (n) => api.createClientLabel(n),
     onDone: (label) => {
+      api.count("create_client_label");
       if (!label.created) toast(`Using existing client label “${label.name}”`);
       void loadCandidates().then(() => { if (!editing()) render(); }).catch(() => undefined);
     },
@@ -1117,6 +1138,7 @@ async function bulk(action: "approve" | "drop", reason: DropReason = "other", no
   render();
   const message = `${action === "approve" ? "Approved" : "Dropped"} ${done.length} of ${picked.length}`;
   if (!done.length) { toast(message); return; }
+  api.count(`bulk_${action}`);
   offerUndo(message, `${done.length} task${done.length === 1 ? "" : "s"} back in the Inbox`,
     () => undoDecisions(done, action === "approve"));
 }
@@ -1215,6 +1237,7 @@ function decidedMatches(i: DecidedItem): boolean {
 async function restoreDecided(i: DecidedItem) {
   try {
     await (i.replied ? api.undo(i.id) : api.restore(i.id));
+    api.count("restore_candidate");
     await loadCandidates();
     goTab("inbox");
     state.focus = i.id;
@@ -1289,6 +1312,7 @@ async function mute(key: MuteKey, alsoDrop: Candidate | null = null) {
       await swipeAway(alsoDrop.id, "drop");
     }
     const { rule, dropped_ids } = await api.addMute(key);
+    api.count("mute");
     await loadCandidates();
     render();
     const back = [...(alsoDrop ? [alsoDrop.id] : []), ...dropped_ids];
@@ -1308,6 +1332,7 @@ async function mute(key: MuteKey, alsoDrop: Candidate | null = null) {
 async function unmute(rule: MuteRule) {
   try {
     await api.deleteMute(rule.id);
+    api.count("unmute");
     state.mutes = state.mutes.filter((r) => r.id !== rule.id);
     render();
     offerUndo(`Unmuted ${rule.label}`, `${rule.label} muted again`, async () => {
@@ -1381,6 +1406,7 @@ async function setCategory(c: Candidate, category: Category) {
   const before = c.category;
   try {
     const updated = await api.editCandidate(c.id, { category });
+    api.count("set_category");
     state.candidates = state.candidates.map((x) => (x.id === c.id ? { ...x, category: updated.category } : x));
     render();
     offerUndo(`Type set to ${CATEGORY_NAME[category]}`, "type change reverted", async () => {
@@ -1404,12 +1430,10 @@ function candidateCard(c: Candidate): HTMLElement {
 const openReplies = new Set<number>();
 const closedFollowupReplies = new Set<number>();
 
-/** The reply or follow-up nudge the sweep drafted: edit it, then copy it or save it as a Gmail draft. */
+/** The reply or follow-up nudge the sweep drafted: edit it, then copy it. */
 function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
   const isFollowup = c.kind === "followup";
   const text = () => (d.reply_draft ?? c.reply_draft ?? "").trim();
-  const busyKey = `r${c.id}`;
-  const saving = state.busy.has(busyKey);
   const area = h("textarea", {
     class: "reply-input", rows: 3, value: d.reply_draft ?? c.reply_draft ?? "",
     "aria-label": isFollowup ? "Draft follow-up message" : "Draft reply",
@@ -1418,23 +1442,11 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
   });
   const copy = async (thenOpen: boolean) => {
     if (!text()) return;
-    if (await copyText(text())) toast(thenOpen ? "Message copied. Paste it in Slack." : "Message copied");
-    else toast("Couldn't copy the message", undefined, true);
+    if (await copyText(text())) {
+      api.count(thenOpen ? "copy_reply_open_slack" : "copy_reply");
+      toast(thenOpen ? "Message copied. Paste it in Slack." : "Message copied");
+    } else toast("Couldn't copy the message", undefined, true);
     if (thenOpen && c.source_url) void openUrl(c.source_url);
-  };
-  const saveDraft = async () => {
-    if (!text() || saving) return;
-    state.busy.add(busyKey);
-    render();
-    try {
-      const { url } = await api.replyDraft(c.id, text());
-      toast("Saved as a Gmail draft. Nothing was sent.", url ? { label: "Open", run: () => void openUrl(url) } : undefined);
-    } catch (e) {
-      fail(e);
-    } finally {
-      state.busy.delete(busyKey);
-      render();
-    }
   };
   const first = (c.reply_draft ?? "").split("\n")[0];
   const isOpen = isFollowup ? !closedFollowupReplies.has(c.id) : openReplies.has(c.id);
@@ -1456,8 +1468,6 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
       h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(false); } }, "Copy"),
       c.source === "slack" && h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(true); } },
         "Copy and open in Slack"),
-      c.source === "gmail" && h("button", { class: "rec", disabled: saving, onclick: (e: Event) => { e.stopPropagation(); void saveDraft(); } },
-        saving ? "Saving…" : "Save as Gmail draft"),
       h("span", { class: "muted small" }, isFollowup
         ? "Send it yourself, then click Followed up to push the due date forward."
         : "Edits are kept when you approve.")));
@@ -1532,6 +1542,7 @@ function handledReason(hd: Handled): DropReason {
 async function keepCandidate(c: Candidate) {
   try {
     const updated = await api.keep(c.id);
+    api.count("keep_handled");
     state.candidates = state.candidates.map((x) => (x.id === c.id ? updated : x));
   } catch (e) {
     fail(e);
@@ -1564,7 +1575,9 @@ function handledBanner(): HTMLElement | "" {
     }
     await loadCandidates();
     render();
-    if (done.length) offerUndo(`Dropped ${done.length} handled in Linear`, `${done.length} back in the Inbox`,
+    if (!done.length) return;
+    api.count("drop_handled");
+    offerUndo(`Dropped ${done.length} handled in Linear`, `${done.length} back in the Inbox`,
       () => undoDecisions(done, false));
   };
   return h("div", { class: "banner handled-banner" },
@@ -1787,6 +1800,7 @@ async function actOnStale(c: Candidate): Promise<void> {
   try {
     if (action === "ping") {
       await api.replied(c.id);
+      api.count("approve_stale");
       await finishCandidateDecision(c);
       const outcome = staleOutcomeText("ping", ident);
       offerUndo(outcome.banner, outcome.undone, () => undoDecisions([c.id], false));
@@ -1796,6 +1810,7 @@ async function actOnStale(c: Candidate): Promise<void> {
     if (action === "redate") edit.due_date = staleDueVal(c, d, issueRef);
     if (action === "lower_priority") edit.priority = stalePriorityVal(c, d, issueRef);
     const { candidate, issue, warnings } = await api.approve(c.id, edit);
+    api.count("approve_stale");
     await finishCandidateDecision(c);
     if (action === "close" || action === "cancel") {
       state.issues = state.issues.filter((i) => i.id !== issue.id);
@@ -2455,9 +2470,11 @@ function withSubIssues(ids: string[], unchecked = new Set<string>()): string[] {
   return [...out];
 }
 
-async function saveToday(ids: string[], unchecked?: Set<string>) {
+/** ``event``: what the save counts as. */
+async function saveToday(ids: string[], event: UsageEvent, unchecked?: Set<string>) {
   try {
     state.today = (await api.setToday(withSubIssues(ids, unchecked))).items;
+    api.count(event);
   } catch (e) {
     fail(e);
   }
@@ -2468,7 +2485,8 @@ async function saveToday(ids: string[], unchecked?: Set<string>) {
 function toggleToday(issueId: string) {
   const ids = state.today.map((t) => t.issue_id);
   const off = new Set([issueId, ...subIssueIds(issueId)]);
-  void saveToday(ids.includes(issueId) ? ids.filter((x) => !off.has(x)) : [...ids, issueId]);
+  if (ids.includes(issueId)) void saveToday(ids.filter((x) => !off.has(x)), "remove_from_today");
+  else void saveToday([...ids, issueId], "add_to_today");
 }
 
 /** The cached brief only when it is for today, so overnight stale agendas never leak into Block time. */
@@ -2521,6 +2539,7 @@ function blockControls(t: TodayItem, estimateMinutes: number | null = null): HTM
       btn.textContent = "Blocking…";
       try {
         state.today = (await api.block(t.issue_id, time.value, Number(len.value))).items;
+        api.count("block_time");
         toast("Time blocked on your calendar");
         render();
       } catch (err) {
@@ -2679,11 +2698,11 @@ function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
         h("span", { class: "bal-title", title: i.title }, i.title),
         dueNote(i),
         picked.has(i.id) ? h("span", { class: "bal-in" }, "✓ Today")
-          : h("button", { class: "ghost small-btn", onclick: () => void saveToday([...state.today.map((t) => t.issue_id), i.id]) }, "+ Today"))))
+          : h("button", { class: "ghost small-btn", onclick: () => void saveToday([...state.today.map((t) => t.issue_id), i.id], "add_to_today") }, "+ Today"))))
         : h("p", { class: "bal-sub" }, `No open ${word} issues assigned to you.`)),
     h("div", { class: "bal-foot" },
       toAdd.length > 1 ? h("button", { class: "primary small-btn",
-        onclick: () => void saveToday([...state.today.map((t) => t.issue_id), ...toAdd.map((i) => i.id)]) }, `Add ${toAdd.length} to Today`) : "",
+        onclick: () => void saveToday([...state.today.map((t) => t.issue_id), ...toAdd.map((i) => i.id)], "add_to_today") }, `Add ${toAdd.length} to Today`) : "",
       h("button", { class: "link-btn", onclick: () => { state.balanceOpen = false; goTab(side); } }, `All ${word} work →`),
       h("span", { class: "spacer" }),
       h("button", { class: "link-btn bal-hide", title: "The pill comes back next Monday",
@@ -2700,6 +2719,7 @@ async function blockFirst(i: Issue, btn: HTMLButtonElement, minutes: number, sta
       state.today = (await api.setToday(withSubIssues([...state.today.map((t) => t.issue_id), i.id]))).items;
     }
     state.today = (await api.block(i.id, start, minutes)).items;
+    api.count("block_time");
     toast(`Blocked ${formatDuration(minutes)} at ${clock12(start)} on your calendar`);
   } catch (e) {
     fail(e);
@@ -2732,6 +2752,7 @@ async function rewrap(btn?: HTMLButtonElement) {
   if (btn) { btn.disabled = true; btn.textContent = `Asking ${agentName()}…`; }
   try {
     await api.rewrap();
+    api.count("rewrap");
     toast(`${agentName()} is wrapping up your day. About a minute.`);
     if (state.brief) state.brief.wrapup_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
     pollPlan();
@@ -2761,6 +2782,7 @@ function checkinText(c: Checkin): string {
 }
 
 function showCheckin(c: Checkin) {
+  api.count("weekly_checkin");
   let saved: Partial<CheckinDraft> = {};
   try { saved = JSON.parse(loadPref(CHECKIN_PREF) ?? "{}"); } catch { /* start fresh */ }
   if (saved.week !== c.week) saved = {};
@@ -2806,7 +2828,7 @@ function showCheckin(c: Checkin) {
         onclick: () => { draft.text = checkinText(c); area.value = draft.text; save(); } }, `Back to ${agentName()}'s draft`),
      h("span", { class: "spacer" }),
      h("button", { class: "primary", onclick: async () => {
-       if (await copyText(compose())) { toast("Weekly check-in copied."); close(); }
+       if (await copyText(compose())) { api.count("copy_weekly_checkin"); toast("Weekly check-in copied."); close(); }
      } }, "Copy")],
     "wide");
 }
@@ -2850,6 +2872,7 @@ async function replan(btn?: HTMLButtonElement) {
   if (btn) { btn.disabled = true; btn.textContent = `Asking ${agentName()}…`; }
   try {
     await api.replan();
+    api.count("replan");
     toast(`${agentName()} is planning your day. About a minute.`);
     if (state.brief) state.brief.plan_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
     pollPlan();
@@ -2896,7 +2919,7 @@ async function completeIssue(i: Issue) {
   const done = doneStatus();
   if (!done) { toast("Couldn't find a done status for this team"); return; }
   state.briefAt = 0;                 // the wrap-up's "done today" should include it
-  await editIssue(i, { state_id: done.id });
+  await editIssue(i, { state_id: done.id }, true, "mark_done");
 }
 
 /** Split Today into open items and the rest. Only meaningful once the open issues have loaded. */
@@ -3110,6 +3133,7 @@ async function renote(btn?: HTMLButtonElement) {
   if (btn) { btn.disabled = true; btn.textContent = `Asking ${agentName()}…`; }
   try {
     await api.renote();
+    api.count("renote");
     toast(`${agentName()} is writing a fresh note. About a minute.`);
     if (state.brief) state.brief.note_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
     pollPlan();
@@ -3365,7 +3389,7 @@ async function startDay(b: Brief) {
   render();                             // the sun starts rising now; the list below follows the save
   state.todaySel = null;                // then the most urgent item of the new list
   const shown = [...picks.map((p) => p.issue), ...approved.map((a) => a.issue), ...already];
-  await saveToday(ids, new Set(shown.map((i) => i.id).filter((id) => !checked.has(id))));
+  await saveToday(ids, "start_day", new Set(shown.map((i) => i.id).filter((id) => !checked.has(id))));
 }
 
 // ---- the wrap-up's dusk ------------------------------------------------------------------------
@@ -3455,6 +3479,7 @@ async function wrapDay(b: Brief, duskHeight = 0) {
   render();                             // the sun starts setting now; the rows follow the save
   try {
     if (ids.length) setNextToday(await api.carryOver(ids));
+    api.count("wrap_day");
     offerUndo(ids.length ? `${plural(ids.length, "issue")} moved to ${weekday(b.next_day)}'s Today list` : "Day wrapped. Nothing left to move.",
       "Wrap my day", async () => {
         if (ids.length) setNextToday(await api.uncarry(ids));
@@ -3653,7 +3678,7 @@ function todaySection(s: TodayCtx["sections"][number], ctx: TodayCtx): HTMLEleme
       share !== null ? h("span", { class: "group-action td-share" }, `${pct(share)} of done`, balanceMeter(share, target)) : ""),
     lean && behind && w ? h("span", { class: "bal-anchor td-behind" },
       h("button", { class: "link-btn", "aria-expanded": String(state.balanceOpen), "aria-haspopup": "dialog",
-        onclick: () => { state.balanceOpen = !state.balanceOpen; render(); } },
+        onclick: () => { state.balanceOpen = !state.balanceOpen; if (state.balanceOpen) api.count("balance"); render(); } },
         `Behind the ${pct(behind.target)} target this week, so lean ${s.side === "client" ? "client" : "internal"}${ctx.moment === "wrapup" ? " tomorrow" : ""}.`),
       state.balanceOpen ? balancePopover(behind, w, ctx.b.waiting_state) : "") : "",
     ...s.rows.map((i) => todayRow(i, ctx, s.depth.get(i.id))));
@@ -3933,6 +3958,7 @@ async function moveToTomorrow(i: Issue, keepOnToday: boolean) {
   try {
     setNextToday(await api.carryOver(moving));
     if (!keepOnToday) state.today = (await api.setToday(before.filter((x) => !moving.includes(x)))).items;
+    api.count("move_to_tomorrow");
     const what = `${i.identifier}${moving.length > 1 ? ` and ${plural(moving.length - 1, "sub-issue")}` : ""}`;
     offerUndo(`${what} moved to ${weekday(b.next_day)}'s Today list`, `${what} ${moving.length > 1 ? "are" : "is"} back`, async () => {
       if (fresh.length) setNextToday(await api.uncarry(fresh));
@@ -3947,11 +3973,12 @@ async function moveToTomorrow(i: Issue, keepOnToday: boolean) {
 
 async function setClaudeDate(i: Issue, due: string | null) {
   if (state.brief) selectAfter(i, todayCtx(state.brief));
-  await editIssue(i, { due_date: due });
+  await editIssue(i, { due_date: due }, true, "set_claude_date");
 }
 
 async function copyDraft(i: Issue, text: string, decides: boolean) {
   if (!(await copyText(text))) { toast("Couldn't copy the message", undefined, true); return; }
+  api.count(decides ? "copy_message" : "copy_nudge");
   if (decides && state.brief) {
     savePref(COPIED, [state.brief.day, ...copiedIds(state.brief), i.id].join(" "));
     selectAfter(i, todayCtx(state.brief));
@@ -3965,6 +3992,7 @@ async function addToToday(i: Issue) {
   try {
     const ids = withSubIssues([...before, i.id]);
     state.today = (await api.setToday(ids)).items;
+    api.count("add_to_today");
     state.todaySel = i.id;
     const subs = ids.length - before.length - 1;
     const what = `${i.identifier}${subs ? ` and ${plural(subs, "sub-issue")}` : ""}`;
@@ -3985,10 +4013,10 @@ function todayKey(e: KeyboardEvent): boolean {
   if (todayMoment(b) === "cover") {
     const pk = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>(".pk");
     const free = !document.activeElement || document.activeElement === document.body;
-    if (e.key === "Enter" && !e.metaKey && (pk || free)) { e.preventDefault(); void startDay(b); return true; }
+    if (e.key === "Enter" && !e.metaKey && (pk || free)) { e.preventDefault(); api.count("key_today_start"); void startDay(b); return true; }
     if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); moveCoverFocus(1); return true; }
     if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); moveCoverFocus(-1); return true; }
-    if (e.key === "x" && pk?.dataset.id) { toggleCover(pk.dataset.id); return true; }
+    if (e.key === "x" && pk?.dataset.id) { e.preventDefault(); toggleCover(pk.dataset.id); return true; }
     return false;
   }
   if (nightOpen(b)) {
@@ -4016,8 +4044,11 @@ function todayKey(e: KeyboardEvent): boolean {
   return true;
 }
 
+const countTodaySort = () => api.count(state.todaySort === "clientOrProject" ? "today_client_or_project" : `today_${state.todaySort}`);
+
 function setTodaySort(sort: TodaySort) {
   state.todaySort = sort;
+  countTodaySort();
   savePref(TODAY_SORT, sort);
   render();
   document.querySelector(".td-row.sel")?.scrollIntoView({ block: "nearest" });    // the order changed
@@ -4113,6 +4144,7 @@ function issuePane(root: Issue): HTMLElement {
 async function showSummary(client: string) {
   try {
     const { text } = await api.clientSummary(client);
+    api.count("weekly_summary");
     const area = h("textarea", { class: "summary-text", rows: 16, value: text, "aria-label": "Summary draft" });
     const copy = h("button", {
       class: "primary",
@@ -4120,6 +4152,7 @@ async function showSummary(client: string) {
         try {
           await navigator.clipboard.writeText(area.value);
           copy.textContent = "Copied";
+          api.count("copy_weekly_summary");
         } catch {
           area.select();
           copy.textContent = "Press ⌘C";
@@ -4174,7 +4207,7 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
   const subOpts = gOpts.filter((o) => o.id === "none" || o.id !== primary);
   const customized = !displayEquals(cfg, def);
 
-  const mutate = (fn: () => void) => { fn(); saveDisplay(section); render(); };
+  const mutate = (fn: () => void) => { fn(); api.count("display_options"); saveDisplay(section); render(); };
 
   return h("div", { class: "ds-pop", role: "dialog", "aria-label": "Display options" },
     h("div", { class: "ds-pop-sec" },
@@ -4236,6 +4269,7 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
         onclick: () => {
           const prev = cloneDisplay(cfg);
           state.display[section] = cloneDisplay(def);
+          api.count("display_options");
           saveDisplay(section);
           render();
           offerUndo("Display reset to default", "display restored", async () => {
@@ -4249,6 +4283,7 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
         onclick: () => {
           const prev = cloneDisplay(def);
           state.displayDefault[section] = cloneDisplay(cfg);
+          api.count("display_options");
           saveDisplayDefault(section);
           render();
           offerUndo(`Saved as default for ${sectionLabel(section)}`, "previous default restored", async () => {
@@ -4352,7 +4387,7 @@ function configuredListView(section: DisplaySection, kind: "client" | "dev", pro
       h("p", {}, "No open issues outside Backlog."),
       backlogCount > 0 ? h("button", {
         type: "button", class: "ghost small-btn",
-        onclick: () => { cfg.showBacklog = true; saveDisplay(section); render(); },
+        onclick: () => { cfg.showBacklog = true; api.count("display_options"); saveDisplay(section); render(); },
       }, `Show backlog (${backlogCount})`) : "");
   }
 
@@ -4423,6 +4458,7 @@ function quickGroupTabs(section: DisplaySection, hasMilestones: boolean): { id: 
     : firstId === "project" ? "By project" : "By status";
   const setGroup = (g: GroupBy) => () => {
     cfg.group = g;
+    api.count(`group_${g}`);
     if (cfg.group === "none" || cfg.subGroup === cfg.group) cfg.subGroup = "none";
     saveDisplay(section);
     render();
@@ -4601,9 +4637,21 @@ function tabShown(id: Tab): boolean {
   return id === "client" ? currentSides().client_side : id === "pulls" ? currentSides().dev_tools : true;
 }
 
+/** Count the page that shows now, with the view that it opens on. */
+function countPage() {
+  api.count(`page_${state.tab}`);
+  if (state.tab === "today") countTodaySort();
+  else if (state.tab === "client" || state.tab === "dev")
+    api.count(`group_${resolveGroup(state.display[state.tab].group, state.tab, false, currentSides().client_side)}`);
+  else if (state.tab === "calendar") countCalendarView();
+  else if (state.tab === "pulls") countPullsView();
+  else if (state.tab === "insights") countInsightsView();
+}
+
 /** ``highlight``: issue identifiers to select, pulse once and scroll to ("Show ENG-123" in the digest and Pull requests). */
 function goTab(id: Tab, highlight: string[] = []) {
   if (!tabShown(id)) return;
+  const changed = state.tab !== id || !!state.pickedClient;
   // Leaving a client the sidebar picked drops that filter, so the next tab starts unfiltered.
   if (state.pickedClient && state.filter === state.pickedClient) state.filter = "";
   if (state.pickedProject) state.filter = "";
@@ -4612,6 +4660,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   state.displayOpen = false;
   forgetStart();
   state.tab = id;
+  if (changed) countPage();
   state.highlight = new Set(highlight);
   state.highlightAt = Date.now();
   if (highlight.length) {
@@ -4640,6 +4689,7 @@ function goTab(id: Tab, highlight: string[] = []) {
 }
 
 function pickClient(name: string) {
+  api.count("pick_client");
   forgetStart();
   state.displayOpen = false;
   state.tab = "client";
@@ -4653,6 +4703,7 @@ function pickClient(name: string) {
 /** One project from the sidebar: every open issue in it, Client and Dev together (a client issue
  *  can belong to a project too). The filter then searches within it. */
 function pickProject(name: string) {
+  api.count("pick_project");
   forgetStart();
   state.displayOpen = false;
   state.tab = "dev";
@@ -4787,7 +4838,11 @@ function sweepStatus(): HTMLElement {
            errors ? h("span", { class: "src-err" }, plural(errors, "error")) : next ? `next ${next}` : "All OK")];
   const label = running ? "Sweep running" : paused ? "Sweeps paused by the weekly cap" : errors ? `${plural(errors, "source")} with an error` : "All sources OK";
   const menu = h("details", { class: "drop-menu src-menu", open: state.sourcesOpen,
-    ontoggle: (e: Event) => { state.sourcesOpen = (e.currentTarget as HTMLDetailsElement).open; } },
+    ontoggle: (e: Event) => {
+      const { open } = e.currentTarget as HTMLDetailsElement;
+      if (open && !state.sourcesOpen) api.count("sources");      // a redraw toggles it too
+      state.sourcesOpen = open;
+    } },
     h("summary", { class: "src-line", title: `${label}. Click for each source (r)`, "aria-label": `${label}: show sources`,
       "data-focus": "sources" }, ...line),
     h("div", { class: "menu src-pop", role: "dialog", "aria-label": "Sources" },
@@ -4978,7 +5033,7 @@ setupCalendar({
     // The page shows the new day now; if Linear says no, the issue goes back to its old day.
     state.issues = state.issues.map((x) => (x.id === i.id ? { ...x, due_date: due } : x));
     render();
-    void editIssue(i, { due_date: due }, false).then((ok) => {
+    void editIssue(i, { due_date: due }, false, "move_due_date").then((ok) => {
       if (ok) return;
       state.issues = state.issues.map((x) => (x.id === i.id ? i : x));
       render();
@@ -5042,6 +5097,7 @@ function render() {
   const filter = h("input", {
     class: "filter", type: "search", placeholder: "Filter", value: state.filter, "aria-label": "Filter", "data-edit": "page-filter",
     oninput: (e: Event) => {
+      if (!state.filter) api.count("filter");
       state.filter = (e.target as HTMLInputElement).value;
       if (state.pickedClient && !state.pickedProject) { state.pickedClient = null; renderHeader(); }
       const f = focusedCandidate();
@@ -5107,6 +5163,7 @@ async function submitCapture() {
   if (!text) return;
   try {
     const r = await api.capture(text);
+    api.count(r.mode === "note" ? "capture_note" : "capture_link");
     if (r.mode === "note") {
       captureInput.value = "";
       await loadCandidates();
@@ -5255,6 +5312,7 @@ function focusedCard(): HTMLElement | null {
 const DOCS_URL = "https://github.com/tdody/todo-hub/blob/main/docs";
 
 function showShortcuts() {
+  api.count("shortcuts");
   const activeKey: Tab | "global" = state.tab === "dev" ? "client" : state.tab;
   const groups = [...SHORTCUT_GROUPS]
     .map((g) => ({ ...g, items: g.items.filter(([, , isOn]) => !isOn || isOn()) }))
@@ -5317,15 +5375,16 @@ const isSetupShown = () => !!document.querySelector("#app.setup-mode");
 (window as unknown as { todohubUndo: () => void }).todohubUndo = () => {
   if (isSetupShown()) { document.execCommand("undo"); return; }     // the setup only undoes typing
   const post = postToUndoIn(document.activeElement);
-  if (post) { void undo(post); return; }
+  if (post) { api.count("key_undo"); void undo(post); return; }
   if (isTextField(document.activeElement)) {
     document.execCommand("undo");
     return;
   }
-  if (!document.querySelector(".overlay")) void undo();
+  if (!document.querySelector(".overlay")) { api.count("key_undo"); void undo(); }
 };
 
-document.addEventListener("keydown", (e) => {
+/** The page's keys. A key that did something prevents its default action, or gives true. */
+function pressKey(e: KeyboardEvent): true | void {
   if (isSetupShown()) return;       // the setup has its own keys
   const target = e.target as HTMLElement;
   const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
@@ -5407,7 +5466,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.tab === "today" && !document.querySelector(".overlay") && todayKey(e)) return;
-  if (state.tab === "pulls" && !document.querySelector(".overlay") && pullsKey(e)) return;
+  if (state.tab === "pulls" && !document.querySelector(".overlay") && pullsKey(e)) return true;
   if (state.tab === "calendar" && !document.querySelector(".overlay") && calendarKey(e)) return;
   if (state.tab === "insights" && !document.querySelector(".overlay") && insightsKey(e)) return;
   const issueList = (state.tab === "client" || state.tab === "dev") && !document.querySelector(".overlay");
@@ -5444,7 +5503,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && document.querySelector("details.drop-menu[open]")) { closeMenus(); return; }
-  if (e.key === "Escape" && backFromSub()) { e.preventDefault(); return; }
+  if (e.key === "Escape" && backFromSub()) { e.preventDefault(); api.count("key_pane_back"); return; }
 
   // Only act on a card you can see (a filter may have hidden the focused one).
   const c = focusedCard() ? focusedCandidate() : undefined;
@@ -5455,10 +5514,11 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat && (e.key === "a" || e.key === "m" || e.key === "R" || (e.key === "d" && c?.kind === "stale"))) return;     // holding the key must not decide the next card too
+  if (!c && state.tab === "inbox" && /^[adexmRLP]$/.test(e.key)) return;      // these act on a card
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
-    case "r": state.sourcesOpen = !state.sourcesOpen; renderHeader(); break;
+    case "r": state.sourcesOpen = !state.sourcesOpen; if (state.sourcesOpen) api.count("sources"); renderHeader(); break;
     case "v":
       if (state.tab === "client" || state.tab === "dev") {
         const sec = activeDisplaySection();
@@ -5467,6 +5527,7 @@ document.addEventListener("keydown", (e) => {
         const primary = resolveGroup(cfg.group, sec, hasMs, currentSides().client_side);
         const first: GroupBy = sec === "project" ? (hasMs ? "milestone" : "status") : sec === "client" ? "client" : "project";
         cfg.group = primary === "status" ? first : "status";
+        api.count(`group_${cfg.group}`);
         if (cfg.subGroup === cfg.group) cfg.subGroup = "none";
         saveDisplay(sec);
         render();
@@ -5481,13 +5542,12 @@ document.addEventListener("keydown", (e) => {
     case "k": if (state.tab === "inbox") moveFocus(-1); else if (issueList) stepList(-1); break;
     case "a": if (c) decide(c); break;
     case "m":     // shows the Merge plan first; with Merge selected, merges
-      if (c && isLinked(c)) {
-        if (linkChoice(c).pick === "merge") void merge(c);
-        else { linkChoice(c).pick = "merge"; render(); }
-      }
+      if (!c || !isLinked(c)) return;
+      if (linkChoice(c).pick === "merge") void merge(c);
+      else { linkChoice(c).pick = "merge"; render(); }
       break;
     case "x": if (c) toggleSelect(c.id); break;
-    case "R": if (e.shiftKey && c && makesNewIssue(c)) void replied(c); break;      // Caps Lock alone gives "R" too
+    case "R": if (!e.shiftKey || !c || !makesNewIssue(c)) return; void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
     case "d":
       if (issueList) {
@@ -5505,6 +5565,15 @@ document.addEventListener("keydown", (e) => {
       break;
     default: return;
   }
+  return true;
+}
+
+document.addEventListener("keydown", (e) => {
+  const page = state.tab, taken = e.defaultPrevented;      // an open menu or box took the key before the page
+  const used = pressKey(e) || e.defaultPrevented;
+  const event = keyEvent(page, e);
+  // The window zooms on its own, so the page cannot see that its key worked.
+  if (event && !taken && !e.repeat && (used || event === "key_zoom")) api.count(event);
 });
 
 // ---- start ----------------------------------------------------------------------------------
@@ -5522,6 +5591,9 @@ async function start() {
     render();
     return;
   }
+  // Before the slow reads below: a page picked during them has its own count.
+  countPage();
+  api.count(`theme_${currentTheme()}`);
   // A new user sets up first: no working Linear key, or no team. If the check fails, the app opens as usual.
   const setup = await api.setup().catch(() => null);
   if (setup && needsSetup(setup)) {
@@ -5539,7 +5611,11 @@ async function start() {
     setDaylightLocation(location);
     if (currentTheme() === "daylight") { applyTheme(); renderHeader(); }
   }).catch(() => undefined);
-  onDesktopEvent("capture", () => { forgetStart(); state.tab = "inbox"; render(); captureInput.focus(); });
+  onDesktopEvent("capture", () => {
+    api.count("capture_from_anywhere");
+    if (state.tab !== "inbox") api.count("page_inbox");
+    forgetStart(); state.tab = "inbox"; render(); captureInput.focus();
+  });
   onDesktopEvent("run-now", () => void runNow());
   watchForUpdates(() => { if (state.tab === "settings" && !editing()) settingsCtx.rerender(); else renderHeader(); });
   await settingsRead;            // the sides decide which tabs show

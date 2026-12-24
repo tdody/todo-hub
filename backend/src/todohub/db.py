@@ -13,7 +13,7 @@ from typing import Any, Iterator
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id            INTEGER PRIMARY KEY,
-    trigger       TEXT NOT NULL,              -- schedule | manual (sweeps) | capture | plan | wrapup | note | draft | block | name
+    trigger       TEXT NOT NULL,              -- schedule | manual (sweeps) | capture | plan | wrapup | note | block | name
     started_at    TEXT NOT NULL,
     finished_at   TEXT,
     status        TEXT NOT NULL,              -- running | ok | error
@@ -125,6 +125,13 @@ CREATE TABLE IF NOT EXISTS hours_answers (        -- the hours you gave for a da
     client  TEXT NOT NULL,                       -- a client label, 'Internal' or 'No ticket'
     hours   REAL NOT NULL,
     PRIMARY KEY (day, client)
+);
+
+CREATE TABLE IF NOT EXISTS usage_counts (         -- how many times you used a page, an action or a key; see usage.py
+    day     TEXT NOT NULL,                       -- YYYY-MM-DD, the Mac's time zone
+    event   TEXT NOT NULL,                       -- a name from usage.EVENTS
+    count   INTEGER NOT NULL,
+    PRIMARY KEY (day, event)
 );
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -585,6 +592,18 @@ class DB:
     def restore_pull(self, repo: str, number: int) -> None:
         with self.connect() as c:
             c.execute("DELETE FROM hidden_pulls WHERE repo = ? AND number = ?", (repo, number))
+
+    # ---- usage counts -----------------------------------------------------------------
+    def count_usage(self, day: str, event: str) -> None:
+        with self.connect() as c:
+            c.execute("INSERT INTO usage_counts (day, event, count) VALUES (?, ?, 1) "
+                      "ON CONFLICT(day, event) DO UPDATE SET count = count + 1", (day, event))
+
+    def usage_counts(self, first: str) -> dict[str, int]:
+        """The uses of each event from the day ``first``; an event with none is not in it."""
+        with self.connect() as c:
+            return {r["event"]: r["n"] for r in
+                    c.execute("SELECT event, SUM(count) AS n FROM usage_counts WHERE day >= ? GROUP BY event", (first,))}
 
     # ---- hours ------------------------------------------------------------------------
     def work_hours(self, first: str, last: str) -> list[dict]:

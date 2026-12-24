@@ -95,7 +95,6 @@ agy_model = "gemini-4-neon-medium"
 max_turns = 60
 timeout_minutes = 20
 first_run_lookback_hours = 72
-snitch_url = ""            # Dead Man's Snitch URL, e.g. "https://nosnch.in/abc123"
 restricted = true          # run Claude Code with --restricted (ignores ~/.claude settings); keep on
 # Your name comes from your Linear account. about_me follows it in the prompts, e.g.
 # "Ada Lovelace, a staff engineer (about half client work, half development)".
@@ -197,7 +196,6 @@ class Settings:
     max_turns: int = 60
     timeout_minutes: int = 20
     first_run_lookback_hours: int = 72
-    snitch_url: str = ""
     restricted: bool = True
     about_me: str = ""
     slack_groups: list[str] = field(default_factory=list)   # Settings → You: "@data-team", the groups that include you
@@ -218,7 +216,6 @@ class Settings:
     calendar_tools: list[str] = field(default_factory=lambda: list(DEFAULT_CALENDAR_TOOLS))
     hubspot_tools: list[str] = field(default_factory=lambda: list(DEFAULT_HUBSPOT_TOOLS))
     calendar_create_tool: str = "mcp__claude_ai_Google_Calendar__create_event"
-    gmail_draft_tool: str = "mcp__claude_ai_Gmail__create_draft"   # used only by "Save as Gmail draft"
     gmail_account: str = ""
     extra_denied_servers: list[str] = field(default_factory=list)
     port: int = 8765
@@ -404,7 +401,6 @@ def load_settings() -> Settings:
     s.max_turns = int(sweep.get("max_turns", s.max_turns))
     s.timeout_minutes = int(sweep.get("timeout_minutes", s.timeout_minutes))
     s.first_run_lookback_hours = int(sweep.get("first_run_lookback_hours", s.first_run_lookback_hours))
-    s.snitch_url = sweep.get("snitch_url", s.snitch_url)
     s.restricted = bool(sweep.get("restricted", s.restricted))
     s.about_me = str(sweep.get("about_me", s.about_me)).strip()
     s.slack_tools = list(sweep.get("slack_tools", s.slack_tools))
@@ -414,7 +410,6 @@ def load_settings() -> Settings:
     s.calendar_tools = list(sweep.get("calendar_tools", s.calendar_tools))
     s.hubspot_tools = list(sweep.get("hubspot_tools", s.hubspot_tools))
     s.calendar_create_tool = sweep.get("calendar_create_tool", s.calendar_create_tool)
-    s.gmail_draft_tool = sweep.get("gmail_draft_tool", s.gmail_draft_tool)
     s.linear_mentions = bool(sweep.get("linear_mentions", s.linear_mentions))
     s.github_reviews = bool(sweep.get("github_reviews", s.github_reviews))
     s.meeting_prep = bool(sweep.get("meeting_prep", s.meeting_prep))

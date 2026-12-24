@@ -1,5 +1,6 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
+import type { UsageEvent } from "./usage";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
@@ -917,6 +918,8 @@ export async function waitForBackend(): Promise<void> {
 }
 
 export const api = {
+  /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored. */
+  count: (event: UsageEvent) => void call("POST", "/api/usage", { event }).catch(() => undefined),
   meta: (refresh = false) => call<Meta>("GET", `/api/meta${refresh ? "?refresh=true" : ""}`),
   /** The open project with this name, added to the team in Linear when there is none. */
   createProject: (name: string) => call<{ id: string; name: string }>("POST", "/api/projects", { name }),
@@ -931,8 +934,6 @@ export const api = {
    *  the issue's due date and priority to the card's. */
   merge: (id: number, edit: ApproveIn, fields: { move_due_date: boolean; raise_priority: boolean }) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/merge`, { ...edit, ...fields }),
-  /** Save a reply as a Gmail draft in the email's thread (nothing is sent). */
-  replyDraft: (id: number, body: string) => call<{ url: string | null }>("POST", `/api/candidates/${id}/reply-draft`, { body }),
   issuePreview: (ident: string) => call<IssuePreview>("GET", `/api/issues/${encodeURIComponent(ident)}/preview`),
   periscopeOptions: (issueId: string) =>
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/periscope`),

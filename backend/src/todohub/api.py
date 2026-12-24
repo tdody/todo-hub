@@ -7,7 +7,6 @@ request must then carry it in the X-TodoHub-Token header.
 from __future__ import annotations
 
 import argparse
-import inspect
 import logging
 import os
 import re
@@ -30,9 +29,9 @@ from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field
 
-from . import agents, calendar_block, digest, gmail_draft, handled, hours
+from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
+from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
 from .categories import categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
@@ -105,10 +104,6 @@ class MuteIn(BaseModel):
 
 class CarryIn(BaseModel):
     issue_ids: list[str] = Field(max_length=30)
-
-
-class ReplyDraftIn(BaseModel):
-    body: str = Field(min_length=1, max_length=4000)
 
 
 class TodayIn(BaseModel):
@@ -311,6 +306,10 @@ class SubIssueIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
 
+class UsageIn(BaseModel):
+    event: Literal[usage.NAMES]
+
+
 PREVIEW_DESCRIPTION = 6000   # characters of an issue's description in the reading pane
 PREVIEW_COMMENT = 1500       # characters of each of the latest three comments
 IMAGE_CACHE = 40             # Linear images kept in memory for the reading pane
@@ -347,7 +346,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                linear_for_key: Callable[[str], Linear] = Linear,
                sweep_launcher: Callable[[list[str]], None] | None = None,
                block_fn: Callable[..., str | None] | None = None,
-               draft_fn: Callable[[str, str], str | None] | None = None,
                periscope_factory: Callable[[], Periscope] | None = None,
                front_fn: Callable[[str], None] | None = None,
                name_fn: Callable[[str, str], str] | None = None,
@@ -1480,27 +1478,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         return {"candidate": updated, "issue": shape_issues([target])[0], "subtasks": created,
                 "warnings": warnings}
 
-    def call_save_draft(message_id: str, body: str, *, followup: bool) -> str:
-        if draft_fn is None:
-            return gmail_draft.save_reply_draft(settings, message_id, body, followup=followup)
-        if "followup" in inspect.signature(draft_fn).parameters:
-            return draft_fn(message_id, body, followup=followup)
-        return draft_fn(message_id, body)
-
-    @app.post("/api/candidates/{cid}/reply-draft", dependencies=auth)
-    def reply_draft(cid: int, body: ReplyDraftIn) -> dict:
-        """Save the card's reply as a Gmail draft in the original thread. Nothing is sent."""
-        c = candidate_or_404(cid)
-        if c["source"] != "gmail":
-            raise HTTPException(400, "Only email tasks can be saved as Gmail drafts; copy the reply instead")
-        db.update_candidate(cid, reply_draft=body.body.strip())
-        message_id = (c["source_id"] or "").split("#", 1)[0]
-        try:
-            url = call_save_draft(message_id, body.body, followup=c["kind"] == "followup")
-        except gmail_draft.DraftError as exc:
-            raise HTTPException(502, str(exc))
-        return {"url": url}
-
     # ---- mute rules ---------------------------------------------------------------------
     @app.get("/api/mutes", dependencies=auth)
     def list_mutes() -> list[dict]:
@@ -2500,6 +2477,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(502, str(exc))
         db.set_block(day, issue_id, start.isoformat(), body.minutes, link)
         return {"day": day, "items": db.get_today(day)}
+
+    # ---- usage counts -----------------------------------------------------------------
+    @app.post("/api/usage", dependencies=auth)
+    def count_usage(body: UsageIn) -> dict:
+        """The app calls it for each use of a page, an action or a key, once the action worked. The count stays in todohub.db."""
+        db.count_usage(today_str(), body.event)
+        return {"ok": True}
 
     # ---- on-demand capture ------------------------------------------------------------
     @app.post("/api/capture", dependencies=auth)

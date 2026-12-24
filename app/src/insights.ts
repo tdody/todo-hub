@@ -85,8 +85,12 @@ const inSide = (client: string | null) => shownSide() === "all" || (client ? "cl
 /** For a sentence: "your client issues". */
 const sideWord = () => ({ all: "", client: "client ", dev: "internal " })[shownSide()];
 
+/** Count the view that shows: Overview, Weekly digest or Time. */
+export const countInsightsView = () => api.count(`insights_${shownMode()}`);
+
 function setMode(to: typeof mode) {
   mode = to;
+  countInsightsView();
   savePref("todohub.insightsView", to);
   ctx.rerender();
 }
@@ -278,7 +282,7 @@ function runsTable(runs: Run[]): Node {
       const note = r.error ?? (failed.length ? `Problem: ${failed.join(", ")}` : "");
       return h("tr", {},
         h("td", {}, new Date(r.started_at!).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })),
-        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? "Run now"),
+        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger),
         h("td", { class: `run-${r.status}` }, r.status === "ok" ? "OK" : r.status === "running" ? "Running" : "Failed"),
         h("td", { class: "num" }, String(r.added ?? 0)),
         h("td", { class: "num", title: r.cost_usd == null && r.status === "ok" ? "No USD cost reported (e.g. Antigravity)" : "" },
@@ -292,7 +296,7 @@ function runsTable(runs: Run[]): Node {
 }
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
-  wrapup: "Wrap-up", note: "Midday note", draft: "Gmail draft", block: "Block time", name: "Session name" };
+  wrapup: "Wrap-up", note: "Midday note", block: "Block time", name: "Session name" };
 
 /** Average cost of a sweep (not captures, re-plans or wrap-up redos) over the last 7 days against the 7 before. */
 function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {
@@ -443,6 +447,7 @@ function issuesPanel(s: IssueStats, w: Weeks): HTMLElement {
   ] as const;
   const body = h("div", {});
   const buttons = views.map((v) => h("button", { class: "seg", onclick: () => {
+    api.count("insights_issues");
     issuesView = v.id;
     savePref("todohub.insightsIssues", v.id);
     show();
@@ -661,7 +666,7 @@ function overview(): HTMLElement {
           + "It counts your open issues now, for any range.",
         "panel-slips", repeat ? "warn" : ""),
       tile("Cost", `$${cost.usd.toFixed(2)}`, [recorded, perCard, thisWeek].filter(Boolean).join(" · "),
-        `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Gmail drafts, Block time and `
+        `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Block time and `
           + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). The filter does not change it. "
           + "Per approved card = this cost ÷ the candidates you approved in these weeks. "
           + "Set a weekly cap in Settings → Schedule. Click for the sweep history.",
@@ -732,9 +737,9 @@ function digestView(): HTMLElement {
   if (!entry || Date.now() - entry.at > 5 * 60_000) void loadDigest(digestWeek);
   const nav = h("div", { class: "digest-nav" },
     h("button", { class: "ghost small-btn", disabled: digestWeek >= DIGEST_WEEKS,
-      onclick: () => { digestWeek += 1; showAllWins = false; ctx.rerender(); } }, "← Previous week"),
+      onclick: () => { api.count("digest_week"); digestWeek += 1; showAllWins = false; ctx.rerender(); } }, "← Previous week"),
     h("button", { class: "ghost small-btn", disabled: digestWeek === 0,
-      onclick: () => { digestWeek -= 1; showAllWins = false; ctx.rerender(); } }, "Next week →"));
+      onclick: () => { api.count("digest_week"); digestWeek -= 1; showAllWins = false; ctx.rerender(); } }, "Next week →"));
   if (!entry?.data) {
     return h("div", { class: "digest" }, nav,
       h("p", { class: "muted" }, entry?.error ?? "Writing the digest…"));
@@ -798,7 +803,7 @@ function digestView(): HTMLElement {
       h("span", { class: "spacer" }),
       h("button", { class: "primary", onclick: async (e: Event) => {
         const btn = e.currentTarget as HTMLButtonElement;
-        try { await navigator.clipboard.writeText(digestText(d)); btn.textContent = "Copied"; }
+        try { await navigator.clipboard.writeText(digestText(d)); btn.textContent = "Copied"; api.count("copy_digest"); }
         catch { btn.textContent = "Couldn't copy"; }
         setTimeout(() => { btn.textContent = "Copy as Slack update"; }, 1500);
       } }, "Copy as Slack update")),
@@ -820,6 +825,7 @@ export async function showSweepHistory() {
     modal("Sweep history", h("p", {}, e instanceof ApiError ? e.message : String(e)));
     return;
   }
+  api.count("sweep_history");
   const ageDays = (r: Run) => (Date.now() - Date.parse(r.started_at!)) / 864e5;
   const lastWeek = runs.filter((r) => ageDays(r) < 7);
   const cost = lastWeek.reduce((n, r) => n + (r.cost_usd ?? 0), 0);
@@ -853,6 +859,7 @@ function reloadTime() {
 }
 
 function setSpan(to: typeof timeSpan) {
+  api.count("time_period");
   timeSpan = to;
   timeBack = 0;
   savePref("todohub.insightsTime", to);
@@ -862,6 +869,7 @@ function setSpan(to: typeof timeSpan) {
 /** One week or month earlier (-1) or later (1). */
 function stepTime(d: -1 | 1) {
   if (timeBack - d < 0) return;
+  api.count("time_period");
   timeBack -= d;
   ctx.rerender();
 }
@@ -915,7 +923,7 @@ function timeView(): HTMLElement {
     return h("select", { class: "hours-add time-belongs", "aria-label": `The client of the prompts in ${folder}`, title: "Belongs to…", "data-focus": `time-folder-${folder}`,
       onchange: (e: Event) => {
         const [scope, client] = JSON.parse((e.target as HTMLSelectElement).value) as [string, string];
-        api.setWorkFolder(scope === "folder" ? folder : outer, client || null).then(reloadTime, (err) => { ctx.hours.fail(err); ctx.rerender(); });
+        api.setWorkFolder(scope === "folder" ? folder : outer, client || null).then(() => { api.count("set_work_folder"); reloadTime(); }, (err) => { ctx.hours.fail(err); ctx.rerender(); });
       } },
       h("optgroup", { label: "This folder belongs to" }, around ? "" : option("folder", "", NO_TICKET), ...names.map((n) => option("folder", n))),
       outer && outer !== "~" ? h("optgroup", { label: `Every folder in ${outer} belongs to` },
@@ -937,7 +945,11 @@ function timeView(): HTMLElement {
     h("section", { class: "panel", id: "panel-time" },
       panelHead("By client", [], h("button", { type: "button", class: "ghost small-btn", disabled: !groups.length, "data-focus": "time-copy",
         title: "Copies one line for each client: \"Globex: 8.6 h\"",
-        onclick: async () => ctx.hours.toast((await copyText(copy)) ? "Copied." : "Couldn't copy.") }, "Copy for the report")),
+        onclick: async () => {
+          const copied = await copyText(copy);
+          if (copied) api.count("copy_time_report");
+          ctx.hours.toast(copied ? "Copied." : "Couldn't copy.");
+        } }, "Copy for the report")),
       h("p", { class: "lead" }, reportLead(groups, when, answered.length, worked.size)),
       timeSpan === "week" ? h("p", { class: "time-days" }, ...[0, 1, 2, 3, 4, 5, 6].map((n) => {
         const d = addDays(p.start, n), done = answered.includes(d), name = day(d, { weekday: "long", month: "short", day: "numeric" });
@@ -989,6 +1001,7 @@ function more(id: string, label: string, ...children: (Node | "")[]): HTMLElemen
 }
 
 function setSide(to: Side) {
+  api.count("insights_side");
   side = to;
   savePref("todohub.insightsSide", to);
   ctx.rerender();
@@ -996,6 +1009,7 @@ function setSide(to: Side) {
 
 /** A range from the menu. The app remembers the length of a "Last N weeks" range. */
 function setRange(to: Range) {
+  api.count("insights_range");
   range = to;
   if (to.kind === "last") savePref("todohub.insightsWeeks", String(to.weeks));
   ctx.rerender();
@@ -1004,6 +1018,7 @@ function setRange(to: Range) {
 /** One step earlier (-1) or later (1): the range's own length, or one quarter. */
 function stepRange(d: -1 | 1) {
   if (range.back - d < 0) return;
+  api.count("insights_range");
   range = { ...range, back: range.back - d };
   ctx.rerender();
 }

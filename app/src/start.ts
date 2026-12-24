@@ -132,6 +132,7 @@ async function openChat(i: Issue) {
   runningStarts.add(key);
   try {
     await api.startInClaudeDesktop(i.id);
+    api.count("start_in_claude_desktop");
     ctx.toast(`Opened a chat for ${i.identifier} in Claude Desktop`);
   } catch (e) {
     ctx.fail(e);
@@ -220,11 +221,13 @@ async function start(i: Issue) {
     ctx.fail("Couldn't copy the prompt. Cursor did not open.");
     return;
   }
-  await runStart(p, target, i.id, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
+  const started = await runStart(p, target, i.id, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
     i.identifier, () => (session ? api.resumeInPeriscope(i.id, { session_id: session.id })
       : target === "claude-code" ? api.startInClaudeCode(i.id, body)
       : target === "cursor" ? api.startInCursor(i.id, body)
       : api.startInPeriscope(i.id, pr ? { repo, prompt, pr: pr.number } : body)));
+  if (started) api.count(session ? "resume_in_periscope" : target === "claude-code" ? "start_in_claude_code"
+    : target === "cursor" ? "start_in_cursor" : "start_in_periscope");
 }
 
 /** A start popover: its title, its fields, and ↵ (⌘↵ in the prompt) for ``run``. */
@@ -422,6 +425,7 @@ async function startReview() {
     `#${pull.number}`, () => (target === "claude-code" ? api.reviewInClaudeCode(pull, body)
       : api.reviewInPeriscope(pull, { ...body, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",
           branch: mineStart?.branch ?? "" })));
+  if (started) api.count(mineStart ? "start_pull_in_periscope" : target === "claude-code" ? "review_in_claude_code" : "review_in_periscope");
   // Mine's chip opens a Claude: an Antigravity pane does not go into it.
   if (mineStart && started && "pid" in started && (started.agent ?? "claude") === "claude") {
     mineStart.started(started.pid);

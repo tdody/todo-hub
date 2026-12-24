@@ -44,7 +44,7 @@ A read-only Claude sweep reads every channel on a schedule and turns asks and co
 ## Brand Commitments
 
 - **Name:** TodoHub. **Logo:** `app/public/logo.svg` (a sun rising over a horizon above a ticked box); app icon `app/app-icon.png`.
-- **Voice:** plain, short sentences. Says what happened and what didn't ("Saved as a Gmail draft. Nothing was sent."), tells you what to do next ("Paste it where you talk to them."), and gives the time and cost of a model run up front. No jargon or hype.
+- **Voice:** plain, short sentences. Says what happened and what didn't ("Copies the message to your clipboard. TodoHub never sends messages."), tells you what to do next ("Paste it where you talk to them."), and gives the time and cost of a model run up front. No jargon or hype.
 
 ## Evidence on Hand
 
@@ -53,7 +53,7 @@ A read-only Claude sweep reads every channel on a schedule and turns asks and co
 
 ## Product Principles
 
-1. **Claude proposes; the user decides.** Nothing reaches the ticket app, Slack, email or the calendar without a click. Claude drafts and suggests; messages are copied or saved as drafts, never sent.
+1. **Claude proposes; the user decides.** Nothing reaches the ticket app, Slack, email or the calendar without a click. Claude drafts and suggests; messages are copied, never sent.
 2. **The ticket app is the record.** TodoHub keeps no competing task list. Linear is the ticket app today, and new work shouldn't make swapping it, or a connector, harder.
 3. **Keyboard-first and quiet.** Every action has a key. Unset fields take no room, there are no refresh buttons, and nothing is on screen just for decoration. Attention goes to what's late, waiting or failing.
 4. **Reporting from recorded work.** Check-ins, digests and summaries are drafted from what Linear and the sweeps already know, ready to edit and paste.

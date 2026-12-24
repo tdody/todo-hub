@@ -31,9 +31,8 @@ Who sees an issue in Linear: everyone who can see its team. For a private team, 
 
 ## Other places
 
-- **Anthropic.** Each read, capture, plan, note and wrap-up is a Claude Code run. The run sends Claude the source content that it reads, and a prompt with the list of your open Linear issues. Block time, Save as Gmail draft and the names of new Claude sessions are Claude runs too.
+- **Anthropic.** Each read, capture, plan, note and wrap-up is a Claude Code run. The run sends Claude the source content that it reads, and a prompt with the list of your open Linear issues. Block time and the names of new Claude sessions are Claude runs too.
 - **The web (optional, off by default).** When you turn on **Settings → Appearance → Client logos**, TodoHub sends each website domain in `client_domains.json` to Google's and DuckDuckGo's icon services to fetch the client's logo, and caches it in `logos/`. Off by default: TodoHub makes no web lookup and only uses icons already in `logos/`.
-- **Dead Man's Snitch** (optional). When you set `snitch_url`, each read sends Claude's short summary of the read (up to 250 characters).
 - **Checks that send nothing about you.** The update check reads the newest release from GitHub. When a connector fails, TodoHub reads Anthropic's status page.
 
 ## Writes outside Linear
@@ -41,14 +40,13 @@ Who sees an issue in Linear: everyone who can see its team. For a private team, 
 Each one runs only when you click it:
 
 - **Block time** adds one event to your Google Calendar. Its title has no addresses or links.
-- **Save as Gmail draft** saves a draft reply in the original thread. Nothing is sent.
 - **Copy and open in Slack** copies the reply and opens Slack. You send it yourself.
 
 ## What is on your Mac
 
 Everything is in `~/Library/Application Support/TodoHub`:
 
-- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client.
+- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client. It also has the usage counts: for each day, how many times you used the pages, actions and keys of TodoHub. A count is a day, a name from a fixed list and a number, with no task text, person, client or channel. TodoHub sends the counts nowhere; `todohub usage` prints them.
 - `logs/`: one log for each run. A log holds the prompt and Claude's final answer. The prompt has the titles of your open issues, and the text of your Linear mentions. The log does not hold the Slack, email, meeting, calendar or HubSpot content that Claude read, except what Claude's final answer repeats.
 - `logos/`: the client logos.
 - `config.toml`, `settings.json` and `client_domains.json`: your settings.

@@ -61,13 +61,13 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.
 - **?** shows every keyboard shortcut.
 
-TodoHub never sends a message for you. A drafted reply is copied, or saved as a Gmail draft, for you to send.
+TodoHub never sends a message for you. You copy a drafted reply and send it yourself.
 
 ## What it costs
 
-Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Gmail drafts, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure, at list price. To lower the cost, read less often: change it in **Settings → Schedule**.
+Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure, at list price. To lower the cost, read less often: change it in **Settings → Schedule**.
 
-To limit the cost, set a **Cap** in **Settings → Schedule**. The week starts on Monday. When this week's runs cost as much as the cap, the reads stop until Monday, and the sidebar says **Sweeps paused**. A capture, a draft and the other runs that you start for one item still run.
+To limit the cost, set a **Cap** in **Settings → Schedule**. The week starts on Monday. When this week's runs cost as much as the cap, the reads stop until Monday, and the sidebar says **Sweeps paused**. A capture and the other runs that you start for one item still run.
 
 ## When something fails
 

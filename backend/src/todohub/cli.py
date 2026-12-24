@@ -6,6 +6,7 @@
     todohub list-tools gmail     ask Claude Code for a connector's exact tool names
     todohub install-schedule     run the sweep on weekdays at 8, 10, 12, 14 and 16 (launchd)
     todohub uninstall-schedule   stop the scheduled sweep
+    todohub usage                how many times you used each page, action and key (--days 7: default 30)
 """
 
 from __future__ import annotations
@@ -15,10 +16,12 @@ import getpass
 import json
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import agents, claude_code, schedule
+from . import agents, claude_code, schedule, stats, usage
 from .config import ensure_home, get_linear_key, load_settings, set_linear_key
+from .db import DB
 from .linear import Linear, LinearError
 from .selfcmd import self_command
 from .sources import gh_state
@@ -147,7 +150,6 @@ def cmd_check(_: argparse.Namespace) -> int:
               "GitHub (gh): not signed in. Run `gh auth login`." if state == "signed_out" else
               f"GitHub (gh): not found as {settings.gh_path!r}. The Pull requests tab and the review cards need it.")
     print(f"Schedule: {schedule.summary(settings) if schedule.installed() else 'not installed'}")
-    print(f"Dead Man's Snitch: {'set' if settings.snitch_url else 'not set'}")
     return 0 if ok else 1
 
 
@@ -222,6 +224,17 @@ def cmd_uninstall_schedule(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_usage(args: argparse.Namespace) -> int:
+    first = datetime.now(stats.local_tz()).date() - timedelta(days=args.days - 1)
+    counts = DB(load_settings().db_path).usage_counts(first.isoformat())
+    print(f"Uses in the last {args.days} days, from {first}. The counts stay on this Mac.")
+    for group, events in usage.EVENTS.items():
+        print(f"\n{group}")
+        for event in events:
+            print(f"  {event:<30}{counts.get(event, 0):>6}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="todohub", description="TodoHub setup and checks.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -239,6 +252,9 @@ def main(argv: list[str] | None = None) -> int:
     cn.set_defaults(fn=cmd_connectors)
     sub.add_parser("install-schedule").set_defaults(fn=cmd_install_schedule)
     sub.add_parser("uninstall-schedule").set_defaults(fn=cmd_uninstall_schedule)
+    us = sub.add_parser("usage", help="how many times you used each page, action and key")
+    us.add_argument("--days", type=int, default=30)
+    us.set_defaults(fn=cmd_usage)
     args = parser.parse_args(argv)
     return args.fn(args)
 

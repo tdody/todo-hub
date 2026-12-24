@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from todohub import agents, calendar_block, claude_code, gmail_draft, start, sweep
+from todohub import agents, calendar_block, claude_code, start, sweep
 from todohub.config import load_settings
 from todohub.db import DB, now_iso
 
@@ -256,13 +256,8 @@ def test_antigravity_permissions_one_off_modes():
     assert block["allow"] == ["command(gcalendar readonly)", "command(gcalendar mutate focus-time)"]
     assert "write_file(*)" in block["deny"]
     assert "mcp(*)" in block["deny"]
+    assert "command(gmail)" in block["deny"]
     assert "command(gcalendar mutate delete)" in block["deny"]
-
-    draft = agents.antigravity_permissions(s, kind="draft")
-    assert draft["allow"] == ["command(gmail readonly)", "command(gmail mutate create-draft)"]
-    assert "write_file(*)" in draft["deny"]
-    assert "mcp(*)" in draft["deny"]
-    assert "command(gmail mutate send)" in draft["deny"]
 
     name = agents.antigravity_permissions(s, kind="name")
     assert name["allow"] == []
@@ -352,37 +347,35 @@ def test_invoke_antigravity_handles_missing_binary_and_timeout(tmp_home, monkeyp
     assert len(seen_cwds) == 2 and not seen_cwds[1].exists()
 
 
-def test_run_antigravity_one_off_writes_files_and_records_run(tmp_home, monkeypatch):
+def test_run_antigravity_one_off_records_run(tmp_home, monkeypatch):
     s = load_settings()
     s.agent = "antigravity"
     seen = {}
 
     def fake_run(cmd, cwd, env, capture_output, text, timeout):
         seen["cwd"] = Path(cwd)
-        seen["body"] = (Path(cwd) / "draft-body.txt").read_text()
         seen["has_plugin"] = (Path(cwd) / ".agents").exists()
         return subprocess.CompletedProcess(
             cmd,
             0,
             stdout=json.dumps({
                 "status": "SUCCESS",
-                "response": "https://mail.google.com/mail/u/0/#drafts/r123",
+                "response": "https://calendar.google.com/event?eid=xyz",
                 "num_turns": 2,
             }),
             stderr="",
         )
 
     monkeypatch.setattr(agents.subprocess, "run", fake_run)
-    res = agents.run_one_off(s, "draft", "Create draft", 60, "draft", files={"draft-body.txt": "Line 1\nLine 2"})
-    assert seen["body"] == "Line 1\nLine 2"
+    res = agents.run_one_off(s, "block", "Block time", 60, "block")
     assert seen["has_plugin"] is False
     assert not seen["cwd"].exists()
-    assert "https://mail.google.com/mail/u/0/#drafts/r123" in res["result"]
+    assert res["result"] == "https://calendar.google.com/event?eid=xyz"
 
     db = DB(s.db_path)
     runs = db.list_runs()
     assert len(runs) == 1
-    assert runs[0]["trigger"] == "draft"
+    assert runs[0]["trigger"] == "block"
     assert runs[0]["status"] == "ok"
     assert runs[0]["num_turns"] == 2
     assert runs[0]["cost_usd"] is None
@@ -473,18 +466,11 @@ def test_introspect_stdio_mcp_tools_real_stdio_and_edge_cases(tmp_path, monkeypa
     assert agents.introspect_stdio_mcp_tools({"command": "fake-mcp"}) == []
 
 
-def test_write_workspace_files_rejects_traversal_and_cleans_up_on_failure(tmp_home):
+def test_prepare_agy_workspace_cleans_up_on_failure(tmp_home):
     s = load_settings()
     s.sweep_dir.mkdir(parents=True, exist_ok=True)
     before = set(s.sweep_dir.iterdir())
 
-    for bad_path in ("../escape.txt", "/abs/path.txt", "", "."):
-        with pytest.raises(ValueError):
-            agents._prepare_agy_workspace(s, run_id=99, kind="draft", files={bad_path: "x"})
-
-    assert set(s.sweep_dir.iterdir()) == before
-
-    # Unknown kind also triggers cleanup.
     with pytest.raises(ValueError, match="Unknown Antigravity run kind"):
         agents._prepare_agy_workspace(s, run_id=100, kind="bogus")
 
@@ -595,10 +581,6 @@ def test_antigravity_permissions_empty_discovery_unknown_kind_and_flat_gcalendar
     assert "command(gcalendar create)" in block["deny"]
     assert "command(gcalendar mutate workloc-set)" in block["deny"]
 
-    draft = agents.antigravity_permissions(s, kind="draft", cfg_dir=cfg_dir)
-    assert "command(gmail mutate archive)" in draft["deny"]
-    assert "command(gmail mutate update-draft)" in draft["deny"]
-
     with pytest.raises(ValueError, match="Unknown Antigravity run kind"):
         agents.antigravity_permissions(s, kind="unknown", cfg_dir=cfg_dir)
 
@@ -659,51 +641,6 @@ def test_block_time_uses_antigravity_focus_time(tmp_home, monkeypatch):
             datetime(2026, 12, 19, 10, 0),
             45,
         )
-
-
-def test_save_reply_draft_uses_antigravity_body_file_and_accepts_draft_id(tmp_home, monkeypatch):
-    s = load_settings()
-    s.agent = "antigravity"
-    s.gmail_account = "ada@example.com"
-    seen = {}
-
-    def fake_one_off_id(settings, kind, prompt, timeout, trigger, **kwargs):
-        seen["kind"] = kind
-        seen["prompt"] = prompt
-        seen["files"] = kwargs.get("files")
-        return {"result": "Draft ID: r-987654321"}
-
-    monkeypatch.setattr(agents, "run_one_off", fake_one_off_id)
-    url = gmail_draft.save_reply_draft(s, "msg123456", "Thanks!\nWill send tomorrow.")
-    assert seen["kind"] == "draft"
-    assert "--body-file ./draft-body.txt" in seen["prompt"]
-    assert "gmail readonly" not in seen["prompt"]
-    assert seen["files"] == {"draft-body.txt": "Thanks!\nWill send tomorrow."}
-    assert url == "https://mail.google.com/mail/u/ada@example.com/#drafts"
-
-    monkeypatch.setattr(
-        agents,
-        "run_one_off",
-        lambda *a, **kw: {"result": "Saved at https://mail.google.com/mail/u/ada@example.com/#drafts/r999"},
-    )
-    direct_url = gmail_draft.save_reply_draft(s, "msg123456", "Thanks!\nWill send tomorrow.")
-    assert direct_url == "https://mail.google.com/mail/u/ada@example.com/#drafts/r999"
-
-    for bad_reply in ("No draft created", "Request refused: not authenticated", "No draft id returned", "Error: draft id missing"):
-        assert gmail_draft.DRAFT_ID_RE.search(bad_reply) is None
-        monkeypatch.setattr(agents, "run_one_off", lambda *a, _r=bad_reply, **kw: {"result": _r})
-        with pytest.raises(gmail_draft.DraftError, match="gmail plugin"):
-            gmail_draft.save_reply_draft(s, "msg123456", "Thanks!\nWill send tomorrow.")
-
-    with pytest.raises(gmail_draft.DraftError, match="Gmail message id"):
-        gmail_draft.save_reply_draft(s, "-flag123", "Thanks!")
-
-    def fail_one_off(*args, **kwargs):
-        raise agents.AgentError("agy draft failed")
-
-    monkeypatch.setattr(agents, "run_one_off", fail_one_off)
-    with pytest.raises(gmail_draft.DraftError, match="agy draft failed"):
-        gmail_draft.save_reply_draft(s, "msg123456", "Thanks!\nWill send tomorrow.")
 
 
 def test_claude_name_uses_antigravity_fast_model(tmp_home, monkeypatch):

@@ -1,5 +1,6 @@
 // Light / dark / follow-the-Mac / follow-the-day theme, remembered on this Mac.
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { api } from "./api";
 import { daylightLabel, daylightShort, startDaylight, stopDaylight } from "./daylight";
 import { loadPref, savePref } from "./dom";
 import { inTauri } from "./desktop";
@@ -54,6 +55,7 @@ export function applyTheme(choice: ThemeChoice = currentTheme()) {
 export function setTheme(choice: ThemeChoice) {
   savePref(KEY, choice);
   applyTheme(choice);
+  api.count(`theme_${choice}`);
 }
 
 /** Cycle System → Light → Dark → Daylight (the t key) and remember the choice. Returns the new choice. */

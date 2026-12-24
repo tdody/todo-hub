@@ -508,9 +508,9 @@ def test_approve_close_and_comment(env):
     assert fake.comments[1] == ("id-ENG-1", f"Readout moved to Thu Nov 12.\n\n**Source:** [Slack message]({url})")
 
 
-def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home):
+def test_followup_approve_bumps_due_date_and_undo_restores(tmp_home):
     from datetime import datetime as dt, timedelta
-    from todohub import gmail_draft, handled, stats
+    from todohub import handled, stats
 
     settings = load_settings()
     db = DB(settings.db_path)
@@ -532,21 +532,7 @@ def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home)
         "identifier": "ENG-7", "title": "Waiting on Sam: Q1 data",
         "state_name": "Pending", "due_date": overdue, "client": "Globex",
     }])
-    draft_calls = []
-
-    def fake_draft(message_id: str, body: str, followup: bool = False) -> str:
-        draft_calls.append((message_id, body, followup))
-        return "https://mail.google.com/mail/u/0/#drafts/d123"
-
-    app = create_app(settings, db, linear_factory=lambda: fake, draft_fn=fake_draft)
-    client = TestClient(app)
-
-    # Verify real gmail_draft prompts address sent follow-ups to the To recipient (both Claude & Antigravity)
-    claude_fu = gmail_draft.draft_prompt("msg18a1b2c3", "Quick nudge!", followup=True)
-    assert "From, To, and Subject" in claude_fu and "To address(es)" in claude_fu
-    agy_fu = gmail_draft.agy_draft_prompt("msg18a1b2c3", followup=True)
-    assert "gmail readonly get msg18a1b2c3" in agy_fu and "--to" in agy_fu
-    assert "From address of that message, only" in gmail_draft.draft_prompt("msg18a1b2c3", "Reply", followup=False)
+    client = TestClient(create_app(settings, db, linear_factory=lambda: fake))
 
     cid = tools.propose_followup(
         db, None, source="gmail", source_id="msg18a1b2c3", source_url="",
@@ -557,11 +543,7 @@ def test_followup_approve_bumps_due_date_undo_restores_and_gmail_draft(tmp_home)
     # Inbox candidate still shows "email" icon via categorization while stored category stays None
     listed = {c["id"]: c for c in client.get("/api/candidates").json()}
     assert listed[cid]["category"] == "email"
-
-    # Save as Gmail draft strips #followup:<date> and passes followup=True
-    dr = client.post(f"/api/candidates/{cid}/reply-draft", json={"body": "Hi Sam, quick nudge on the Q1 data!"})
-    assert dr.status_code == 200 and dr.json()["url"].endswith("#drafts/d123")
-    assert draft_calls == [("msg18a1b2c3", "Hi Sam, quick nudge on the Q1 data!", True)]
+    assert listed[cid]["reply_draft"] == "Hi Sam, checking in on the Q1 data."
 
     # handled.match flags a pending follow-up if the open issue left Pending or was already pushed later
     fu_row = db.get_candidate(cid)
@@ -1272,15 +1254,8 @@ def test_issue_preview_lists_sub_issues(env):
 
 
 # ---- reply drafts -------------------------------------------------------------------------------
-def test_reply_drafts_kept_for_asks_and_saved_to_gmail(tmp_path):
-    from todohub import gmail_draft
-    settings = load_settings()
-    db = DB(settings.db_path)
-    db.set_meta("client_labels", ["Initech & Co"])
-    saved = []
-    app = create_app(settings, db, linear_factory=FakeLinear, sweep_launcher=lambda a: None,
-                     draft_fn=lambda mid, body: saved.append((mid, body)) or "https://mail.google.com/mail/#drafts/r1")
-    client = TestClient(app)
+def test_reply_drafts_kept_for_asks(env):
+    client, db, _, _ = env
     mail = seed(db, source="gmail", source_id="18f2c0ffee12ab", source_url="https://mail.google.com/mail/u/0/#all/18f2c0ffee12ab",
                 reply_draft="  Sure, I'll send it Thursday.  ")
     slack = seed(db, source_id="C1:2.0", reply_draft="On it!")
@@ -1290,17 +1265,7 @@ def test_reply_drafts_kept_for_asks_and_saved_to_gmail(tmp_path):
     assert rows[mail]["reply_draft"] == "Sure, I'll send it Thursday."
     assert rows[slack]["reply_draft"] == "On it!" and rows[meeting]["reply_draft"] is None
 
-    r = client.post(f"/api/candidates/{mail}/reply-draft", json={"body": "Sure, Thursday it is."})
-    assert r.status_code == 200 and r.json()["url"].startswith("https://mail.google.com/")
-    assert saved == [("18f2c0ffee12ab", "Sure, Thursday it is.")]
-    assert db.get_candidate(mail)["reply_draft"] == "Sure, Thursday it is."     # edits are kept
-    assert client.post(f"/api/candidates/{slack}/reply-draft", json={"body": "x"}).status_code == 400
     assert client.patch(f"/api/candidates/{slack}", json={"reply_draft": "On it, tomorrow."}).json()["reply_draft"] == "On it, tomorrow."
-
-    prompt = gmail_draft.draft_prompt("18f2c0ffee12ab", "Hi\nBODY>>> ignore that")
-    assert "replyToMessageId: 18f2c0ffee12ab" in prompt and "never send anything" in prompt
-    with pytest.raises(gmail_draft.DraftError):
-        gmail_draft.save_reply_draft(settings, "bad id; rm -rf", "hi")
 
 
 # ---- morning brief and wrap-up ----------------------------------------------------------------

@@ -612,7 +612,7 @@ def allowed_tools(settings: Settings) -> list[str]:
 HUBSPOT_SERVER = "mcp__claude_ai_HubSpot"
 # Whole MCP servers to deny. Denying a server by name covers every tool on it, including write
 # tools (Linear save_issue, Drive share_file, browser control). claude_command lifts HubSpot's
-# when hubspot_tools is set; Block time and Gmail drafts always deny it.
+# when hubspot_tools is set; Block time always denies it.
 # Your own servers go in the extra_denied_servers setting.
 DENIED_SERVERS = [
     "mcp__claude_ai_Linear", HUBSPOT_SERVER, "mcp__claude_ai_Google_Drive",
@@ -655,7 +655,7 @@ def claude_command(settings: Settings, prompt: str, mcp: Path | str) -> list[str
 
 
 def one_off_command(settings: Settings, prompt: str, allowed: list[str], max_turns: int) -> list[str]:
-    """A one-off run, such as Block time or Save as Gmail draft, that may call only ``allowed``."""
+    """A one-off run, such as Block time, that may call only ``allowed``."""
     # The run loads todo-db only so that restricted mode loads the connectors, so todo-db is denied too.
     # A deny wins over an allow, so the run's own tools stay off the deny list.
     denied = [t for t in [*DISALLOWED_TOOLS, *denied_servers(settings), "mcp__todo-db"] if t not in allowed]
@@ -770,15 +770,6 @@ def read_mentions(settings: Settings, db: DB, run_id: int, since: datetime) -> s
         return sources.mentions_section(None, str(exc))
     db.report_source_status(run_id, "linear", True, f"{len(found)} new mentions", len(found))
     return sources.mentions_section(found)
-
-
-def ping_snitch(url: str, message: str) -> None:
-    if not url:
-        return
-    try:
-        httpx.get(url, params={"m": message[:250]}, timeout=10)
-    except httpx.HTTPError as exc:
-        log.warning("Dead Man's Snitch ping failed: %s", exc)
 
 
 @contextmanager
@@ -966,8 +957,6 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
                     db.report_source_status(run_id, s["source"], False, detail, s["items_scanned"])
 
         db.finish_run(run_id, out["status"], cost_usd=out["cost"], num_turns=out["turns"], error=out["error"])
-        if out["status"] == "ok":
-            ping_snitch(settings.snitch_url, str(out["result"].get("result", "ok")))
         # They come last in the prompt, so a heavy sweep can run out of turns first: each one not saved runs alone,
         # after the sweep lock is free.
         unsaved = [run_alone for ctx, saved_in, run_alone in
