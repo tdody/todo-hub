@@ -1707,7 +1707,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/runs", dependencies=auth)
     def runs(limit: int = 30) -> list[dict]:
-        return db.list_runs(max(1, min(limit, 200)))
+        scopes = db.get_meta("run_scopes", {}) or {}
+        return [r | {"scope": scopes.get(str(r["id"]))} for r in db.list_runs(max(1, min(limit, 200)))]
 
     @app.get("/api/runs/{run_id}/log", dependencies=auth)
     def run_log(run_id: int) -> dict:
@@ -1827,6 +1828,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.get("/api/issues", dependencies=auth)
     def issues() -> list[dict]:
         return shape_issues(linear_call(lambda l: l.my_open_issues()))
+
+    @app.get("/api/blockers", dependencies=auth)
+    def blockers() -> dict[str, list[dict]]:
+        """The open issues that block yours, by the id of yours (Linear.my_blockers)."""
+        try:
+            return linear_call(lambda l: l.my_blockers())
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No blockers from Linear: %s", exc.detail)
+            raise
 
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 
@@ -2213,7 +2223,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
                             slips=slips(), decisions=db.decisions_since(since), runs=db.runs_since(since),
-                            target=settings.client_share_target)
+                            target=settings.client_share_target, sources=settings.enabled_sources())
 
     @app.get("/api/logos", dependencies=auth)
     def client_logos(clients: str = "") -> dict:

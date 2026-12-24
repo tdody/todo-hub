@@ -799,6 +799,12 @@ export interface SubIssue extends Issue {
   sub_issues: SubIssue[];
 }
 
+/** An open issue that blocks one of yours. */
+export interface Blocker {
+  identifier: string;
+  title: string;
+}
+
 export interface TodayItem {
   issue_id: string;
   position: number;
@@ -1017,6 +1023,8 @@ export const api = {
   undo: (id: number) =>
     call<{ candidate: Candidate; warnings: string[]; kept_label: string | null }>("POST", `/api/candidates/${id}/undo`),
   issues: () => call<Issue[]>("GET", "/api/issues"),
+  /** By the id of your issue; one with no open blocker is not in it. */
+  blockers: () => call<Record<string, Blocker[]>>("GET", "/api/blockers"),
   slips: (refresh = false) => call<Slips>("GET", `/api/slips${refresh ? "?refresh=true" : ""}`),
   pulls: (refresh = false) => call<Pulls>("GET", `/api/pulls${refresh ? "?refresh=true" : ""}`),
   pull: (repo: string, number: number) => call<Pulls>("POST", `/api/pulls/${repo}/${number}`),

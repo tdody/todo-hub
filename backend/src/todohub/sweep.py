@@ -185,8 +185,8 @@ SOURCE_PROMPTS = {
         "as the excerpt.\n"
         "- **Notes that mention {first_name}:** `NOTE` where `hs_note_body` CONTAINS_TOKEN the first name from "
         "`get_user_details`, "
-        "`hubspot_owner_id` HAS_PROPERTY (Grain copies its meeting notes in without an owner, and the Grain "
-        "section covers those), and `hs_createdate` is on or after the start; properties `hs_body_preview` "
+        "`hubspot_owner_id` HAS_PROPERTY{grain: (Grain copies its meeting notes in without an owner, and the Grain "
+        "section covers those)}, and `hs_createdate` is on or after the start; properties `hs_body_preview` "
         "and `hubspot_owner_id`, never `hs_note_body`, which is very long. Look up all the authors in one "
         "`search_owners` call (`ownerIds`) and pass each note's author name as `sender`. Judge each note: "
         'if it asks {first_name} to do something, `add_candidate` with `signal` "mention" and source_id `note:<id>`; '
@@ -232,8 +232,8 @@ SOURCE_PROMPTS = {
         '`source_url`, title "Prep for the <client> call <weekday> <time>", `due_date` the meeting date, '
         "`client_label` only when the company is a customer (see \"Filling the fields\"), "
         "and `steps`: one \"Check <identifier>: <title>\" for "
-        "each of {first_name}'s open issues with that client label (from the list below, up to 8), plus \"Review notes "
-        'from the last <client> call" if Grain has one. Link the agenda or deck if the event has one. '
+        "each of {first_name}'s open issues with that client label (from the list below, up to 8){grain:, plus \"Review notes "
+        'from the last <client> call" if Grain has one}. Link the agenda or deck if the event has one. '
         "Skip internal meetings, declined events, and all-day events.\n"
         "Also list today's events ({today}) and call `report_agenda` once with every timed "
         "event that {first_name} hasn't declined (start and end as HH:MM, title, htmlLink, and whether people "
@@ -265,8 +265,8 @@ AGY_SOURCE_PROMPTS = {
         '`source_url`, title "Prep for the <client> call <weekday> <time>", `due_date` the meeting date, '
         "`client_label` only when the company is a customer (see \"Filling the fields\"), "
         "and `steps`: one \"Check <identifier>: <title>\" for "
-        "each of {first_name}'s open issues with that client label (from the list below, up to 8), plus \"Review notes "
-        'from the last <client> call" if Grain has one. Link the agenda or deck if the event has one. '
+        "each of {first_name}'s open issues with that client label (from the list below, up to 8){grain:, plus \"Review notes "
+        'from the last <client> call" if Grain has one}. Link the agenda or deck if the event has one. '
         "Skip internal meetings, declined events, and all-day events.\n"
         "Also list today's events ({today}) with "
         "`gcalendar readonly events --date {today} --max 50 --json` and call `report_agenda` once with every timed "
@@ -283,6 +283,17 @@ _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 def fill(template: str, values: dict[str, str]) -> str:
     """The template with each {name} that ``values`` has filled in. Other braces stay as typed."""
     return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+
+
+_SOURCE_PART = re.compile(r"\{(\w+(?:\|\w+)*):([^{}]*)\}")
+
+
+def keep_source_parts(text: str, sources: list[str]) -> str:
+    """A built-in prompt with its {slack: words} and {slack|gmail: words} parts resolved: the words when one of those
+    sources is in ``sources``, else nothing. A part can hold other parts."""
+    while _SOURCE_PART.search(text):
+        text = _SOURCE_PART.sub(lambda m: m.group(2) if set(m.group(1).split("|")) & set(sources) else "", text)
+    return text
 
 
 def prompt_values(user: User, source: str, since: datetime, settings: Settings | None = None) -> dict[str, str]:
@@ -319,9 +330,8 @@ PREP_OFF = ("Meeting prep is off in Settings: propose no prep tasks. Still call 
 
 def default_source_prompt(settings: Settings, source: str) -> str:
     """The built-in prompt for ``source`` for the active agent."""
-    if settings.agent == "antigravity" and source in AGY_SOURCE_PROMPTS:
-        return AGY_SOURCE_PROMPTS[source]
-    return SOURCE_PROMPTS[source]
+    prompts = SOURCE_PROMPTS | (AGY_SOURCE_PROMPTS if settings.agent == "antigravity" else {})
+    return keep_source_parts(prompts[source], ["grain"] if settings.grain_on else [])
 
 
 def source_prompt(settings: Settings, user: User, source: str, since: datetime, mentions: str | None = None) -> dict:
@@ -556,7 +566,8 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
                  note_section: str | None = None, replied: list[dict] | None = None,
                  teams: list[dict] | None = None, milestones: dict[str, list[dict]] | None = None,
                  existing_followups: set[tuple[str, str]] | None = None) -> str:
-    template = Template(resources.files("todohub").joinpath("sweep_prompt.md").read_text())
+    reads = settings.enabled_sources()
+    template = Template(keep_source_parts(resources.files("todohub").joinpath("sweep_prompt.md").read_text(), reads))
     now = datetime.now(timezone.utc)
     issues = issue_lines(prompt_issues(open_issues))
     queue ="\n".join(f"  - {c['title']}" for c in pending) or "  (empty)"
@@ -565,7 +576,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         now=now.replace(microsecond=0).isoformat(),
         now_local=_fmt(now),
         source_sections="\n\n".join(part for part in (
-            mutes.prompt_section(muted or []), source_sections(settings, user, since, mentions, sinces, read_calendar),
+            mutes.prompt_section([m for m in muted or [] if m["source"] in reads]), source_sections(settings, user, since, mentions, sinces, read_calendar),
             plan_section, note_section, wrapup_section) if part),
         client_labels=", ".join(client_labels) or "(no client labels loaded)",
         client_rule=client_rule(settings),
@@ -576,7 +587,7 @@ def build_prompt(settings: Settings, user: User, since: datetime, client_labels:
         pending=queue,
         feedback=feedback_section(decisions),
         watched=watched_section(
-            watched, settings.enabled_sources(),
+            watched, reads,
             open_issues=open_issues, waiting_state=settings.waiting_state,
             existing_followups=existing_followups,
         ),
@@ -883,7 +894,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         since, sinces = sweep_starts(settings, db)
         log_path = _log_path(settings, "sweep")
         run_id = db.start_run(trigger, since.replace(microsecond=0).isoformat(), str(log_path))
-        scopes = {k: v for k, v in (db.get_meta("run_scopes", {}) or {}).items() if int(k) > run_id - 50}
+        scopes = {k: v for k, v in (db.get_meta("run_scopes", {}) or {}).items() if int(k) > run_id - 200}      # all that /api/runs lists
         if only:
             scopes[str(run_id)] = only
         db.set_meta("run_scopes", scopes)
@@ -1099,7 +1110,8 @@ def run_wrapup(settings: Settings) -> dict:
 def build_capture_prompt(settings: Settings, user: User, text: str, client_labels: list[str], open_issues: list[dict],
                          projects: list[str] | None = None, teams: list[dict] | None = None,
                          milestones: dict[str, list[dict]] | None = None) -> str:
-    template = Template(resources.files("todohub").joinpath("capture_prompt.md").read_text())
+    template = Template(keep_source_parts(resources.files("todohub").joinpath("capture_prompt.md").read_text(),
+                                          settings.enabled_sources()))
     issues = issue_lines(open_issues)
     return template.substitute(
         **user.template_vars(),

@@ -12,7 +12,7 @@ colors:
   muted: "#5d6878"
   warn-bg: "#fff4dc"
   warn-ink: "#7a4b00"
-  good: "#2f7d57"
+  good: "#2b724f"
   bad: "#b3261e"
   bad-solid: "#b3261e"
   bad-bg: "#fde8e7"
@@ -342,9 +342,9 @@ A cool, low-contrast paper palette with one navy accent and one amber, plus smal
 
 ### Signal
 
-- **Done Green** (`good`): success, a ticked item, the healthy-source dot, an agent tool that is on (Settings), an approved card's ring.
+- **Done Green** (`good`): success, a ticked item, the healthy-source dot, an agent tool that is on (Settings), an approved card's ring. It reaches 4.5:1 on Paper and Shaded Paper in every theme.
 - **Alarm Red** (`bad`, `bad-bg`): late dates, errors, failing sources, a dropped card's ring, destructive menu items and buttons.
-- **Status pills** (`s-todo`, `s-prog`, `s-pend`, `s-done`, each a background and ink pair): Todo is grey, In Progress blue, Pending purple, Done green. Each ink reaches 4.5:1 on its own background; the Done ink is a step darker than Done Green for this reason. Backlog is a dashed outline; Canceled and Duplicate are struck through.
+- **Status pills** (`s-todo`, `s-prog`, `s-pend`, `s-done`, each a background and ink pair): Todo is grey, In Progress blue, Pending purple, Done green. Each ink reaches 4.5:1 on its own background; the Done ink is a step darker than Done Green. Backlog is a dashed outline; Canceled and Duplicate are struck through.
 - **Priority pills** (`p-urgent`, `p-high`, `p-med`): Urgent is the one solid, saturated fill in the system; High is an orange wash, Medium a sand wash, Low an outline, none plain text. Urgent rows add `urgent-tint` behind the row and an `edge-urgent` stripe; High rows an `edge-high` stripe.
 
 ### Source and task-type colors
@@ -483,6 +483,7 @@ Soft and friendly, small and calm.
 
 - **Style:** full-pill, Shaded Paper, 12px at 500. Source chips color only their text. Warning chips use Morning Amber; the kind chip (Close, Update) uses the accent fill.
 - **Issue chips:** every issue Claude names in its text is a chip, not a link: a 6px rounded box in Shaded Paper with a Hairline border, the ID at 12px tabular in a softened Pencil, then a short label at 13px. Hover tints the border 45% toward the accent; an issue already done is struck through in Pencil and not clickable. On a sky the chip turns light-on-dark: 12% white fill, 30% white border, white text.
+- **Blocker chip:** "Blocked by ENG-123" (11px, 600) starts the meta line of an issue that an open issue blocks, and follows the slips in the reading pane. It is Shaded Paper with Pencil text, because you cannot act on the issue yet. "Unblocked" has the Done pill's colors.
 - **New client chip:** in an Inbox list item, "Hooli (new)": the client chip's accent text, with a 1px accent-tinted outline in place of its fill. It shows only when the card's action creates an issue.
 
 ### Cards (Inbox)
@@ -491,6 +492,7 @@ Soft and friendly, small and calm.
 - **Background:** Paper, Hairline border, the Whisper shadow, 12px × 14px padding, a 36px avatar beside the body.
 - **Focused:** accent border plus a 1px accent ring. **Selected (bulk):** a 6% accent tint.
 - **Decided:** approved turns green-ringed with a 9% green tint, then swipes off to the right with a slight tilt (420ms); dropped turns red and swipes off to the left. With Reduce motion it fades out (160ms).
+- **Close all line:** when 2 or more proposed closes wait, a banner in the Done wash above the list: "7 issues look done." with the small ghost button **Close all** at the right, and under them the ID and full title of each issue at 13px, in columns of 300px or more. The list shows 5 lines, then scrolls.
 
 ### Linked issue box (Inbox)
 
@@ -560,7 +562,7 @@ The path of a project, in Linear's words: the mark is Linear's diamond, so a Lin
 - **Group (By milestone):** the diamond in the 26px lead place, the 16px 700 name, a **Next** chip on the next one (11px 600 accent text, a pill with a 35% accent border), the rule, then the progress from Linear as the balance meter at 40px with its percent (tabular). The date and counts go on a second line under the name ("Dec 15, in 2 days · 4 open · 1 late · 1 due today", the counts of a status group), so a long name never pushes them out. The date is Alarm Red with how late once past, Morning Amber ink when 3 days away or closer.
 - **Quiet line:** a milestone that is done, or holds none of your open issues, is one line: 13px 600 Pencil name, the date, "none of yours", 6px above it and none between two quiet lines. The name keeps its width (up to 60% of the line); the date and counts end with an ellipsis, and their tooltip shows them whole. A done one ends with "Done" in the done ink in place of the meter. The path stays in view without empty groups.
 - **Row (By status):** the meta line names the milestone after the client: the 10px diamond, 4px, the name.
-- **Sidebar:** a project with a next milestone has a second 11px Pencil line under its name: the date first ("Dec 15 · Beta for Globex"), Alarm Red 600 when late and Morning Amber ink when 3 days away or closer, then the name, cut with an ellipsis.
+- **Sidebar:** a project with a next milestone has a second 11px Pencil line under its name: the date first ("Dec 15 · Beta for Globex"), Alarm Red 600 with its word when late ("Dec 15, late") and Morning Amber ink when 3 days away or closer, then the name, cut with an ellipsis.
 
 ### Calendar
 
@@ -569,7 +571,7 @@ Due dates as a load you can see: the late pile and the busy day show before any 
 - **Day strip (List):** a cell for each working day, 3px apart and 9px between weeks, with **Late** first and **Later** last, each 1.35 times as wide. A cell is Paper with a Hairline border, 8px corners and the Whisper shadow, 66px tall: the weekday letter and date at 12px, the count at 16px and 700 (tabular), then a 7px dot for each issue, 3px apart: accent for Client, `--dev-dot` for Dev (the Insights Dev fill, darkened in Light and lightened in Dark to 3:1 on Paper). Today's date sits in an accent pill. Late is the late wash (`bad-bg`) with its count and dots in Alarm Red (Dev dots 70% red on the wash, 3:1 or more); Later sits on the Desk with no shadow. A ring (a 1.5px page-color gap, then the accent) marks the dot of the selected or just-moved issue. A key line under the strip names the dots.
 - **Day groups (List):** Client's group heading with the day's name (Late in Alarm Red, Today in Morning Amber ink), "Dec 10 · 6 due · 4 Client · 2 Dev" and the hairline rule; then Client's rows, with the due date in the meta line only under Late and Later.
 - **Month grid:** five weekday columns and two 28px weekend columns, three rows that fill the height, 1px Hairline gaps, 8px corners. Cells are Paper (past days 55% Paper on the Desk, weekends the Desk) with a 24px date line: today in an accent pill with "Today", and a count from 3 issues. A chip is 12px text on two lines at most, after the task avatar at 16px, 5px corners; hover is Shaded Paper; selected is an 8% accent wash, a 1px inset line tinted 45% toward the accent, and 600. Urgent and High chips take the 3px inset stripe. A full day folds the rest into **+N more**, never the selected or a moved chip.
-- **Late tray (Month):** a 188px column: "Late" in Alarm Red with its count, the drag hint under it, then short rows (avatar, the title on two lines, the date in Alarm Red, the ID, the client and the "pushed N×" pill). At a 720px page and narrower it is a row of 210px items that scrolls sideways.
+- **Late tray (Month):** a 188px column: "Late" in Alarm Red with its count, the drag hint under it, then short rows (avatar, the title on two lines, "Dec 3, late" in Alarm Red, the ID, the client and the "pushed N×" pill). At a 720px page and narrower it is a row of 210px items that scrolls sideways.
 - **Popover (Month):** the reading pane, 380px wide, beside its day with the Popover shadow; a day's **+N more** opens the same popover with the day's rows.
 - **A moved issue** travels from its old place to its new one (420ms, exponential ease-out; skipped with Reduce motion), then keeps a 1.5px outline at 60% accent and an 8% accent wash until the pointer rests on it for 0.7s. In a drag, a copy of the row follows the pointer with the Menu shadow, and the day under it takes a 2px accent outline and a 7% accent wash.
 - **Quick dates:** small ghost buttons under the pane's fields, after "Move to": the next working day, the lightest working day this week and next Monday, each with its load ("Wed · 0 due, lightest"), and the `[` `]` keys at the right.
@@ -584,7 +586,7 @@ One row of plain segments. Each segment is a count over a label, and one segment
 - **Segment:** a 20px tabular count at 700 over a 12px Pencil label, 8px × 14px padding. The number keys 1 to N press the segments.
 - **Pressed:** a 7% accent tint and a 2px accent line along the bottom edge. The label turns Ink at 600.
 - **Hover:** a segment that is not pressed shows Shaded Paper.
-- **Filter note:** an optional 12px tabular note under the count, in its tone: Alarm Red at 600, Morning Amber ink, or the Done pill ink (`s-done-ink`) for a green note ("2 CI failing"). Done Green is too light for small text on the pressed and hover fills.
+- **Filter note:** an optional 12px tabular note under the count, in its tone: Alarm Red at 600, Morning Amber ink, or the Done pill ink (`s-done-ink`) for a green note ("2 CI failing").
 - **Note states:** a click presses the segment and filters the table to that part. Hover on a note that is not pressed underlines it. A pressed note gets a full-pill wash in its tone (`bad-bg`, `warn-bg`, `s-done-bg`) and a 10px × that clears it.
 - **Focus:** segments and notes use the 2px accent focus outline of all buttons. On a segment, the outline is inside the button, because the strip clips what is outside it.
 - **Narrow pages:** at a 720px page and narrower, the notes go away. A segment with no note keeps an empty line, so the counts stay aligned.
@@ -622,7 +624,7 @@ Mine shows the client or project of each pull request: in a column when the grou
 
 - **Style:** Paper with a Hairline border, 6px corners, 13px text.
 - **Focus:** the border turns accent (the capture box turns accent on focus-within; the inline title field shows its border only on hover, accent on focus).
-- **Quiet empty fields:** an unset date, priority, client or project shows nothing at rest. Its control fades in (0.12s) on hover of the row or card, on keyboard focus, and always in the reading pane. A set date shows as plain text ("Nov 9", "Today"); red and 600 when late, amber when due today.
+- **Quiet empty fields:** an unset date, priority, client or project shows nothing at rest. Its control fades in (0.12s) on hover of the row or card, on keyboard focus, and always in the reading pane. A set date shows as plain text ("Nov 9", "Today"), amber when due today. In the reading pane a late date is red and 600 with its word ("Nov 9, late"), and the word stays beside the date field when the field shows.
 
 ### Navigation
 
