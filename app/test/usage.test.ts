@@ -13,6 +13,11 @@ test("a key counts for the page it acts on, else for every page", () => {
   assert.equal(press("settings", "t"), "key_theme");
 });
 
+test("o counts in each reading pane", () => {
+  assert.equal(press("today", "o"), "key_today_open");
+  for (const page of ["client", "dev", "calendar"]) assert.equal(press(page, "o"), "key_pane_open");
+});
+
 test("the modifiers, the digits and Caps Lock choose the event as the keys do", () => {
   assert.equal(press("pulls", "4"), "key_pulls_view");
   assert.equal(press("pulls", "4", { metaKey: true }), "key_tab");

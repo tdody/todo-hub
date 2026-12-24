@@ -4128,7 +4128,7 @@ function issuePane(root: Issue): HTMLElement {
     h("div", { class: "td-top tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"),
       [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
       state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]),
-      h("button", { type: "button", class: "td-open", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
+      h("button", { type: "button", class: "td-open", "data-pane": "linear", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
     titleField(i, "h3"),
     h("div", { class: "tl-pane-acts" },
       isOpen(i) ? h("button", { type: "button", class: "primary td-btn small-btn", onclick: () => void completeIssue(i) },
