@@ -320,6 +320,11 @@ export interface LinearSettings {
   other_team_keys: string[];      // the teams a card can go to, after your team
   quote_excerpt: boolean;         // the issue quotes the card's excerpt; off, it only links to the source
   due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
+  todo_state: string;             // statuses by name, as saved: your team may not have them (see Meta.todo_state)
+  waiting_state: string;
+  done_state: string;
+  followup_days: number;          // working days before a "waiting on" item is due
+  default_priority: number;       // 0 none, 1 urgent … 4 low
 }
 
 /** What the first-run setup checks (GET /api/setup). */
