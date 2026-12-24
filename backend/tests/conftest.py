@@ -163,6 +163,9 @@ class FakeLinear:
     def my_open_issues(self):
         return self.issues
 
+    def my_blockers(self):
+        return self.blockers
+
     def issues_numbered(self, team_key, numbers):
         call = (team_key, sorted(numbers))
         self.numbered_asked = call
@@ -236,6 +239,7 @@ class FakeLinear:
         self.links.append((issue_id, url, title))
         return f"att-{len(self.links)}"
 
+    blockers: dict = {}
     existing_links: dict = {}
     due_history: list = []
     due_history_calls = 0

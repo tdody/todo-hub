@@ -178,7 +178,7 @@ def _accomplishment_rules(client_side: bool, dev_tools: bool) -> tuple[str, str,
     if dev_tools:
         parts.append("**Internal outcomes**: finished designs, docs, decisions, or project milestones.")
         leave_out = (
-            "Leave out routine check-ins, prep, casual emails and Slack replies, reviewing someone else's work "
+            "Leave out routine check-ins, prep, casual replies, reviewing someone else's work "
             "without a completed outcome, minor admin, and work that only started."
         )
         plain = (
@@ -197,7 +197,7 @@ def _accomplishment_rules(client_side: bool, dev_tools: bool) -> tuple[str, str,
             "concrete outcomes, or operational milestones."
         )
         leave_out = (
-            "Leave out routine scheduling, casual emails and Slack replies, minor admin, and work that only started."
+            "Leave out routine scheduling, casual replies, minor admin, and work that only started."
         )
         plain = (
             "concrete outcomes, what moved forward and who it helps, no internal jargon. "
@@ -315,11 +315,11 @@ def section(ctx: dict, first_name: str) -> str:
         "  - `close` when what you read shows it's already done (say what shows it: who said what, where). "
         "Only with real evidence.\n"
         "  For each `carry` and `move` item, also give `next`: the first concrete step on it, at most 160 "
-        "characters, from what you read (\"Rerun the export with the new bins\"). The next morning's cover shows it.\n"
+        "characters, from what you read (\"Add Sam's comments to the draft\"). The next morning's cover shows it.\n"
         f"- `start_with`: the one open issue to start {next_name} with, and `why` in one sentence. "
         f"{next_name}'s morning plan will see it.\n"
         f"{checkin_spec}"
-        "You may open a Slack thread, email or Grain meeting to check an item (read-only). Wrapping up never "
+        "You may open a message or a meeting to check an item (read-only). Wrapping up never "
         "adds candidates.\n\n"
         f"{plan_text}\n\n"
         f"Done today:\n{done_today}\n\n"

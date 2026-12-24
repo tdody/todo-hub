@@ -375,6 +375,30 @@ class Linear:
             ["viewer", "assignedIssues"],
         )
 
+    def my_blockers(self) -> dict[str, list[dict]]:
+        """The open issues that block my open issues, by the id of mine: [{identifier, title}]. A blocker can be in any
+        team and have any assignee. A separate query: when Linear refuses it, my_open_issues() still works."""
+        nodes = self._paginate(
+            """
+            query($after: String) {
+              viewer {
+                assignedIssues(first: 50, after: $after, filter: {
+                  state: { type: { nin: ["completed", "canceled", "duplicate"] } }, hasBlockedByRelations: { eq: true }
+                }) {
+                  nodes { id inverseRelations(first: 20) { nodes { type issue { identifier title state { type } } } } }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+            """,
+            ["viewer", "assignedIssues"],
+        )
+        # shortcut: reads the 20 newest relations of an issue; read more pages when a blocker can be older than those
+        found = {n["id"]: [{"identifier": r["issue"]["identifier"], "title": r["issue"]["title"]}
+                           for r in n["inverseRelations"]["nodes"] if r["type"] == "blocks"
+                           and r["issue"]["state"]["type"] not in ("completed", "canceled", "duplicate")] for n in nodes}
+        return {issue_id: blockers for issue_id, blockers in found.items() if blockers}
+
     def due_date_history(self) -> list[dict]:
         """My open issues that have a due date, with their history (for due-date slips)."""
         return self._paginate(

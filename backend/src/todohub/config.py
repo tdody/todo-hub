@@ -452,6 +452,7 @@ SOURCE_STATES = ("on", "paused", "removed")
 SCHEDULE_EVERY = (1, 2, 3, 4)
 SCHEDULE_DAYS = ("weekdays", "every day")
 SCHEDULE_FIRST, SCHEDULE_LAST = 5, 22      # hours the schedule may start and end at
+FOLLOWUP_DAYS_MAX = 30                     # working days before a "waiting on" item is due
 
 
 def parse_hhmm(value: object) -> int | None:
@@ -581,6 +582,12 @@ def apply_overrides(s: Settings, data: dict) -> None:
             s.other_team_keys = [linear["private_team_key"]]      # the one Private team of v0.18
         for key in ("quote_excerpt", "due_today"):
             if isinstance(linear.get(key), bool):
+                setattr(s, key, linear[key])
+        for key in ("todo_state", "waiting_state", "done_state"):
+            if isinstance(linear.get(key), str) and linear[key]:
+                setattr(s, key, linear[key])
+        for key, low, high in (("followup_days", 1, FOLLOWUP_DAYS_MAX), ("default_priority", 0, 4)):
+            if type(linear.get(key)) is int and low <= linear[key] <= high:
                 setattr(s, key, linear[key])
         if "label_types" in linear:
             s.label_types = _label_types(linear["label_types"])

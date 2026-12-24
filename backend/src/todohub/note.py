@@ -75,17 +75,17 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
                     "list them (the sweep stopped before the calendar), list today's events on the primary calendar "
                     "and call `report_agenda` now.")
     else:
-        meetings = f"Today's calendar for {first_name} isn't available."
+        meetings = f"Today's meetings for {first_name} aren't known."
 
     return (
         f"### Midday note ({today.strftime('%A %Y-%m-%d')}, {ctx['now']})\n"
         f"Write the note for {first_name}, who checks TodoHub between meetings. Call `report_note` once, after the sources above, with:\n"
-        "- `headline`: one plain line on what to do next, like \"Finish the Globex grades before the 2:00 "
+        "- `headline`: one plain line on what to do next, like \"Finish the Globex proposal before the 2:00 "
         "review.\" No links.\n"
         "- `summary`: at most two short sentences, about 35 words in all, on the rest of the day: what's "
         "still open on today's list, the next meeting and what to do before it, and who to nudge. "
         f"{plan.ISSUE_REFS}\n"
-        "Use what you read in Slack, email and meetings. You may open a Slack thread, email or Grain meeting "
+        "Use what you read in the sources. You may open a message or a meeting "
         "to check an item (read-only). The note never adds candidates.\n\n"
         f"{picks}\n\nDone today:\n{done}\n\nStill open on today's list:\n{listed}\n\n{meetings}"
     )

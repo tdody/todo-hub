@@ -86,6 +86,7 @@ def prompt_section(rules: list[dict]) -> str:
         where = {"gmail": "email", "slack": "Slack", "linear": "Linear", "github": "GitHub",
                  "hubspot": "HubSpot"}.get(r["source"], r["source"])
         lines.append(f"- {names[r['kind']]} {r['label']}" + (f" ({where})" if r["kind"] == "sender" else ""))
-    lines.append("Leave them out of searches where you can: `-in:#channel` or `-from:@name` in Slack, "
-                 "`-from:address` in Gmail.")
+    filters = {"slack": "`-in:#channel` or `-from:@name` in Slack", "gmail": "`-from:address` in Gmail"}
+    if used := [text for source, text in filters.items() if any(r["source"] == source for r in rules)]:
+        lines.append(f"Leave them out of searches where you can: {', '.join(used)}.")
     return "\n".join(lines)

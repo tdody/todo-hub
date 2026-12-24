@@ -3,6 +3,7 @@ import { api, ApiError, isOff, needsSetup, waitForBackend } from "./api";
 import { copyText, h, link, listWords, loadPref, modal, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
 import { closeDisconnectedPicker, closePicker, picker } from "./picker";
+import { emptyInboxText, runningText } from "./runs";
 import { flatten, forest } from "./subtree";
 import {
   cloneDisplay, compareIssues, displayDefaultKey, displayEquals, displayKey, DISPLAY_PROPS, displaySummary,
@@ -38,6 +39,7 @@ import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setu
 import { renderMarkdown } from "./markdown";
 import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
 import { drawSky, icon as skyIcon } from "./sky";
+import { blockerText, rememberBlocked } from "./blockers";
 import { calendarHead, calendarKey, calendarView, countCalendarView, setupCalendar } from "./calendar";
 import { drawMoons } from "./moons";
 import type { Moon } from "./moons";
@@ -46,7 +48,7 @@ import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
+import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -69,6 +71,8 @@ const KIND_NAME: Record<string, string | undefined> = {
 
 const FOLDED = "todohub.folded";        // the rows whose sub-issues are hidden in Client and Internal: "<id> <id>"
 
+const BLOCKED = "todohub.blocked";      // your issues that had an open blocker, until you open them unblocked: "<id> <id>"
+
 type TodaySort = "urgency" | "status" | "clientOrProject";
 const TODAY_SORT = "todohub.todaySort";
 const TODAY_SORTS: [TodaySort, string][] = [["urgency", "By urgency"], ["status", "By status"], ["clientOrProject", "By client or project"]];
@@ -84,7 +88,8 @@ const state = {
   candidates: [] as Candidate[],
   issues: [] as Issue[],
   issuesLoaded: false,
-  issuesError: null as string | null,
+  blockers: null as Record<string, Blocker[]> | null,    // by issue id; null until Linear is read
+  wasBlocked: new Set((loadPref(BLOCKED) ?? "").split(" ").filter(Boolean)),
   briefError: null as string | null,
   planReopen: false,
   inboxShowFields: new Set<number>(),
@@ -240,12 +245,13 @@ async function undo(entry?: UndoEntry) {
   }
 }
 
-/** Undo approvals and drops: each candidate goes back to the Inbox. */
+/** Undo approvals and drops, the last one first: each candidate goes back to the Inbox, and each issue to its old
+ *  status and its old place on Today. */
 async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<string | null> {
   const wasOnToday = state.today.map((t) => t.issue_id);
   const problems: string[] = [];
   const kept: string[] = [];
-  for (const id of ids) {
+  for (const id of [...ids].reverse()) {
     try {
       const { warnings, kept_label } = await api.undo(id);
       problems.push(...warnings);
@@ -286,14 +292,20 @@ async function loadCandidates() {
 }
 
 async function loadIssues() {
-  try {
-    state.issues = await api.issues();
-    state.issuesLoaded = true;
-    state.issuesError = null;
-  } catch (e) {
-    state.issuesError = e instanceof ApiError ? e.message : String(e);
-    throw e;
-  }
+  state.issues = await api.issues();
+  state.issuesLoaded = true;
+  void loadBlockers();
+}
+
+/** The chips come after the lists, which do not wait for them. A failed read keeps the last ones. */
+async function loadBlockers() {
+  const blockers = await api.blockers().catch(() => null);
+  if (!blockers) return;
+  const changed = JSON.stringify(blockers) !== JSON.stringify(state.blockers);
+  state.blockers = blockers;
+  state.wasBlocked = rememberBlocked(state.wasBlocked, blockers, state.issues);
+  savePref(BLOCKED, [...state.wasBlocked].join(" "));
+  if (changed && !editing()) render();
 }
 
 async function loadToday() {
@@ -363,6 +375,23 @@ async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") 
   briefReminders(freshData);
   if (!editing()) render();
 }
+
+let backendUp = false;
+
+/** "Try again" in an error banner: read everything again. */
+function tryAgain(): HTMLElement {
+  return h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
+    onclick: () => {
+      if (!backendUp) { location.reload(); return; }      // start() stopped: run all of it again
+      state.briefAt = 0; state.briefError = null; state.error = null;
+      void refresh(true);
+      render();
+    } }, "Try again");
+}
+
+/** A page before its data is there. After an error it is empty: the error banner above it says why. */
+const loading = (text = "Loading from Linear…") =>
+  h("div", { class: "empty" }, !state.error && h("p", { class: "muted" }, text));
 
 let pollTimer: number | undefined;
 function pollWhileRunning() {
@@ -757,11 +786,12 @@ async function runNow(source?: Source) {
   try {
     await api.runNow(source);
     api.count(source ? "check_source" : "run_now");
+    const showRun = () => { if (state.tab === "inbox" && !editing()) render(); else renderHeader(); };
     state.run = { ...state.run, status: "running", started_at: new Date().toISOString(), scope: source ?? null };
-    renderHeader();
+    showRun();
     setTimeout(async () => {
       await loadRun().catch(() => undefined);
-      renderHeader();
+      showRun();
       pollWhileRunning();
     }, 1500);
   } catch (e) {
@@ -986,18 +1016,20 @@ function dateText(value: string | null): string {
   return new Date(value + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-/** A due date that stays quiet: plain text ("Nov 9", red when late) or nothing when empty. The
+/** A due date that stays quiet: plain text ("Nov 9"; "Nov 9, late" in red) or nothing when empty. The
  *  date field shows on hover of its row or card, or on focus; the Today pane always shows it. */
 function dateInput(value: string | null, onChange: (v: string | null) => void, cls = "", focusKey?: string) {
-  const text = h("span", { class: "qdate-text", "aria-hidden": "true" }, dateText(value));
+  const late = cls === "overdue";
+  const name = late ? "Due date, late" : "Due date";
+  const text = h("span", { class: "qdate-text", "aria-hidden": "true" }, `${dateText(value)}${late ? ", late" : ""}`);
   const wrap = h("span", { class: `qdate${value ? "" : " is-empty"} ${cls}`.trim() },
     text,
     h("input", {
       type: "date",
       class: `date ${cls}`,
       value: value ?? "",
-      title: "Due date",
-      "aria-label": "Due date",
+      title: name,
+      "aria-label": name,
       "data-focus": focusKey,
       onchange: (e: Event) => {
         const v = (e.target as HTMLInputElement).value || null;
@@ -1005,7 +1037,8 @@ function dateInput(value: string | null, onChange: (v: string | null) => void, c
         wrap.classList.toggle("is-empty", !v);
         onChange(v);
       },
-    }));
+    }),
+    late && h("span", { class: "qdate-late", "aria-hidden": "true" }, "late"));
   return wrap;
 }
 
@@ -1123,27 +1156,45 @@ function needsOwnApprove(c: Candidate): boolean {
   return c.kind === "stale" || c.kind === "followup" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
 }
 
-async function bulk(action: "approve" | "drop", reason: DropReason = "other", note?: string | null) {
-  const picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)));
+/** Approve or drop the ticked cards, or approve the proposed closes in ``picked``. */
+async function bulk(action: "approve" | "drop" | "close", reason: DropReason = "other", note?: string | null,
+  picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)))) {
+  if (state.busy.has("bulk")) return;
+  state.busy.add("bulk");
   const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
   const done: number[] = [];
   for (const c of picked) {
     try {
-      if (action === "approve") await approve(c, { quiet: true });
-      else await api.drop(c.id, reason, cleanNote);
+      if (action === "drop") await api.drop(c.id, reason, cleanNote);
+      else await approve(c, { quiet: true });
       done.push(c.id);
     } catch (e) {
       fail(e);
     }
   }
-  state.selected.clear();
+  state.busy.delete("bulk");
+  if (action !== "close") state.selected.clear();
   await loadCandidates();
   render();
-  const message = `${action === "approve" ? "Approved" : "Dropped"} ${done.length} of ${picked.length}`;
+  const message = `${{ approve: "Approved", drop: "Dropped", close: "Closed" }[action]} ${done.length} of ${picked.length}`;
   if (!done.length) { toast(message); return; }
   api.count(`bulk_${action}`);
-  offerUndo(message, `${done.length} task${done.length === 1 ? "" : "s"} back in the Inbox`,
-    () => undoDecisions(done, action === "approve"));
+  offerUndo(message, action === "close" ? `${plural(done.length, "issue")} reopened and back in the Inbox`
+    : `${plural(done.length, "task")} back in the Inbox`, () => undoDecisions(done, action !== "drop"));
+}
+
+/** Above the Inbox cards: the issues of 2 or more proposed closes, with one button that closes the ones it lists.
+ *  An issue that is closed in Linear already is in the handled banner instead. */
+function closeAllBanner(): HTMLElement | "" {
+  const closes = state.candidates.filter((c) => c.kind === "close" && !c.handled?.identifier && matches(c));
+  if (closes.length < 2) return "";
+  const busy = state.busy.has("bulk");
+  return h("div", { class: "banner close-all" },
+    h("span", {}, `${closes.length} issues look done.`),
+    h("ul", { tabindex: 0, "aria-label": "Issues that look done" },
+      ...closes.map((c) => h("li", {}, c.title.replace(/^Close /, "")))),
+    h("button", { class: "ghost small-btn", disabled: busy, tabindex: 0, "data-focus": "close-all",      // WebKit's Tab skips a button with no tabindex
+      onclick: () => void bulk("close", undefined, undefined, closes) }, busy ? "Working…" : "Close all"));
 }
 
 /** Optional one-line note input + Drop button shared by single-card Drop ▾ and bulk Drop all ▾. */
@@ -2158,11 +2209,12 @@ function candidateCardBody(c: Candidate): HTMLElement {
 function inboxView(): HTMLElement {
   const items = state.candidates.filter(matches);
   if (!items.length) {
+    if (!state.run.week_cost) return loading("Loading…");      // each reply about the latest sweep has it
     const next = nextSweep();
     return h("div", {},
       h("div", { class: "empty" },
-        h("p", {}, state.filter ? "No tasks match the filter." : "Nothing to review."),
-        !state.filter && next && h("p", { class: "muted" }, `Next sweep: ${next}.`)),
+        h("p", {}, state.filter ? "No tasks match the filter." : emptyInboxText(state.run, SOURCE_NAME)),
+        !state.filter && next && state.run.status !== "running" && h("p", { class: "muted" }, `Next sweep: ${next}.`)),
       mutedList(), decidedList());
   }
   // List on the left, the selected candidate in full on the right (like the Today list). After a
@@ -2174,7 +2226,7 @@ function inboxView(): HTMLElement {
   }
   inboxLastIdx = at;
   const sel = items[at];
-  return h("div", {}, handledBanner(), bulkBar(),
+  return h("div", {}, handledBanner(), closeAllBanner(), bulkBar(),
     h("div", { class: "ib" },
       h("div", { class: `ib-list${state.selected.size ? " selecting" : ""}`, role: "listbox", "aria-label": "Inbox" },
         ...items.map((c) => inboxItem(c, c.id === sel.id))),
@@ -2204,7 +2256,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   else if (client) chips.push(h("span", { class: "ib-chip client" }, client));
   if (priority === 1 || priority === 2) chips.push(priorityTag(priority));
   if (due) chips.push(h("span", { class: `ib-chip${due < today ? " late" : due === today ? " soon" : ""}` },
-    `${c.kind === "waiting" || c.kind === "followup" ? "Follow up " : ""}${dateText(due)}`));
+    `${c.kind === "waiting" || c.kind === "followup" ? "Follow up " : ""}${dateText(due)}${due < today ? ", late" : ""}`));
   return h("div", {
     class: `ib-item${on ? " sel" : ""}${state.selected.has(c.id) ? " picked" : ""}${state.busy.has(`c${c.id}`) ? " busy" : ""}`,
     "data-id": String(c.id), "data-focus": `ib-item-${c.id}`,
@@ -2252,7 +2304,7 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
   const on = state.listSel[kind] === i.id;
   const picked = state.today.some((t) => t.issue_id === i.id);
   const slip = state.slips?.slips[i.id];
-  const bits: (string | Node)[] = [];
+  const bits: (string | Node)[] = [blockerTag(i)];
   let showAvatar = true;
   let showEdge = i.priority === 1 || i.priority === 2;
 
@@ -2318,11 +2370,11 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
     role: "listitem", "aria-current": on ? "true" : null,
     onclick: (e: Event) => {
       if ((e.target as HTMLElement).closest("a, button")) return;
-      state.listSel[kind] = i.id; render();
+      state.listSel[kind] = i.id; markOpened(i.id); render();
     },
     onkeydown: (e: KeyboardEvent) => {
       if (e.target !== e.currentTarget) return;
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.listSel[kind] = i.id; render(); }
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.listSel[kind] = i.id; markOpened(i.id); render(); }
     },
   },
     h("button", {
@@ -2432,6 +2484,7 @@ function foldKey(show: boolean): boolean {
   const parent = show ? null : state.issues.find((i) => i.id === id)?.parent?.id;
   if (!parent || !listOrder.ids.includes(parent)) return false;
   state.listSel[kind] = parent;
+  markOpened(parent);
   render();
   document.querySelector(".ll-item.sel")?.scrollIntoView({ block: "nearest" });
   return true;
@@ -2442,7 +2495,9 @@ function stepList(delta: number) {
   const kind = state.tab as "client" | "dev";
   if (!listOrder.ids.length) return;
   const cur = listOrder.ids.indexOf(state.listSel[kind] ?? "");
-  state.listSel[kind] = listOrder.ids[Math.max(0, Math.min(listOrder.ids.length - 1, cur < 0 ? 0 : cur + delta))];
+  const id = listOrder.ids[Math.max(0, Math.min(listOrder.ids.length - 1, cur < 0 ? 0 : cur + delta))];
+  state.listSel[kind] = id;
+  markOpened(id);
   render();
   document.querySelector(".ll-item.sel")?.scrollIntoView({ block: "nearest" });
 }
@@ -2573,7 +2628,6 @@ function ensureBrief() {
   api.brief()
     .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (canRefreshBriefTab()) render(); })
     .catch((e) => {
-      state.briefAt = 0;
       state.briefError = e instanceof ApiError ? e.message : String(e);
       if (state.tab === "today" && !editing()) render();
     });
@@ -3282,7 +3336,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
   },
     h("span", { class: "box" }, checkIcon()),
     taskAvatar(i.client, i.category, "sm"),
-    h("span", { class: "pt" }, h("span", { class: "pn" }, i.title), why ? h("span", { class: "pw", title: why }, why) : ""),
+    h("span", { class: "pt" }, h("span", { class: "pn", title: i.title }, i.title), why ? h("span", { class: "pw", title: why }, why) : ""),
     h("span", { class: "pd n" }, coverDue(i, b), minutes ? h("span", {}, `~${formatDuration(minutes)}`) : ""));
   const focusRow = (i: Issue) => {
     const el = document.querySelector<HTMLElement>(`.pk[data-id="${i.id}"]`);
@@ -3563,7 +3617,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
     moved.length ? h("div", { class: "pks", role: "list", "aria-label": "Moving to the next working day" }, h("div", { class: "pg" },
       h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${weekday(b.next_day)}`),
       ...moved.map((i) => h("div", { class: "pk", role: "listitem" }, h("span", { class: "box" }, checkIcon()),
-        h("span", { class: "pn" }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
+        h("span", { class: "pn", title: i.title }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
     h("div", { class: "cf" }, h("button", { class: "start", onclick: goodNight }, "Good night", h("kbd", {}, "↵")),
       // With the list: the long line. When the sky needs the list's room (fillSky), the short one names the move.
       h("span", { class: "tally long" }, !moved.length ? "Nothing was left to move. ⌘Z undoes the wrap."
@@ -3627,6 +3681,8 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
     bits.push(a ? h("span", {}, `${agentName()}: `, a.action === "move" ? `set due ${dueWord(b, a.move_to!)}` : a.action === "ask" ? "ask" : "clear the date")
       : h("span", { class: "sg" }, "Suggested"));
   }
+  const blocker = blockerTag(i);
+  if (blocker) bits.push(blocker);
   bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name));
   const tag = priorityTag(i.priority);
   if (tag) bits.push(tag);
@@ -3689,7 +3745,7 @@ function launchMultiBlock(ctx: TodayCtx) {
   const { b } = ctx;
   const blockedIds = blockedIssueIds(state.today);
   const unblocked = ctx.sections.flatMap((s) => s.rows).filter((i) => isOpen(i) && !blockedIds.has(i.id));
-  if (!unblocked.length) { toast("Every open task on Today is already blocked."); return; }
+  if (!unblocked.length) { toast("Every open task on Today has a time block."); return; }
   openMultiBlockModal({
     tasks: unblocked.map((i) => ({
       id: i.id,
@@ -3730,7 +3786,7 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
         : `~${formatDuration(fit.plannedMinutes)} left · ${formatDuration(free)} free`
       : free !== null
         ? (free > 0 ? `${formatDuration(free)} free today` : "No free time left today")
-        : unblockedN ? `${plural(unblockedN, "task")} unblocked` : "";
+        : unblockedN ? `${plural(unblockedN, "task")} with no time block` : "";
     if (label || unblockedN > 0) {
       fitBar = h("div", { class: `td-fitbar n${!fit.fits ? " over" : ""}` },
         h("span", { class: "td-fitbar-text" }, label),
@@ -3772,7 +3828,7 @@ function stageTop(i: Issue, note: Node | string): HTMLElement {
   const where = i.client ?? i.project ?? (i.list === "dev" ? "Internal" : "");
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
-    slipTag(state.slips?.slips[i.id]),
+    slipTag(state.slips?.slips[i.id]), blockerTag(i),
     h("button", { class: "td-open", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
 }
 
@@ -3911,6 +3967,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
 // ---- actions ---------------------------------------------------------------------------------------
 function selectToday(id: string) {
   state.todaySel = id;
+  markOpened(id);
   render();
   document.querySelector(`.td-row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
 }
@@ -4062,15 +4119,9 @@ function todayView(): HTMLElement {
   const sub = new Date(day + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
   const plainHead = pageHead("Today", { sub });
   if (!b || !state.issuesLoaded) {
-    const err = state.briefError ?? state.issuesError;
-    if (err) {
-      return h("div", { class: "td" }, plainHead,
-        h("div", { class: "banner error", role: "alert" },
-          `Couldn't load Today from Linear: ${err} `,
-          h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
-            onclick: () => { state.briefAt = 0; state.briefError = null; state.issuesError = null; void refresh(true); ensureBrief(); render(); } }, "Try again")));
-    }
-    return h("div", { class: "td" }, plainHead, h("p", { class: "muted" }, "Loading from Linear…"));
+    return h("div", { class: "td" }, plainHead, state.briefError && !state.error
+      ? h("div", { class: "banner error", role: "alert" }, `Couldn't load Today: ${state.briefError} `, tryAgain())
+      : loading());
   }
   const ctx = todayCtx(b);
   if (ctx.moment === "cover") {
@@ -4128,8 +4179,8 @@ function issuePane(root: Issue): HTMLElement {
     back ? backLine(back) : "",
     h("div", { class: "td-top tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"),
       [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
-      state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]),
-      h("button", { type: "button", class: "td-open", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
+      state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]), blockerTag(i),
+      h("button", { type: "button", class: "td-open", "data-pane": "linear", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
     titleField(i, "h3"),
     h("div", { class: "tl-pane-acts" },
       isOpen(i) ? h("button", { type: "button", class: "primary td-btn small-btn", onclick: () => void completeIssue(i) },
@@ -4361,15 +4412,7 @@ function subGroupHead(subGroup: GroupBy, sb: GroupBucket): HTMLElement {
 }
 
 function configuredListView(section: DisplaySection, kind: "client" | "dev", projectName?: string): HTMLElement {
-  if (!state.issuesLoaded) {
-    if (state.issuesError) {
-      return h("div", { class: "banner error", role: "alert" },
-        `Couldn't load issues from Linear: ${state.issuesError} `,
-        h("button", { type: "button", class: "link-btn", style: "color:inherit;text-decoration:underline;margin-left:6px",
-          onclick: () => { state.issuesError = null; void refresh(true); render(); } }, "Try again"));
-    }
-    return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
-  }
+  if (!state.issuesLoaded) return loading();
   const allMatching = state.issues.filter((i) =>
     (projectName ? i.project === projectName && isOpen(i) : i.list === kind) && matches(i));
   if (!allMatching.length) {
@@ -4673,7 +4716,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   }
   if ((id === "client" || id === "dev") && highlight.length) {
     const first = state.issues.find((i) => i.list === id && state.highlight.has(i.identifier));
-    if (first) state.listSel[id] = first.id;
+    if (first) { state.listSel[id] = first.id; markOpened(first.id); }
     // A folded parent would hide them.
     for (const i of state.issues) if (state.highlight.has(i.identifier)) parentsOf(i.id).forEach((p) => state.folded.delete(p));
     saveFolded();
@@ -4790,7 +4833,7 @@ function updateLine(): HTMLElement | "" {
 
 /** Bottom of the sidebar: one line for the sources (a green dot and "next 12pm", a red dot and
  *  "1 error", or "Sweeping…"), then theme and help. The line opens a popover with each source, when it last
- *  worked, ↻ to check just that one, Run all and the sweep history. */
+ *  worked, ↻ to check just that one, Run now and the sweep history. */
 function sweepStatus(): HTMLElement {
   const r = state.run;
   const running = r.status === "running";
@@ -4821,15 +4864,14 @@ function sweepStatus(): HTMLElement {
       h("span", { class: "src-time" }, timeText),
       busy ? h("span", { class: "src-act" }, h("span", { class: "spinner" }))
         : h("button", {
-            class: "src-act", disabled: running || !!paused, "aria-label": `Check ${name} now`, "data-focus": `source:${o.source}`,
-            title: paused ?? `Check ${name} now${o.last_ok_at && !off ? `: reads what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? ` (no ${agentName()} run)` : ""}`,
+            class: "src-act", disabled: running || !!paused, "aria-label": `Check now: ${name}`, "data-focus": `source:${o.source}`,
+            title: paused ?? `Check now: ${name}${o.last_ok_at && !off ? `, what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? ` (no ${agentName()} run)` : ""}`,
             onclick: () => void runNow(o.source),
           }, "↻"));
   };
 
-  const scopeName = r.scope ? SOURCE_NAME[r.scope as Source] ?? r.scope : "";
   const line = running
-    ? [h("span", { class: "spinner" }), h("span", { class: "src-line-text" }, scopeName ? `Checking ${scopeName}…` : "Sweeping…")]
+    ? [h("span", { class: "spinner" }), h("span", { class: "src-line-text" }, runningText(r, SOURCE_NAME))]
     : paused ? [h("span", { class: "src-dot warn" }), h("span", { class: "src-line-text" }, "Sweeps paused")]
     : !overview.length
       ? [h("span", { class: "src-dot none" }), h("span", { class: "src-line-text" }, "No sweeps yet")]
@@ -4854,8 +4896,8 @@ function sweepStatus(): HTMLElement {
         : h("p", { class: "muted small" }, "No sweeps yet."),
       h("div", { class: "src-pop-foot" },
         h("button", { class: "primary small-btn", disabled: running || !!paused, title: paused ?? "Sweep every source now",
-          "data-focus": "run-all",
-          onclick: () => void runNow() }, running && !r.scope ? "Sweeping…" : "Run all"),
+          "data-focus": "run-now",
+          onclick: () => void runNow() }, running && !r.scope ? "Sweeping…" : "Run now"),
         h("button", { class: "link-btn", "data-focus": "sweep-history", onclick: () => {
           state.sourcesOpen = false;
           renderHeader();
@@ -4868,6 +4910,27 @@ function sweepStatus(): HTMLElement {
       h("button", { class: "icon help", title: "Keyboard shortcuts (?)", "aria-label": "Keyboard shortcuts", "data-focus": "help",
         onclick: showShortcuts }, "?")),
   );
+}
+
+let sourcesOpener: HTMLElement | null = null;      // what had the focus when r opened the Sources popover
+
+/** Open the Sources popover with the focus on Run now, or close it and give the focus back. */
+function toggleSources() {
+  state.sourcesOpen = !state.sourcesOpen;
+  if (state.sourcesOpen) {
+    api.count("sources");
+    sourcesOpener = document.activeElement as HTMLElement | null;
+    renderHeader();
+    // While a sweep runs, Run now is off: the focus goes to the sources line.
+    (document.querySelector<HTMLElement>('[data-focus="run-now"]:enabled') ?? document.querySelector<HTMLElement>('[data-focus="sources"]'))?.focus();
+    return;
+  }
+  renderHeader();
+  const key = sourcesOpener?.dataset.focus;          // finds its copy after a re-render
+  const back = sourcesOpener?.isConnected ? sourcesOpener
+    : key ? document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`) : null;
+  (document.activeElement as HTMLElement | null)?.blur();      // the page itself had the focus: no control keeps it
+  back?.focus({ preventScroll: true });
 }
 
 /** The theme button: opens a menu of System, Light, Dark and Daylight (t still cycles them). */
@@ -4959,7 +5022,7 @@ function renderHeader() {
       projects.length > 0 ? h("div", { class: "side-clients" },
         ...shownProjects.map((p) => {
           const next = milestonesOf(p.name).find((m) => m.next);
-          const nextDay = next?.target_date ? shortDay(next.target_date) : "";
+          const nextDay = next?.target_date ? `${shortDay(next.target_date)}${milestoneDue(next) === "late" ? ", late" : ""}` : "";
           return h("button", {
           class: `client-link${state.tab === "dev" && state.pickedClient === p.name ? " active" : ""}`,
           title: `${p.name}: ${p.open} open${p.late ? `, ${p.late} overdue` : ""}${next ? `. Next milestone: ${next.name}${nextDay ? `, ${nextDay}` : ""}` : ""}`,
@@ -5017,18 +5080,38 @@ function slipTag(s: Slip | undefined): HTMLElement | "" {
   }, `pushed ${s.count}×`);
 }
 
-setupPane({ render, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afterPointer, doneStatus, todoStatus, state });
+// ---- blockers -----------------------------------------------------------------------------------
+/** "Blocked by ENG-123 +1" on an issue with open blockers (all of them in the tooltip), and "Unblocked" once they
+ *  are closed, until you open the issue. */
+function blockerTag(i: Issue): HTMLElement | "" {
+  if (!state.blockers || !isOpen(i)) return "";
+  const blockers = state.blockers[i.id];
+  const text = blockerText(blockers, state.wasBlocked.has(i.id));
+  return text && h("span", {
+    class: `chip blocker${blockers ? "" : " closed"}`,
+    title: blockers?.map((x) => `${x.identifier} ${x.title}`).join("\n") ?? "No open issue blocks it now.",
+  }, text);
+}
+
+/** You opened this issue: "Unblocked" goes. */
+function markOpened(id: string) {
+  if (!state.blockers || state.blockers[id] || !state.wasBlocked.delete(id)) return;
+  savePref(BLOCKED, [...state.wasBlocked].join(" "));
+}
+
+setupPane({ render, markOpened, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afterPointer, doneStatus, todoStatus, state });
 setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   // 9 s, like Undo: time to click Show
 setupCalendar({
   render,
   toast: (m) => void toast(m),
   issues: () => state.issuesLoaded ? state.issues.filter((i) => i.due_date) : null,
+  loading,
   matches,
   row: (i, due) => listItem("calendar", i, null, 0, due),
   pane: issuePane,
   slip: (i) => slipTag(state.slips?.slips[i.id]),
   selected: () => state.listSel.calendar,
-  select: (id) => { state.listSel.calendar = id; },
+  select: (id, byYou = true) => { state.listSel.calendar = id; if (id && byYou) markOpened(id); },
   move: (i, due) => {
     // The page shows the new day now; if Linear says no, the issue goes back to its old day.
     state.issues = state.issues.map((x) => (x.id === i.id ? { ...x, due_date: due } : x));
@@ -5125,7 +5208,7 @@ function render() {
   rebuildKeepingPane(() => {
     main.replaceChildren(
       head,
-      state.error ? h("div", { class: "banner error" }, state.error) : "",
+      state.error ? h("div", { class: "banner error" }, `${state.error} `, tryAgain()) : "",
       state.tab === "inbox" && state.run.status !== "running" && problems.length
         ? h("div", { class: "banner warn" },
             ...problems.map((p) => h("div", {}, `${SOURCE_NAME[p.source]}: ${p.detail ?? "problem during the last sweep"}`)))
@@ -5211,7 +5294,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["⌘Z", "Undo the last action (up to 10 min)"],
       ["⌘R", "Reload from Linear"],
       ["⌃⌘S", "Hide or show sidebar"],
-      ["t / r", "Switch theme / Sources popover"],
+      ["t", "Switch theme"],
+      ["r, then ↵", "Sources popover, then Run now"],
       ["⌘+ · ⌘− · ⌘0", "Zoom in · out · 100%"],
       ["?", "This shortcuts sheet"],
     ],
@@ -5219,7 +5303,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     id: "inbox", title: "Inbox",
     items: [
-      ["j / k / ↑ / ↓", "Next / previous candidate"],
+      ["j / k / ↑ / ↓", "Next / previous card"],
       ["a or ⌘↩", "Approve (or execute linked-card pick)"],
       ["d, then 1–6", "Drop with a reason"],
       ["m", "Linked card: pick Merge, then merge"],
@@ -5502,6 +5586,7 @@ function pressKey(e: KeyboardEvent): true | void {
     e.preventDefault();
     return;
   }
+  if (e.key === "Escape" && state.sourcesOpen) { toggleSources(); return; }
   if (e.key === "Escape" && document.querySelector("details.drop-menu[open]")) { closeMenus(); return; }
   if (e.key === "Escape" && backFromSub()) { e.preventDefault(); api.count("key_pane_back"); return; }
 
@@ -5518,7 +5603,7 @@ function pressKey(e: KeyboardEvent): true | void {
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
-    case "r": state.sourcesOpen = !state.sourcesOpen; if (state.sourcesOpen) api.count("sources"); renderHeader(); break;
+    case "r": toggleSources(); break;
     case "v":
       if (state.tab === "client" || state.tab === "dev") {
         const sec = activeDisplaySection();
@@ -5592,6 +5677,7 @@ async function start() {
     render();
     return;
   }
+  backendUp = true;
   // Before the slow reads below: a page picked during them has its own count.
   countPage();
   api.count(`theme_${currentTheme()}`);

@@ -68,7 +68,8 @@ export function currentNotifications(): NotificationSettings | null {
 
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
-  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true, label_types: {} };
+  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true, todo_state: "Todo",
+    waiting_state: "Pending", done_state: "Done", followup_days: 3, default_priority: 4, label_types: {} };
 }
 
 let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
@@ -323,9 +324,9 @@ function youSection(ctx: SettingsCtx): HTMLElement {
       initiativeRow()),
     textField(ctx, "about-me", "About you", h("p", { class: "set-sub" }, "What you do, in a few words. ↵ saves."), data!.about_me,
       "a staff engineer (about half client work, half development)", api.setAboutMe),
-    textField(ctx, "slack-groups", "Slack groups", slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
-      ? h("p", { class: "set-sub set-warn" }, "Your Slack prompt has no ", h("code", {}, "{slack_groups}"),
-        ", so the sweep does not read these. Add it in Sources → Slack → Prompt.")
+    textField(ctx, "slack-groups", "Slack groups", data!.slack_groups.length && slackPrompt?.custom && !slackPrompt.text.includes("{slack_groups}")
+      ? h("p", { class: "set-sub set-warn" }, "You changed the Slack prompt, and it leaves out this list. "
+        + "The sweep does not read what is sent to these groups. To fix this, open Sources → Slack → Prompt.")
       : h("p", { class: "set-sub" }, "The Slack user groups that include you. The sweep also reads what is sent to them. "
         + "Leave out rotation groups such as on-call: each page would become a card. ↵ saves."),
       data!.slack_groups.join(", "), "@data-team, @analytics", api.setSlackGroups));
@@ -351,9 +352,9 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
   if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
-    // The statuses, projects and client labels follow the team, the cards' team field follows the other teams, and an
-    // issue's type follows the label types.
-    if ("team_key" in change || "other_team_keys" in change || "label_types" in change) await ctx.metaChanged();
+    // The statuses, projects and client labels follow the team, the cards' team field follows the other teams, Mark done
+    // and an unticked sub-issue follow the status pickers, and an issue's type follows the label types.
+    if (Object.keys(change).some((k) => /_(keys?|state|types)$/.test(k))) await ctx.metaChanged();
     return saved;
   }, done);
   const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
@@ -380,6 +381,20 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
           : cardTeam ? `Private · ${membersText(cardTeam)}` : "Private"),
       h("button", { type: "button", class: "link-btn", disabled: busy === "linear", "aria-label": `Remove ${team?.name ?? key}`,
         onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
+  };
+  const meta = ctx.meta();
+  // The types are STATUS_TYPES in api.py. ``inUse`` is the status TodoHub uses now: another one when the team does not
+  // have the saved one. ``taken`` is the other picker's: with one status for both, each approved task would be a waiting item.
+  const statusPart = (key: "todo_state" | "waiting_state" | "done_state", label: string, sub: string, types: string[],
+                      inUse: string | null, taken?: string | null) => {
+    const names = meta!.states.filter((s) => types.includes(s.type) && s.name !== taken).map((s) => s.name);
+    const saved = l[key];
+    if (!names.includes(saved)) names.unshift(saved);
+    return part(label, sub, h("div", {},
+      setSelect("linear", label, saved, names.map((n) => [n, n === saved && inUse !== saved ? `${n} (not in use)` : n]),
+        (v) => set({ [key]: v }, key === "waiting_state" && inUse === saved ? `Waiting items go to ${v}. Open issues in ${saved} now count as tasks.` : "Saved.")),
+      inUse === saved ? "" : h("p", { class: "set-sub set-warn" },
+        `Your team cannot use ${saved} here, so TodoHub uses ${inUse ?? "no status"}. Pick one.`)));
   };
   const types = Object.entries(l.label_types).sort(([a], [b]) => a.localeCompare(b));
   const typeOptions = CATEGORIES.map((c): [string, string] => [c, CATEGORY_NAME[c]]);
@@ -410,6 +425,23 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
     teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
       : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
       teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),
+    meta ? statusPart("todo_state", "Status of an approved task", "A new sub-issue gets it too.",
+      ["backlog", "unstarted"], meta.todo_state, l.waiting_state) : "",
+    meta ? statusPart("waiting_state", "Status of a waiting item",
+      "Each issue in this status counts as waiting on someone. If you change it, move your open waiting issues to the new status.",
+      ["backlog", "unstarted", "started"], meta.states.some((s) => s.name === l.waiting_state) ? l.waiting_state : meta.todo_state,
+      meta.todo_state) : "",
+    meta ? statusPart("done_state", "Status of a done issue", "Mark done, a ticked sub-issue and an approved close use it.",
+      ["completed"], meta.done_state) : "",
+    part("Follow-up of a waiting item", "Counted from the day you asked, then from the day you approve each follow-up.",
+      setSelect("linear", "Follow-up of a waiting item", l.followup_days,         // a config.toml value joins the choices
+        [...new Set([1, 2, 3, 4, 5, 10, l.followup_days])].sort((a, b) => a - b)
+          .map((d): [number, string] => [d, `${d} working ${d === 1 ? "day" : "days"}`]),
+        (v) => set({ followup_days: Number(v) }, "Saved. New waiting items use it."))),
+    meta ? part("Priority of a card that has none", "A priority on the card wins.",
+      setSelect("linear", "Priority of a card that has none", l.default_priority,
+        meta.priorities.map((p): [number, string] => [p.value, p.name]),
+        (v) => set({ default_priority: Number(v) }, "Saved."))) : "",
     part("What the issue shows", "The excerpt is the message text on the card. Off: the issue only links to the message, email or meeting.",
       h("label", { class: "set-row-inline" },
         h("input", { type: "checkbox", class: "set-check", checked: l.quote_excerpt, disabled: busy === "linear",
@@ -827,7 +859,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
         s.status?.ok === false && s.via.includes("claude.ai")
           ? link("Open claude.ai ↗", CONNECTORS_URL, "link-btn") : "",
         h("button", { type: "button", class: "link-btn", disabled: !on || running || !!d.cost.paused || unready,
-          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check ${s.name} now` : "Paused"),
+          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check now: ${s.name}` : "Paused"),
           onclick: () => ctx.runNow(s.key) }, "Check now")),
       h("input", { type: "checkbox", class: "set-check", checked: on, disabled: busy === key,
         "data-focus": `toggle-${s.key}`,
@@ -846,13 +878,13 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
       h("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", "data-focus": "prompt-every",
         onclick: () => openPrompt("every", "Every source", d.every_source, ctx) }, d.every_source.text ? "Edit rules" : "Add rules")) : "",
     h("div", { class: "set-btns" },
-      h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "",
+      h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "Sweep every source now",
         disabled: running || !!d.cost.paused || !listed.some((s) => s.state === "on"),
-        onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Check all now"),
+        onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Run now"),
       d.agent.provider === "claude"
         ? link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "ghost-btn small-btn")
         : h("span", { class: "set-sub set-agy-hint" },
-            "Manage Antigravity MCP & plugins with ", h("code", {}, "agy"), " → ", h("code", {}, "/mcp"))));
+            "To connect your apps to Antigravity, open Terminal and run ", h("code", {}, "agy"), " then type ", h("code", {}, "/mcp"))));
 }
 
 // ---- sweep prompts ------------------------------------------------------------------------------
@@ -1089,7 +1121,8 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
           .then(ctx.weeklyCapChanged))),
     h("div", { class: "set-sub" }, `${s.hours.length * (s.days === "weekdays" ? 5 : 7)} runs a week.`),
     h("div", { class: "set-sub", title: "Every TodoHub run since Monday: sweeps, captures, plans, notes, wrap-ups, "
-      + "Block time and session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost)." },
+      + "Block time and session names. The cost is Claude Code's figure at Anthropic's public prices: what you pay depends on your Claude plan. "
+      + "Antigravity reports no cost." },
       `This week: ${usd(cost.week_usd)}${cost.weekly_cap ? ` of $${num(cost.weekly_cap)}` : ""}.`));
 
   const cols = Array.from({ length: s.end - s.start + 1 }, (_, n) => s.start + n);
@@ -1150,7 +1183,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     h("p", { class: "set-sub set-workday-windows" },
       `Plan ${hourLabel(w.plan_start_hour)}–${hourLabel(w.plan_end_hour)} · midday note ${hourLabel(w.note_hour)}–${hourLabel(w.wrapup_hour)} · wrap-up from ${hourLabel(w.wrapup_hour)}.`));
 
-  const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run all.")
+  const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run now.")
     : !s.installed ? h("div", { class: "banner warn set-install" },
         h("span", {}, "The schedule isn't set up on this Mac, so sweeps only run when you start one."),
         h("button", { type: "button", class: "primary small-btn", disabled: busy === "install",

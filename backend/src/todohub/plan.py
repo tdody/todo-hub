@@ -133,7 +133,7 @@ def _due_note(due: str | None, today: date) -> str:
 
 PRIORITY = {1: "urgent", 2: "high", 3: "medium", 4: "low"}
 ISSUE_REFS = ("Mark each issue you name as `[short label](IDENTIFIER)`, a markdown link whose target is the "
-              "issue identifier, e.g. \"Finish [the Globex grades](ENG-123) before the review.\" The app turns "
+              "issue identifier, e.g. \"Finish [the Globex proposal](ENG-123) before the review.\" The app turns "
               "each into a chip, so keep labels to a few words. No other links or markdown.")
 
 
@@ -143,13 +143,15 @@ def _tag(i: dict) -> str:
 
 def issue_bits(i: dict, today: date, waiting_state: str, pushed: int = 0,
                milestones: dict[str, list[dict]] | None = None) -> list[str]:
-    """What a prompt says about an open issue after its title: due date, milestone, state, priority, slips,
+    """What a prompt says about an open issue after its title: due date, milestone, parent, state, priority, slips,
     follow-up."""
     bits = [_due_note(i.get("due_date"), today)]
     if m := milestone_of(i, milestones):
         target = m["target_date"] and not m["done"] and _due_note(m["target_date"], today).removeprefix("due ")
         bits.append(f"milestone \"{m['name']}\"" + (" (the project's next)" if m["next"] else "")
                     + (f", target {target}" if target else ""))
+    if i["parent"]:
+        bits.append(f"sub-issue of {i['parent']['identifier']}")
     bits.append(i["state"]["name"])
     if i.get("priority") in PRIORITY:
         bits.append(PRIORITY[i["priority"]])
@@ -272,7 +274,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
                      f"`report_agenda` now. Count the free time between {work_start} and {work_end}, minus meetings"
                      f"{lunch_phrase}.")
     else:
-        time_line = f"Today's calendar for {first_name} isn't available; assume about 5 hours of free time."
+        time_line = f"Today's meetings for {first_name} aren't known; assume about 5 hours of free time."
     week = week_balance(ctx)
     balance = f"\n\n{week}" if week else ""
     sw = ctx.get("start_with")
@@ -292,9 +294,9 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "and the work is late; what today's meetings need (do the prep before the meeting); due today or "
         "soon, or in a milestone that is late or due soon; the project's next milestone;"
         f"{balance_rule(ctx)} urgent and high priority. Pick a follow-up "
-        "only when its date has come; it's usually 5 minutes.\n"
+        "only when its date has come; it's usually 5 minutes. Never pick an issue and its sub-issue together.\n"
         "  - `why`: one sentence, at most 25 words, saying why today, with the concrete reason: who asked "
-        "and where, which meeting needs it, the date. Use what you read in Slack, email and meetings. "
+        "and where, which meeting needs it, the date. Use what you read in the sources. "
         "Never a generic reason like \"it's important\".\n"
         "  - `minutes`: your estimate of how long it takes, 5 to 240.\n"
         "  Keep the total within the free time, with some slack.\n"
@@ -310,7 +312,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "- `summary`: two short sentences, about 35 words in all, the way a colleague would say it, about the "
         "shape of today: the meeting that matters, what to do before it, what to do after.\n"
         f"  In `recap` and `summary`: {ISSUE_REFS}\n"
-        "You may open a Slack thread, email or Grain meeting to understand an issue (read-only). Planning "
+        "You may open a message or a meeting to understand an issue (read-only). Planning "
         "never adds candidates.\n\n"
         f"{time_line}{balance}{yesterday}\n\n"
         f"{prev_wrapup}\n\nClosed {prev_name}:\n{done_prev}\n\n"

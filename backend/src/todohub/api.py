@@ -33,7 +33,8 @@ from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
-from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX, is_periscope_url,
+from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
+                     LUNCH_MINUTES_MAX, is_periscope_url,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, WORKDAY_MIN_MINUTES, Settings,
                      get_linear_key, load_settings, parse_hhmm, read_overrides, set_linear_key, source_state,
@@ -166,7 +167,20 @@ class LinearIn(BaseModel):
     other_team_keys: list[str] = []  # the teams a card can go to, after your team
     quote_excerpt: bool = True
     due_today: bool = True
+    todo_state: str = ""             # names of your team's statuses, each of a type in STATUS_TYPES
+    waiting_state: str = ""
+    done_state: str = ""
+    followup_days: int = Field(default=3, ge=1, le=FOLLOWUP_DAYS_MAX)
+    default_priority: int = Field(default=4, ge=0, le=4)
     label_types: dict[LabelName, Literal[CATEGORIES]] = Field(default={}, max_length=100)     # all of them
+
+
+# The Linear status types that each status setting can use. settings.ts lists the same.
+STATUS_TYPES = {
+    "todo_state": ("backlog", "unstarted"),
+    "waiting_state": ("backlog", "unstarted", "started"),
+    "done_state": ("completed",),
+}
 
 
 class SlackGroupsIn(BaseModel):
@@ -726,6 +740,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             },
             "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today,
+                       "todo_state": settings.todo_state, "waiting_state": settings.waiting_state,
+                       "done_state": settings.done_state, "followup_days": settings.followup_days,
+                       "default_priority": settings.default_priority,
                        "label_types": settings.label_types},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
@@ -878,8 +895,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/linear", dependencies=auth)
     def set_linear(body: LinearIn) -> dict:
-        """Where an approved task goes (your team, your other teams) and what it shows (the quote, a due date)."""
+        """Where an approved task goes (your team, your other teams), the statuses TodoHub uses, and what an issue
+        gets (the quote, a due date, a priority)."""
         changes = body.model_dump(include=body.model_fields_set)
+        if statuses := changes.keys() & STATUS_TYPES.keys():
+            states = team_meta().states
+            for key in statuses:
+                if changes[key] not in [s["name"] for s in states if s["type"] in STATUS_TYPES[key]]:
+                    raise HTTPException(400, f"Team {settings.team_key} has no status {changes[key]!r} for this setting")
+            todo = changes.get("todo_state") or (todo_status(states) or {}).get("name")
+            if statuses != {"done_state"} and changes.get("waiting_state", settings.waiting_state) == todo:
+                raise HTTPException(400, f"Approved tasks go to {todo}, so waiting items need another status")
         teams_change = "team_key" in changes or "other_team_keys" in changes
         if teams_change:
             team_key = changes.get("team_key", settings.team_key)
@@ -1735,7 +1761,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/runs", dependencies=auth)
     def runs(limit: int = 30) -> list[dict]:
-        return db.list_runs(max(1, min(limit, 200)))
+        scopes = db.get_meta("run_scopes", {}) or {}
+        return [r | {"scope": scopes.get(str(r["id"]))} for r in db.list_runs(max(1, min(limit, 200)))]
 
     @app.get("/api/runs/{run_id}/log", dependencies=auth)
     def run_log(run_id: int) -> dict:
@@ -1855,6 +1882,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.get("/api/issues", dependencies=auth)
     def issues() -> list[dict]:
         return shape_issues(linear_call(lambda l: l.my_open_issues()))
+
+    @app.get("/api/blockers", dependencies=auth)
+    def blockers() -> dict[str, list[dict]]:
+        """The open issues that block yours, by the id of yours (Linear.my_blockers)."""
+        try:
+            return linear_call(lambda l: l.my_blockers())
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No blockers from Linear: %s", exc.detail)
+            raise
 
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 
@@ -2241,7 +2277,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         open_issues = [shape_issue(i, settings) for i in linear_call(lambda l: l.my_open_issues())]
         return digest.build(week_offset=week, completed=completed_since_weeks(week + 2), open_issues=open_issues,
                             slips=slips(), decisions=db.decisions_since(since), runs=db.runs_since(since),
-                            target=settings.client_share_target)
+                            target=settings.client_share_target, sources=settings.enabled_sources())
 
     @app.get("/api/logos", dependencies=auth)
     def client_logos(clients: str = "") -> dict:

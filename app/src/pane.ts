@@ -10,6 +10,7 @@ import type { UndoEntry } from "./main";
 
 export interface PaneCtx {
   render: () => void;
+  markOpened: (id: string) => void;
   editIssue: {
     (issue: IssuePreview, change: IssueEdit, rerender?: boolean): Promise<boolean>;
     (issue: Issue, change: Omit<IssueEdit, "description">, rerender?: boolean): Promise<boolean>;
@@ -69,6 +70,7 @@ export function isSubOpen(): boolean {
 function openSub(from: IssuePreview, path: SubIssue[]) {
   if (!opened?.trail.length) opened = { root: from.id, trail: [] };
   opened.trail.push(...path);
+  ctx.markOpened(path.at(-1)!.id);
   ctx.render();
   const pane = document.querySelector<HTMLElement>(PANE);
   if (pane) pane.scrollTop = 0;
@@ -573,9 +575,9 @@ async function postComment(i: IssuePreview) {
   }
 }
 
-/** e, ⇧E, ⇧S, ⇧C, ⇧L, ⇧P and p in Today, Client and Dev: rename, edit the description, add a sub-issue,
- *  comment, pick the client, pick the project, start in periscope. */
-export const PANE_KEYS: Record<string, string> = { e: "title", E: "description", S: "sub", C: "comment", L: "client", P: "project", p: "periscope" };
+/** e, ⇧E, ⇧S, ⇧C, ⇧L, ⇧P, p and o in Today, Client, Dev and Calendar: rename, edit the description, add a sub-issue,
+ *  comment, pick the client, pick the project, start in periscope, open in Linear. */
+export const PANE_KEYS: Record<string, string> = { e: "title", E: "description", S: "sub", C: "comment", L: "client", P: "project", p: "periscope", o: "linear" };
 
 export function paneKey(key: string): boolean {
   const target = PANE_KEYS[key];

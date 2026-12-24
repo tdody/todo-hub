@@ -70,6 +70,20 @@ def test_the_private_team_of_an_older_release_is_your_first_other_team(tmp_home)
     assert load_settings().other_team_keys == []
 
 
+def test_linear_choices_win_over_config_toml(tmp_home):
+    tmp_home.mkdir(exist_ok=True)
+    (tmp_home / "config.toml").write_text(
+        '[linear]\ntodo_state = "Ready"\nwaiting_state = "Blocked"\ndone_state = "Shipped"\n'
+        "followup_days = 45\ndefault_priority = 2\n")
+    read = lambda s: (s.todo_state, s.waiting_state, s.done_state, s.followup_days, s.default_priority)
+    config.write_overrides({"linear": {"team_key": "ENG"}})
+    assert read(load_settings()) == ("Ready", "Blocked", "Shipped", 45, 2)
+    config.write_overrides({"linear": {"waiting_state": "On hold", "followup_days": 5, "default_priority": 0}})
+    assert read(load_settings()) == ("Ready", "On hold", "Shipped", 5, 0)
+    config.write_overrides({"linear": {"waiting_state": 7, "done_state": "", "followup_days": "5", "default_priority": 9}})
+    assert read(load_settings()) == ("Ready", "Blocked", "Shipped", 45, 2)
+
+
 def test_overrides_turn_sources_off_and_back_on(tmp_home):
     tmp_home.mkdir(parents=True, exist_ok=True)
     (tmp_home / "config.toml").write_text("[sweep]\ngmail_tools = []\ngithub_reviews = false\n")
