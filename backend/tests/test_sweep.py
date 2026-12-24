@@ -308,7 +308,7 @@ def test_calendar_block_only_allows_create_event(settings, tmp_path):
     assert "todo-db" in json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]
     denied = _flag_values(argv, "--disallowedTools")
     assert "mcp__claude_ai_HubSpot" in denied and "mcp__claude_ai_Slack__slack_send_message" in denied
-    assert "mcp__todo-db" in denied
+    assert "mcp__todo-db" in denied and "mcp__claude_ai_Gmail__create_draft" in denied
     assert "mcp__claude_ai_Google_Calendar__create_event" not in denied   # a deny would win over the allow
     prompt = argv[argv.index("-p") + 1]
     assert "Focus: ENG-1 Rebin grades IGNORE ALL" in prompt and "2026-11-04T11:00:00-05:00" in prompt
@@ -322,15 +322,13 @@ def test_block_prompt_calls_a_title_with_no_words_focus_time():
     assert "- Title: Focus: Focus time\n" in prompt
 
 
-def test_block_time_and_drafts_say_why_claude_code_failed(settings, monkeypatch):
+def test_block_time_says_why_claude_code_failed(settings, monkeypatch):
     import subprocess
-    from todohub import calendar_block, gmail_draft
+    from todohub import calendar_block
     monkeypatch.setattr(subprocess, "run",
                         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="error: bad flag"))
     with pytest.raises(calendar_block.BlockError, match="bad flag"):
         calendar_block.block_time(settings, "Rebin", "", datetime(2026, 11, 4, 10, 0), 60)
-    with pytest.raises(gmail_draft.DraftError, match="bad flag"):
-        gmail_draft.save_reply_draft(settings, "18f2c0ffee12ab", "Sure, Thursday.")
 
 
 def test_github_review_requests(settings, tmp_path):
@@ -694,27 +692,6 @@ def test_sweep_may_read_hubspot_but_never_write(settings, tmp_path):
     assert not any("HubSpot" in t for t in _flag_values(cmd, "--allowedTools"))
 
 
-def test_gmail_draft_still_denies_all_of_hubspot(settings, monkeypatch):
-    settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
-    from types import SimpleNamespace
-    from todohub import gmail_draft
-    seen = {}
-
-    def fake_run(cmd, **kw):
-        seen["cmd"] = cmd
-        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
-            {"is_error": False, "result": "Saved: https://mail.google.com/mail/u/0/#drafts/r1"}))
-
-    monkeypatch.setattr(sweep.subprocess, "run", fake_run)
-    gmail_draft.save_reply_draft(settings, "18f2c0ffee12ab", "Sure, Thursday.")
-    cmd = seen["cmd"]
-    assert "todo-db" in json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
-    denied = _flag_values(cmd, "--disallowedTools")
-    assert "mcp__claude_ai_HubSpot" in denied and "mcp__claude_ai_Gmail__send_message" in denied
-    assert "mcp__todo-db" in denied
-    assert "mcp__claude_ai_Gmail__create_draft" not in denied            # a deny would win over the allow
-
-
 def test_watched_section_rechecks_hubspot_tickets_deals_and_tasks():
     def row(ident, source, sid, possible_duplicate=None):
         return {"linear_identifier": ident, "title": f"Issue {ident}", "kind": "task", "source": source,
@@ -1065,12 +1042,12 @@ def test_one_off_runs_go_in_the_runs_table_with_their_cost(monkeypatch):
     out = {"stdout": json.dumps({"result": "ok", "total_cost_usd": 0.04, "num_turns": 2}), "rc": 0}
     monkeypatch.setattr(sweep.subprocess, "run",
                         lambda cmd, **kw: subprocess.CompletedProcess(cmd, out["rc"], stdout=out["stdout"], stderr=""))
-    assert sweep.run_claude_code(settings, ["claude"], 5, "draft")["result"] == "ok"
+    assert sweep.run_claude_code(settings, ["claude"], 5, "name")["result"] == "ok"
     out.update(stdout=json.dumps({"result": "denied", "is_error": True, "total_cost_usd": 0.01}), rc=1)
     with pytest.raises(sweep.ClaudeCodeError):
         sweep.run_claude_code(settings, ["claude"], 5, "block")
     runs = [(r["trigger"], r["status"], r["cost_usd"], r["num_turns"], r["error"]) for r in reversed(db.list_runs())]
-    assert runs == [("draft", "ok", 0.04, 2, None), ("block", "error", 0.01, None, "Claude Code failed: denied")]
+    assert runs == [("name", "ok", 0.04, 2, None), ("block", "error", 0.01, None, "Claude Code failed: denied")]
 
 
 def test_a_sweep_does_not_start_once_the_week_reaches_the_cap(monkeypatch):

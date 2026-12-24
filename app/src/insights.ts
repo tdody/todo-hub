@@ -278,7 +278,7 @@ function runsTable(runs: Run[]): Node {
       const note = r.error ?? (failed.length ? `Problem: ${failed.join(", ")}` : "");
       return h("tr", {},
         h("td", {}, new Date(r.started_at!).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })),
-        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? "Run now"),
+        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger),
         h("td", { class: `run-${r.status}` }, r.status === "ok" ? "OK" : r.status === "running" ? "Running" : "Failed"),
         h("td", { class: "num" }, String(r.added ?? 0)),
         h("td", { class: "num", title: r.cost_usd == null && r.status === "ok" ? "No USD cost reported (e.g. Antigravity)" : "" },
@@ -292,7 +292,7 @@ function runsTable(runs: Run[]): Node {
 }
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
-  wrapup: "Wrap-up", note: "Midday note", draft: "Gmail draft", block: "Block time", name: "Session name" };
+  wrapup: "Wrap-up", note: "Midday note", block: "Block time", name: "Session name" };
 
 /** Average cost of a sweep (not captures, re-plans or wrap-up redos) over the last 7 days against the 7 before. */
 function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {
@@ -661,7 +661,7 @@ function overview(): HTMLElement {
           + "It counts your open issues now, for any range.",
         "panel-slips", repeat ? "warn" : ""),
       tile("Cost", `$${cost.usd.toFixed(2)}`, [recorded, perCard, thisWeek].filter(Boolean).join(" · "),
-        `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Gmail drafts, Block time and `
+        `What every TodoHub run cost ${w.when}: sweeps, captures, plans, notes, wrap-ups, Block time and `
           + "session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost). The filter does not change it. "
           + "Per approved card = this cost ÷ the candidates you approved in these weeks. "
           + "Set a weekly cap in Settings → Schedule. Click for the sweep history.",

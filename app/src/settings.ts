@@ -703,7 +703,7 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
   }, agentStatusLoading ? "Checking…" : "Recheck");
 
   return card("agent", "Sweep agent",
-    "Runs sweeps, daily plans, midday notes, wrap-ups, capture, Block time and Gmail drafts. Sweeps are always read-only.",
+    "Runs sweeps, daily plans, midday notes, wrap-ups, capture and Block time. Sweeps are always read-only.",
     recheckBtn, cards, statusErrNote, bar, capNote, banner);
 }
 
@@ -1046,7 +1046,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
           .then(ctx.weeklyCapChanged))),
     h("div", { class: "set-sub" }, `${s.hours.length * (s.days === "weekdays" ? 5 : 7)} runs a week.`),
     h("div", { class: "set-sub", title: "Every TodoHub run since Monday: sweeps, captures, plans, notes, wrap-ups, "
-      + "Gmail drafts, Block time and session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost)." },
+      + "Block time and session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost)." },
       `This week: $${cost.week_usd.toFixed(2)}${cost.weekly_cap ? ` of $${cost.weekly_cap}` : ""}.`));
 
   const cols = Array.from({ length: s.end - s.start + 1 }, (_, n) => s.start + n);

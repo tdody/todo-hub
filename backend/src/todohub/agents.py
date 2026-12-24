@@ -412,37 +412,10 @@ _AGY_BLOCK_DENY = [
     "command(gcalendar mutate workloc-set)",
     *_AGY_FLAT_GCALENDAR_MUTATIONS,
 ]
-_AGY_DRAFT_DENY = [
-    "write_file(*)",
-    "mcp(*)",
-    "command(gcalendar)",
-    "command(gmail mutate send)",
-    "command(gmail mutate reply)",
-    "command(gmail mutate forward)",
-    "command(gmail mutate send-draft)",
-    "command(gmail mutate send-with-attachment)",
-    "command(gmail mutate delete-draft)",
-    "command(gmail mutate trash)",
-    "command(gmail mutate react)",
-    "command(gmail mutate archive)",
-    "command(gmail mutate batch-modify)",
-    "command(gmail mutate thread-modify)",
-    "command(gmail mutate update-draft)",
-    "command(gmail mutate create-label)",
-    "command(gmail mutate update-label)",
-    "command(gmail mutate delete-label)",
-    "command(gmail mutate add-label)",
-    "command(gmail mutate remove-label)",
-    "command(gmail mutate mark-read)",
-    "command(gmail mutate mark-unread)",
-    "command(gmail mutate create-reaction)",
-    "command(gmail mutate delete-reaction)",
-    "command(gmail mutate unreact)",
-]
 
 
 class AgentError(RuntimeError):
-    """Raised when a one-off agent run (block, draft, name) fails."""
+    """Raised when a one-off agent run (block, name) fails."""
 
 
 def _is_valid_agy_tool_name(name: object) -> bool:
@@ -658,11 +631,6 @@ def antigravity_permissions(
             "allow": ["command(gcalendar readonly)", "command(gcalendar mutate focus-time)"],
             "deny": list(_AGY_BLOCK_DENY),
         }
-    if kind == "draft":
-        return {
-            "allow": ["command(gmail readonly)", "command(gmail mutate create-draft)"],
-            "deny": list(_AGY_DRAFT_DENY),
-        }
     if kind == "name":
         return {"allow": [], "deny": ["write_file(*)", "command(*)", "mcp(*)"]}
     if kind != "sweep":
@@ -709,28 +677,14 @@ def antigravity_permissions(
     return {"allow": list(dict.fromkeys(allow)), "deny": list(dict.fromkeys(deny))}
 
 
-def _write_workspace_files(run_dir: Path, files: dict[str, str]) -> None:
-    """Write ``files`` inside ``run_dir`` while rejecting absolute paths and traversal outside ``run_dir``."""
-    root = run_dir.resolve()
-    for rel, content in files.items():
-        if not rel or Path(rel).is_absolute():
-            raise ValueError(f"Invalid relative file path: {rel!r}")
-        target = (run_dir / rel).resolve()
-        if not target.is_relative_to(root) or target == root:
-            raise ValueError(f"Path escapes workspace: {rel!r}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
-
-
 def _prepare_agy_workspace(
     settings: Settings,
     run_id: int,
     kind: str,
-    files: dict[str, str] | None = None,
     cfg_dir: Path | None = None,
     include_source_mcps: bool = True,
 ) -> tuple[Path, Path]:
-    """Create an isolated run dir with optional todohub MCP plugin, session-settings.json, and extra files."""
+    """Create an isolated run dir with optional todohub MCP plugin and session-settings.json."""
     from .sweep import mcp_config
 
     settings.sweep_dir.mkdir(parents=True, exist_ok=True)
@@ -749,8 +703,6 @@ def _prepare_agy_workspace(
                 }
             }
             (plugin_dir / "mcp_config.json").write_text(json.dumps(agy_mcp, indent=2))
-        if files:
-            _write_workspace_files(run_dir, files)
         settings_path = run_dir / "session-settings.json"
         settings_path.write_text(json.dumps(
             {"permissions": antigravity_permissions(
@@ -893,9 +845,8 @@ def run_one_off(
     claude_allowed: list[str] | None = None,
     claude_max_turns: int = 3,
     claude_cmd: list[str] | None = None,
-    files: dict[str, str] | None = None,
 ) -> dict:
-    """Run a targeted helper (block, draft, name) using the configured agent. Raises AgentError on failure."""
+    """Run a targeted helper (block, name) using the configured agent. Raises AgentError on failure."""
     if settings.agent != "antigravity":
         from .sweep import ClaudeCodeError, one_off_command, run_claude_code
 
@@ -915,7 +866,7 @@ def run_one_off(
     error: str | None = None
     try:
         try:
-            run_dir, settings_path = _prepare_agy_workspace(settings, run_id, kind, files=files)
+            run_dir, settings_path = _prepare_agy_workspace(settings, run_id, kind)
         except (OSError, ValueError) as exc:
             raise AgentError(f"Failed to prepare Antigravity workspace: {exc}") from None
         model = AGY_FAST_MODEL if kind == "name" else settings.agy_model
