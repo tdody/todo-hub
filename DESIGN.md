@@ -491,6 +491,7 @@ Soft and friendly, small and calm.
 - **Background:** Paper, Hairline border, the Whisper shadow, 12px × 14px padding, a 36px avatar beside the body.
 - **Focused:** accent border plus a 1px accent ring. **Selected (bulk):** a 6% accent tint.
 - **Decided:** approved turns green-ringed with a 9% green tint, then swipes off to the right with a slight tilt (420ms); dropped turns red and swipes off to the left. With Reduce motion it fades out (160ms).
+- **Close all line:** when 2 or more proposed closes wait, a banner in the Done wash above the list: "7 issues look done." with the small ghost button **Close all** at the right, and under them the ID and full title of each issue at 13px, in columns of 300px or more. The list shows 5 lines, then scrolls.
 
 ### Linked issue box (Inbox)
 
