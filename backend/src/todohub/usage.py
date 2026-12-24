@@ -35,7 +35,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
         "edit_project", "edit_milestone", "create_project", "create_client_label", "open_sub_issue", "add_sub_issue",
         "tick_sub_issue", "add_comment", "delete_issue",
         "key_pane_title", "key_pane_description", "key_pane_sub_issue", "key_pane_comment", "key_pane_client",
-        "key_pane_project", "key_pane_periscope", "key_pane_back"),
+        "key_pane_project", "key_pane_periscope", "key_pane_open", "key_pane_back"),
     "Calendar": (
         "calendar_list", "calendar_month", "calendar_side", "move_due_date",
         "key_calendar_move", "key_calendar_date", "key_calendar_side", "key_calendar_view", "key_calendar_open",

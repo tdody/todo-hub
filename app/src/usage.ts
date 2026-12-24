@@ -26,7 +26,7 @@ export const USAGE_EVENTS = [
   "edit_status", "edit_priority", "edit_due_date", "edit_title", "edit_description", "edit_client", "edit_project",
   "edit_milestone", "create_project", "create_client_label", "open_sub_issue", "add_sub_issue", "tick_sub_issue",
   "add_comment", "delete_issue", "key_pane_title", "key_pane_description", "key_pane_sub_issue", "key_pane_comment",
-  "key_pane_client", "key_pane_project", "key_pane_periscope", "key_pane_back",
+  "key_pane_client", "key_pane_project", "key_pane_periscope", "key_pane_open", "key_pane_back",
   // Calendar
   "calendar_list", "calendar_month", "calendar_side", "move_due_date", "key_calendar_move", "key_calendar_date",
   "key_calendar_side", "key_calendar_view", "key_calendar_open", "key_calendar_done",
@@ -58,7 +58,7 @@ type KeyEvents = Record<string, UsageEvent>;
 type KeyPress = Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey">;
 
 const PANE: KeyEvents = { e: "key_pane_title", E: "key_pane_description", S: "key_pane_sub_issue", C: "key_pane_comment",
-  L: "key_pane_client", P: "key_pane_project", p: "key_pane_periscope" };
+  L: "key_pane_client", P: "key_pane_project", p: "key_pane_periscope", o: "key_pane_open" };
 const LIST: KeyEvents = { ...PANE, "⌘enter": "key_list_done", arrowleft: "key_list_fold", arrowright: "key_list_fold",
   d: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
 const PAGE_KEYS: Record<string, KeyEvents> = {
