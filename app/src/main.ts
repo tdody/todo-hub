@@ -239,12 +239,13 @@ async function undo(entry?: UndoEntry) {
   }
 }
 
-/** Undo approvals and drops: each candidate goes back to the Inbox. */
+/** Undo approvals and drops, the last one first: each candidate goes back to the Inbox, and each issue to its old
+ *  status and its old place on Today. */
 async function undoDecisions(ids: number[], reloadIssues: boolean): Promise<string | null> {
   const wasOnToday = state.today.map((t) => t.issue_id);
   const problems: string[] = [];
   const kept: string[] = [];
-  for (const id of ids) {
+  for (const id of [...ids].reverse()) {
     try {
       const { warnings, kept_label } = await api.undo(id);
       problems.push(...warnings);
@@ -1120,27 +1121,45 @@ function needsOwnApprove(c: Candidate): boolean {
   return c.kind === "stale" || c.kind === "followup" || isLinked(c) || !!newClientLabel(c, state.drafts.get(c.id) ?? {}) || hasUnlistedTeam(c);
 }
 
-async function bulk(action: "approve" | "drop", reason: DropReason = "other", note?: string | null) {
-  const picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)));
+/** Approve or drop the ticked cards, or approve the proposed closes in ``picked``. */
+async function bulk(action: "approve" | "drop" | "close", reason: DropReason = "other", note?: string | null,
+  picked = selectedCandidates().filter((c) => !(action === "approve" && needsOwnApprove(c)))) {
+  if (state.busy.has("bulk")) return;
+  state.busy.add("bulk");
   const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
   const done: number[] = [];
   for (const c of picked) {
     try {
-      if (action === "approve") await approve(c, { quiet: true });
-      else await api.drop(c.id, reason, cleanNote);
+      if (action === "drop") await api.drop(c.id, reason, cleanNote);
+      else await approve(c, { quiet: true });
       done.push(c.id);
     } catch (e) {
       fail(e);
     }
   }
-  state.selected.clear();
+  state.busy.delete("bulk");
+  if (action !== "close") state.selected.clear();
   await loadCandidates();
   render();
-  const message = `${action === "approve" ? "Approved" : "Dropped"} ${done.length} of ${picked.length}`;
+  const message = `${{ approve: "Approved", drop: "Dropped", close: "Closed" }[action]} ${done.length} of ${picked.length}`;
   if (!done.length) { toast(message); return; }
   api.count(`bulk_${action}`);
-  offerUndo(message, `${done.length} task${done.length === 1 ? "" : "s"} back in the Inbox`,
-    () => undoDecisions(done, action === "approve"));
+  offerUndo(message, action === "close" ? `${plural(done.length, "issue")} reopened and back in the Inbox`
+    : `${plural(done.length, "task")} back in the Inbox`, () => undoDecisions(done, action !== "drop"));
+}
+
+/** Above the Inbox cards: the issues of 2 or more proposed closes, with one button that closes the ones it lists.
+ *  An issue that is closed in Linear already is in the handled banner instead. */
+function closeAllBanner(): HTMLElement | "" {
+  const closes = state.candidates.filter((c) => c.kind === "close" && !c.handled?.identifier && matches(c));
+  if (closes.length < 2) return "";
+  const busy = state.busy.has("bulk");
+  return h("div", { class: "banner close-all" },
+    h("span", {}, `${closes.length} issues look done.`),
+    h("ul", { tabindex: 0, "aria-label": "Issues that look done" },
+      ...closes.map((c) => h("li", {}, c.title.replace(/^Close /, "")))),
+    h("button", { class: "ghost small-btn", disabled: busy, tabindex: 0, "data-focus": "close-all",      // WebKit's Tab skips a button with no tabindex
+      onclick: () => void bulk("close", undefined, undefined, closes) }, busy ? "Working…" : "Close all"));
 }
 
 /** Optional one-line note input + Drop button shared by single-card Drop ▾ and bulk Drop all ▾. */
@@ -2171,7 +2190,7 @@ function inboxView(): HTMLElement {
   }
   inboxLastIdx = at;
   const sel = items[at];
-  return h("div", {}, handledBanner(), bulkBar(),
+  return h("div", {}, handledBanner(), closeAllBanner(), bulkBar(),
     h("div", { class: "ib" },
       h("div", { class: `ib-list${state.selected.size ? " selecting" : ""}`, role: "listbox", "aria-label": "Inbox" },
         ...items.map((c) => inboxItem(c, c.id === sel.id))),

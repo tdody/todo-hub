@@ -1036,6 +1036,20 @@ def test_undo_close_reopens_and_deletes_comment(env):
     assert fake.deleted_comments == ["comment-1", "comment-2"]
 
 
+def test_undo_of_closes_last_one_first_puts_today_back_in_order(env):
+    client, db, fake, _ = env
+    db.set_meta("open_issues", [{"identifier": i["identifier"], "title": i["title"]} for i in fake.issues])
+    client.put("/api/today", json={"issue_ids": ["id-ENG-1", "id-ENG-2"]})
+    closes = [tools.propose_close(db, None, source="slack", source_id=f"C1:{ident}", source_url="https://x/p1",
+                                  target_issue=ident, why="Sent.", excerpt="here")["id"] for ident in ("ENG-1", "ENG-2")]
+    for cid in closes:
+        assert client.post(f"/api/candidates/{cid}/approve").status_code == 200
+    assert client.get("/api/today").json()["items"] == []
+    for cid in reversed(closes):
+        assert client.post(f"/api/candidates/{cid}/undo").status_code == 200
+    assert [i["issue_id"] for i in client.get("/api/today").json()["items"]] == ["id-ENG-1", "id-ENG-2"]
+
+
 def test_undo_drop_and_old_approvals(env):
     client, db, fake, _ = env
     cid = seed(db)
