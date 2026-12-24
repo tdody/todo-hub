@@ -17,6 +17,9 @@ Rules, in order; the first that fits wins:
    ticket by hand instead of approving).
 A candidate the user marked "Keep" for an issue isn't flagged for that issue again. Everything here is
 a string comparison: no model, no cost.
+
+The sweep flags a candidate too, when a message shows that the work is done (``done_proof`` in tools.add_candidate):
+``{"how": "done", "why", "url"}``, with no issue. That flag stays until Keep, or until an issue matches.
 """
 
 from __future__ import annotations
@@ -98,8 +101,9 @@ def recheck(db: DB, open_issues: list[dict], closed: list[dict], waiting_state: 
     """Update the ``handled`` flag on every pending candidate. Returns how many are flagged."""
     flagged = 0
     for c in db.list_candidates("pending"):
-        hit = match(c, open_issues, closed, waiting_state=waiting_state)
-        kept = (c.get("handled") or {}).get("kept") or []
+        old = c.get("handled") or {}
+        hit = match(c, open_issues, closed, waiting_state=waiting_state) or (old if old.get("how") == "done" else None)
+        kept = old.get("kept") or []
         new = {**hit, "kept": kept} if hit else ({"kept": kept} if kept else None)
         if new != c.get("handled"):
             db.set_handled(c["id"], new)

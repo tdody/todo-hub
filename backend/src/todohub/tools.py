@@ -185,6 +185,8 @@ def add_candidate(
     channel: str | None = None,
     team: str | None = None,
     team_reason: str | None = None,
+    done_proof: str | None = None,
+    done_url: str | None = None,
     max_cards: int = 0,
 ) -> dict:
     notes: list[str] = []
@@ -326,6 +328,9 @@ def add_candidate(
         reply_draft=_clip(reply_draft, MAX_REPLY) if src in REPLY_SOURCES and sig in REPLY_SIGNALS else None,
         category=categories.clean(category) or categories.categorize(clean_title, signal=sig, source=src),
     )
+    if added and (proof := _clip(done_proof, MAX_TITLE)):
+        proof_url = (done_url or "").strip()
+        db.set_handled(cid, {"how": "done", "why": proof, "url": proof_url if _URL_RE.match(proof_url) else None, "kept": []})
     result: dict = {"status": "added" if added else "already_in_queue"}
     if cid is not None:
         result["id"] = cid

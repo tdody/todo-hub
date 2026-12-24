@@ -18,7 +18,14 @@ Add a candidate when one of these is true:
 
 Skip: FYIs, thanks, finished or already-answered asks (check the thread for a later reply that shows it done), automated notifications, newsletters, meeting invites, and tasks that are clearly someone else's.
 
-One candidate per distinct task. Write a short imperative title naming the deliverable and, when there is one, the person or client: "Send Sam the signed contract", not "Follow up".
+{slack|gmail:Before you add an ask, a commitment or an action item, look for a later message, outside its thread, that shows the work is done:
+
+- $first_name sends, answers or reports it;
+- or someone else says that it is done, merged or no longer needed.
+
+Use what you read in this sweep first, then make at most one more search for each task. When you find such a message, still add the candidate, with the proof in `done_proof` and the link of the message in `done_url`: $first_name decides. A promise, a thanks or a part of the work is not proof.
+
+}One candidate per distinct task. Write a short imperative title naming the deliverable and, when there is one, the person or client: "Send Sam the signed contract", not "Follow up".
 
 ## Sources to scan
 

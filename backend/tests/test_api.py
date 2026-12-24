@@ -1487,6 +1487,21 @@ def test_handled_in_linear(env):
     assert handled.match({**c, "kind": "close", "target_issue": "ENG-9"}, [], [handled.slim(closed_deck)])["how"] == "closed"
 
 
+def test_a_card_with_proof_that_the_work_is_done(env):
+    client, db, fake, _ = env
+    cid = seed(db, title="Send Sam the deck", done_proof="You sent it in #globex on Tue", done_url="https://example.slack.com/archives/C1/p2")
+    plain = seed(db, source_id="C1:9.0", title="Plan the offsite agenda", done_url="https://example.slack.com/archives/C1/p3")
+
+    def handled(i):
+        return next(c for c in client.get("/api/candidates").json() if c["id"] == i)["handled"]
+    proof = {"how": "done", "why": "You sent it in #globex on Tue", "url": "https://example.slack.com/archives/C1/p2", "kept": []}
+    assert handled(cid) == proof and handled(plain) is None
+    assert client.post("/api/candidates/recheck").json() == {"flagged": 1}
+    assert handled(cid) == proof                     # the check against Linear keeps it
+    assert client.post(f"/api/candidates/{cid}/keep").json()["handled"] == {"kept": []}
+    assert client.post("/api/candidates/recheck").json() == {"flagged": 0}
+
+
 def test_daylight_location(env, monkeypatch, tmp_path):
     from todohub.config import load_settings
     client, *_ = env

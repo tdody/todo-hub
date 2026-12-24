@@ -176,6 +176,13 @@ def test_with_no_message_source_there_is_no_reply_to_draft(settings):
     assert "  - Before the first email reply" in text and "For the ones from HubSpot" not in text
 
 
+def test_the_sweep_looks_for_proof_only_with_messages_to_search(settings):
+    def text(source):
+        return sweep.build_prompt(settings.only(source), ADA, datetime.now(timezone.utc), [], [], [])
+    assert "`done_proof`" in text("slack") and "`done_proof`" in text("gmail")
+    assert "`done_proof`" not in text("grain") and "someone else's.\n\nOne candidate per distinct task." in text("grain")
+
+
 def test_a_custom_source_prompt_is_sent_as_typed_with_grain_off(settings):
     settings.source_prompts = {"hubspot": "### HubSpot\nSkip the notes that Grain copies {grain: x}. {hubspot_task_grain_rule}"}
     now = datetime.now(timezone.utc)
