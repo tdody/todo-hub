@@ -3280,7 +3280,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
   },
     h("span", { class: "box" }, checkIcon()),
     taskAvatar(i.client, i.category, "sm"),
-    h("span", { class: "pt" }, h("span", { class: "pn" }, i.title), why ? h("span", { class: "pw", title: why }, why) : ""),
+    h("span", { class: "pt" }, h("span", { class: "pn", title: i.title }, i.title), why ? h("span", { class: "pw", title: why }, why) : ""),
     h("span", { class: "pd n" }, coverDue(i, b), minutes ? h("span", {}, `~${formatDuration(minutes)}`) : ""));
   const focusRow = (i: Issue) => {
     const el = document.querySelector<HTMLElement>(`.pk[data-id="${i.id}"]`);
@@ -3561,7 +3561,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
     moved.length ? h("div", { class: "pks", role: "list", "aria-label": "Moving to the next working day" }, h("div", { class: "pg" },
       h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${weekday(b.next_day)}`),
       ...moved.map((i) => h("div", { class: "pk", role: "listitem" }, h("span", { class: "box" }, checkIcon()),
-        h("span", { class: "pn" }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
+        h("span", { class: "pn", title: i.title }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
     h("div", { class: "cf" }, h("button", { class: "start", onclick: goodNight }, "Good night", h("kbd", {}, "↵")),
       // With the list: the long line. When the sky needs the list's room (fillSky), the short one names the move.
       h("span", { class: "tally long" }, !moved.length ? "Nothing was left to move. ⌘Z undoes the wrap."

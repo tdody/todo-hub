@@ -143,13 +143,15 @@ def _tag(i: dict) -> str:
 
 def issue_bits(i: dict, today: date, waiting_state: str, pushed: int = 0,
                milestones: dict[str, list[dict]] | None = None) -> list[str]:
-    """What a prompt says about an open issue after its title: due date, milestone, state, priority, slips,
+    """What a prompt says about an open issue after its title: due date, milestone, parent, state, priority, slips,
     follow-up."""
     bits = [_due_note(i.get("due_date"), today)]
     if m := milestone_of(i, milestones):
         target = m["target_date"] and not m["done"] and _due_note(m["target_date"], today).removeprefix("due ")
         bits.append(f"milestone \"{m['name']}\"" + (" (the project's next)" if m["next"] else "")
                     + (f", target {target}" if target else ""))
+    if i["parent"]:
+        bits.append(f"sub-issue of {i['parent']['identifier']}")
     bits.append(i["state"]["name"])
     if i.get("priority") in PRIORITY:
         bits.append(PRIORITY[i["priority"]])
@@ -292,7 +294,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "and the work is late; what today's meetings need (do the prep before the meeting); due today or "
         "soon, or in a milestone that is late or due soon; the project's next milestone;"
         f"{balance_rule(ctx)} urgent and high priority. Pick a follow-up "
-        "only when its date has come; it's usually 5 minutes.\n"
+        "only when its date has come; it's usually 5 minutes. Never pick an issue and its sub-issue together.\n"
         "  - `why`: one sentence, at most 25 words, saying why today, with the concrete reason: who asked "
         "and where, which meeting needs it, the date. Use what you read in Slack, email and meetings. "
         "Never a generic reason like \"it's important\".\n"
