@@ -1860,6 +1860,8 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ll-rule { flex: 1; min-width: 16px; height: 1px; background: var(--border); }
 .ll-group > h2 .group-action { font-size: 12px; white-space: nowrap; }
 .ll-item .star { margin-top: 1px; }
+.ll-check { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; color: var(--s-done-ink); }
+.ll-item.done .tl-title { color: var(--muted); }
 .ll-item.child, .td-row.child { margin-left: calc(var(--depth, 1) * 24px); }
 .td-row.child { width: calc(100% - var(--depth, 1) * 24px); }
 /* The count of a row's open sub-issues, at the title line's end: the meta line keeps the row's width. */
