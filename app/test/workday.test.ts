@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgendaEvent, TodayItem } from "../src/api.ts";
+import { clock } from "../src/locale.ts";
 import {
   DEFAULT_WORKDAY,
   blockLength,
   blockedIssueIds,
   blocksFromToday,
-  clock12,
   fitFor,
   freeMinutesToday,
   freeWindows,
-  hm12,
   nextFreeSlot,
   planBlocks,
   planFit,
@@ -27,14 +26,7 @@ const SAMPLE_AGENDA: AgendaEvent[] = [
   { start: "14:00", end: "15:00", title: "Design sync", link: null, external: false },
 ];
 
-describe("time formatting & blockLength", () => {
-  it("formats compact 12-hour times without AM/PM and full 12-hour clock strings", () => {
-    assert.equal(hm12("00:05"), "12:05");
-    assert.equal(hm12("16:00"), "4:00");
-    assert.equal(clock12("08:30"), "8:30 AM");
-    assert.equal(clock12("16:00"), "4:00 PM");
-  });
-
+describe("blockLength", () => {
   it("rounds and clamps blockLength to 15..180 min with a 60 min default", () => {
     assert.equal(blockLength(null), 60);
     assert.equal(blockLength(0), 60);
@@ -128,7 +120,7 @@ describe("nextFreeSlot & fitFor", () => {
     assert.match(fit.text, /no free stretch that long today/);
   });
 
-  it("uses compact hm12 format without AM/PM and respects custom workday end in fitFor", () => {
+  it("respects custom workday end in fitFor", () => {
     const early = { start: "07:00", end: "15:00", lunch_start: "11:30", lunch_minutes: 30 };
     const nowFit = fitFor(45, [], early, localAt(14, 0));
     assert.ok(nowFit);
@@ -139,7 +131,7 @@ describe("nextFreeSlot & fitFor", () => {
     const laterFit = fitFor(90, SAMPLE_AGENDA, DEFAULT_WORKDAY, localAt(10, 0));
     assert.ok(laterFit);
     assert.equal(laterFit.over, true);
-    assert.match(laterFit.text, /fits 3:00–6:00, before the end of the day/);
+    assert.ok(laterFit.text.endsWith(`fits ${clock("15:00")}–${clock("18:00")}, before the end of the day`), laterFit.text);
   });
 });
 

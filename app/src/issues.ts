@@ -1,6 +1,7 @@
 // Small things the pages ask about an issue or a day: is it open, what's today, and how a due
 // date or a time reads.
 import type { Issue } from "./api";
+import { clock } from "./locale";
 
 /** Done, canceled or duplicate: off the open lists. */
 export function closedType(type: string): boolean {
@@ -31,16 +32,11 @@ export function dueLabel(due: string, today: string): string {
   return days > 0 ? `${days} day${days === 1 ? "" : "s"} overdue` : `due ${due}`;
 }
 
-/** "6:31 PM", or "Wed 6:31 PM" with its weekday. */
-export function clock(iso: string, withWeekday: boolean): string {
-  return new Date(iso).toLocaleString([], { weekday: withWeekday ? "short" : undefined, hour: "numeric", minute: "2-digit" });
-}
-
 export function when(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   const today = new Date();
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const time = clock(d);
   if (d.toDateString() === today.toDateString()) return `Today ${time}`;
   const y = new Date(today);
   y.setDate(today.getDate() - 1);

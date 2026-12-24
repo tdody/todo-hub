@@ -1,6 +1,7 @@
 // The hours of a day, grouped and managed for the hours step, and of a period, for Insights → Time, without the DOM, so node --test can check it
 // (app/test/hours-rows.test.ts). Uses type-only imports from ./api, which Node strips.
 import type { AgendaEvent, HoursDay, HoursRow, ReportRow } from "./api";
+import { num } from "./locale.ts";
 
 export interface ClientHours<R extends HoursRow = HoursRow> { client: string; hours: number; rows: R[] }
 /** A ticket or a folder over a period. Hours you gave with no trace have neither. */
@@ -33,7 +34,7 @@ export const startHours = (estimate: number) =>
 export const clampHours = (value: number | string) => Math.min(24, Math.max(0, Number(value) || 0));
 
 /** Format hours with at most two decimal places. */
-export const formatHours = (n: number) => String(Math.round(n * 100) / 100);
+export const formatHours = (n: number) => num(n, { maximumFractionDigits: 2 });
 
 /** Sum the current field values in the step. */
 export const stepTotal = (values: Iterable<number>) => {
@@ -147,7 +148,7 @@ export const itemSource = (i: WorkItem) => (i.prompts ? `${count(i.prompts, "pro
   : i.identifier ? "No trace: the default, 15 min" : "No trace: hours you gave");
 
 /** Hours to one decimal, as the report shows them. */
-export const tenths = (hours: number) => String(Math.round(hours * 10) / 10);
+export const tenths = (hours: number) => num(hours, { maximumFractionDigits: 1 });
 
 /** "About 41.2 hours this week: 14.5 for 4 clients. Globex has the most: 8.6. You answered 4 of 5 days in Wrap my day."
  *  ``days``: the days with hours; ``answered``: how many of them have an answer. */

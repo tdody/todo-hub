@@ -13,14 +13,14 @@ import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIs
 import { countInsightsView, insightsKey, insightsView, invalidateInsights, showSweepHistory } from "./insights";
 import { SIGNAL_NAME } from "./insights-signals";
 import { countPullsView, loadPulls, pullsCount, pullsKey, pullsView, setupPulls } from "./pulls";
-import { inTauri, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
+import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, hourLabel, linearChoices, loadSettings, settingsView } from "./settings";
+import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, linearChoices, loadSettings, settingsView } from "./settings";
 import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
 import { openMultiBlockModal } from "./block-modal";
-import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, clock12, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, hm12, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
+import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
 import { nudgeForTitle, recommendedStaleAction, STALE_ACTIONS, staleActionLabel, staleChipText, staleNudge, staleOutcomeText, stripIdentPrefix, suggestedLowerPriority } from "./stale";
 import type { StaleAction } from "./stale";
 import type { SettingsCtx } from "./settings";
@@ -31,6 +31,7 @@ import { lockIcon, membersText } from "./teams";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, resetMissingLogos, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
 import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
+import { clock, hourLabel, setLocale } from "./locale";
 import { backFromSub, backLine, detailBody, details, keepSub, loadDetail, PANE_KEYS, paneKey, paneView, postToUndoIn, rebuildKeepingPane,
   isSubOpen, setDescription, setupPane, titleField } from "./pane";
 import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setupStart, startItems, startPopover } from "./start";
@@ -159,7 +160,7 @@ function dueClass(due: string | null): string {
 function nextSweep(): string {
   const d = nextSweepAt();
   if (!d) return "";
-  const hour = `${d.getHours() % 12 || 12}${d.getHours() < 12 ? "am" : "pm"}`;
+  const hour = hourLabel(d.getHours());
   return d.toDateString() === new Date().toDateString() ? hour
     : `${d.toLocaleDateString([], { weekday: "short" })} ${hour}`;
 }
@@ -2501,8 +2502,7 @@ function blockControls(t: TodayItem, estimateMinutes: number | null = null): HTM
   if (isBlocked(t)) {
     const start = new Date(t.event_start!);
     const end = new Date(start.getTime() + t.event_minutes! * 60_000);
-    const fmt = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    return h("span", { class: "block done" }, link(`Blocked ${fmt(start)}–${fmt(end)} ↗`, t.event_link, "link small"));
+    return h("span", { class: "block done" }, link(`Blocked ${clock(start)}–${clock(end)} ↗`, t.event_link, "link small"));
   }
   const agenda = todayBrief()?.agenda ?? null;
   const workday = currentWorkday();
@@ -2720,7 +2720,7 @@ async function blockFirst(i: Issue, btn: HTMLButtonElement, minutes: number, sta
     }
     state.today = (await api.block(i.id, start, minutes)).items;
     api.count("block_time");
-    toast(`Blocked ${formatDuration(minutes)} at ${clock12(start)} on your calendar`);
+    toast(`Blocked ${formatDuration(minutes)} at ${clock(start)} on your calendar`);
   } catch (e) {
     fail(e);
   }
@@ -2814,9 +2814,8 @@ function showCheckin(c: Checkin) {
   area.value = draft.text;
   showMissing();
   const through = weekday(c.through);
-  const made = new Date(c.made_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
   const close = modal("Weekly check-in", h("div", { class: "checkin" },
-    h("p", { class: "muted small" }, `Your weekly check-in, Monday to ${through}, drafted by ${agentName()} (${made}) from what you closed in Linear `
+    h("p", { class: "muted small" }, `Your weekly check-in, Monday to ${through}, drafted by ${agentName()} (${clock(c.made_at, true)}) from what you closed in Linear `
       + "and what the sweeps read. Edit it, then Copy to paste into your weekly update."),
     field("how", "How was your week?", "A sentence or two"),
     area,
@@ -3121,7 +3120,7 @@ function claudeBy(madeAt: string | null, run: Brief["plan_run"], label: string, 
   if (running) pollPlan();
   return h("div", { class: "td-by" },
     madeAt ? h("span", { class: "who" }, agentName()) : "",
-    madeAt ? h("span", { class: "n" }, new Date(madeAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : "",
+    madeAt ? h("span", { class: "n" }, clock(madeAt)) : "",
     running ? h("span", { class: "td-running" }, h("span", { class: "spinner" }), ` ${agentName()} is on it…`)
       : h("button", { class: "td-redo", title: `${agentName()} reads your day again and writes this again (about a minute and a few cents)`,
           onclick: (e: Event) => redo(e.currentTarget as HTMLButtonElement) }, redoIcon(), label),
@@ -3193,11 +3192,11 @@ function bandText(b: Brief, sunLeft: boolean): HTMLElement {
   const free = freeMinutesToday(b.agenda, b.day);
   const canReopen = isWorkday(b.day) && loadPref(PLAN_SEEN) === b.day;
   return h("div", { class: `td-bt${sunLeft ? " right" : ""}` },
-    h("time", { class: "n" }, new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
-    next ? h("span", {}, "Next ", h("b", {}, `${hm12(next.start)} `, link(next.title, next.link, "td-mtg")), ` · ${when}${next.external ? " · external" : ""}`)
+    h("time", { class: "n" }, clock(new Date())),
+    next ? h("span", {}, "Next ", h("b", {}, `${clock(next.start)} `, link(next.title, next.link, "td-mtg")), ` · ${when}${next.external ? " · external" : ""}`)
       : h("span", {}, b.agenda === null ? "Your calendar comes in with the first sweep of the day." : "No more meetings today."),
-    then ? h("span", { class: "td-then n" }, `then ${hm12(then.start)} ${then.title}${ahead.length > 2 ? ` + ${ahead.length - 2} more` : ""}`) : "",
-    free !== null ? h("span", { class: "td-free n", title: `Free time left before ${clock12(currentWorkday().end)}` },
+    then ? h("span", { class: "td-then n" }, `then ${clock(then.start)} ${then.title}${ahead.length > 2 ? ` + ${ahead.length - 2} more` : ""}`) : "",
+    free !== null ? h("span", { class: "td-free n", title: `Free time left before ${clock(currentWorkday().end)}` },
       free > 0 ? `${formatDuration(free)} free` : "No free time left") : "",
     canReopen ? h("button", { type: "button", class: "td-reopen", title: "Reopen the morning brief and moons",
       onclick: () => { state.planReopen = true; render(); } }, "Morning brief") : "");
@@ -3409,7 +3408,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
   const firstMeeting = b.next_agenda?.[0];
   const dueTomorrow = state.issues.filter((i) => isOpen(i) && !isWaiting(i, b) && i.due_date === tomorrow).length;
   const startWith = w?.start_with ? state.issues.find((i) => i.identifier === w.start_with!.identifier && isOpen(i)) : undefined;
-  const bits = [firstMeeting ? `${hm12(firstMeeting.start)} ${firstMeeting.title}` : "", dueTomorrow ? `${dueTomorrow} due` : ""].filter(Boolean);
+  const bits = [firstMeeting ? `${clock(firstMeeting.start)} ${firstMeeting.title}` : "", dueTomorrow ? `${dueTomorrow} due` : ""].filter(Boolean);
   const wrapped = wrapTime(b);
   const moving = wrapRows(ctx).length;
   const moved = movedRows(ctx).length;
@@ -3418,7 +3417,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
   return h("section", { class: `td-sky dusk${wrapped ? " wrapped" : ""}`, "aria-label": "Wrap-up" },
     night, stars, wrapped ? h("span", { class: "s-stars wide" }) : "", sun, hill,
     h("div", { class: "dk" },
-      h("div", { class: "l1" }, h("time", { class: "n" }, new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })),
+      h("div", { class: "l1" }, h("time", { class: "n" }, clock(new Date())),
         h("h2", {}, headline),
         wrapped ? h("span", { class: "wrap-go done" }, checkIcon(), `Wrapped at ${wrapped}`)
           : h("span", { class: "wrap-go" },
@@ -3452,7 +3451,7 @@ const movedRows = (ctx: TodayCtx) => ctx.list.filter((i) => isOpen(i) && ctx.b.n
 /** "9:43 PM" when Wrap my day ran today, else null. */
 function wrapTime(b: Brief): string | null {
   const at = loadPref(WRAPPED);
-  return at?.startsWith(`${b.day}T`) ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+  return at?.startsWith(`${b.day}T`) ? clock(at) : null;
 }
 
 const hoursCtx = (): HoursCtx => ({ clients: currentSides().client_side ? state.meta?.client_labels ?? [] : [], toast, fail });
@@ -3635,8 +3634,7 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
   const t = state.today.find((x) => x.issue_id === i.id);
   if (t?.event_start && t.event_minutes) {
     const s0 = new Date(t.event_start), s1 = new Date(s0.getTime() + t.event_minutes * 60_000);
-    const f = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    bits.push(h("span", { class: "blocked" }, `blocked ${f(s0)}–${f(s1)}`));
+    bits.push(h("span", { class: "blocked" }, `blocked ${clock(s0)}–${clock(s1)}`));
   } else if (ctx.moment !== "wrapup" && !isWaiting(i, b) && planPick(b, i)?.minutes) {
     bits.push(`~${formatDuration(planPick(b, i)!.minutes)}`);
   }
@@ -3817,7 +3815,7 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
   // Always check slot fit against the rounded block length `len` so the event never overlaps the next meeting.
   const start = nextFreeSlot(len, b.agenda, currentWorkday(), new Date(), blocksFromToday(state.today, b.day)).start;
   const block = t && isBlocked(t) ? blockControls(t)
-    : actButton(`Block ${formatDuration(len)} at ${hm12(start)}`, "b", (btn) => void blockFirst(i, btn, len, start));
+    : actButton(`Block ${formatDuration(len)} at ${clock(start)}`, "b", (btn) => void blockFirst(i, btn, len, start));
   return [
     stageTop(i, pick ? `${agentName()}'s pick` : ""),
     titleField(i, "h2"),
@@ -4098,7 +4096,7 @@ function todayView(): HTMLElement {
     empty
       ? h("div", { class: "td-empty" }, h("div", { class: "td-clear" },
           ...(ctx.moment === "wrapup"
-            ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${weekday(b.next_day)} starts with ${hm12(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${weekday(b.next_day)} starts clear.`)]
+            ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${weekday(b.next_day)} starts with ${clock(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${weekday(b.next_day)} starts clear.`)]
             : [h("h2", {}, "Nothing on Today."), h("p", {}, `Star an issue in ${currentSides().client_side ? "Client or Internal" : "Internal"} to put it here, or press `, h("kbd", {}, "c"), " to capture one."),
                 h("div", { class: "td-acts" }, tabShown("client") && h("button", { class: "td-btn", onclick: () => goTab("client") }, "Open Client"),
                   h("button", { class: "td-btn", onclick: () => goTab("dev") }, "Open Internal"))])))
@@ -4750,18 +4748,18 @@ function sidebarClients(): { name: string; open: number; late: number; meeting: 
     const words = name.toLowerCase().split(/[\s&]+/).filter((w) => w.length > 2);
     const next = meetings.find((m) => (m.end ?? m.start) >= nowHM &&
       (m.title.toLowerCase().includes(name.toLowerCase()) || (words[0] && m.title.toLowerCase().includes(words[0]))));
-    return { name, ...c, meeting: next ? hm12(next.start) : null };
+    return { name, ...c, meeting: next ? clock(next.start) : null };
   }).sort((a, b) => (b.late - a.late) || (Number(!!b.meeting) - Number(!!a.meeting)) || (b.open - a.open)
     || a.name.localeCompare(b.name));
 }
 
-/** "10:02" today, "Wed 4:00 PM" this week, "Nov 3" before. */
+/** "10:02 AM" today, "Wed 4:00 PM" this week, "Nov 3" before. */
 function shortWhen(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
-  if (now.getTime() - d.getTime() < 6 * 864e5) return d.toLocaleDateString([], { weekday: "short" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return clock(d);
+  if (now.getTime() - d.getTime() < 6 * 864e5) return clock(d, true);
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
@@ -4799,8 +4797,7 @@ function sweepStatus(): HTMLElement {
         last_ok_at: s.ok ? r.started_at ?? null : null }));
   const errors = overview.filter((o) => o.ok === false).length;
   const next = nextSweep();
-  const nextTip = nextSweepAt() ? `Next scheduled sweep: ${nextSweepAt()!.toLocaleString([],
-    { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
+  const nextTip = nextSweepAt() ? `Next scheduled sweep: ${when(nextSweepAt()!.toISOString())}` : "";
 
   const row = (o: SourceOverview) => {
     const name = SOURCE_NAME[o.source];
@@ -5578,6 +5575,7 @@ document.addEventListener("keydown", (e) => {
 
 // ---- start ----------------------------------------------------------------------------------
 async function start() {
+  setLocale(await macLocale());
   const tab = await startTab();
   state.tab = TAB_ORDER.find((t) => t === tab) ?? state.tab;      // a tab this version still has
   document.querySelector("#app")!.replaceChildren(h("aside", { class: "sidebar" }), sidebarEdge(), h("main", {}),

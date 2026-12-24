@@ -4,15 +4,16 @@
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
 import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, Initiative, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
-import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
+import { clockText, daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
+import { clock, hourLabel, num, usd } from "./locale";
 import { agentTools } from "./start";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
 import type { UsageEvent } from "./usage";
 import { checkForUpdate, RELEASES_URL, update, updatesOn } from "./update";
-import { DEFAULT_WORKDAY, clock12, formatDuration, formatHM, parseHM } from "./workday";
+import { DEFAULT_WORKDAY, formatDuration, formatHM, parseHM } from "./workday";
 
 export interface SettingsCtx {
   rerender: () => void;              // this page
@@ -138,10 +139,6 @@ function setSelect(key: string, label: string, value: string | number, options: 
 }
 
 const CONNECTORS_URL = "https://claude.ai/settings/connectors";
-
-export function hourLabel(h: number): string {
-  return `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
-}
 
 /** The section of a saved setting, by its ``save`` key. */
 function sectionEvent(key: string): UsageEvent {
@@ -447,8 +444,6 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
   const d = data!.daylight;
   const loc = daylightLocation();
   const sun = sunTimes(new Date(), loc.lat, loc.lon);
-  const fmt = (m: number) => new Date(new Date().setHours(0, Math.round(m), 0, 0))
-    .toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const place = h("input", { type: "text", class: "set-input", value: d.place, placeholder: "Springfield, IL", "aria-label": "Place name" });
   const lat = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-90", max: "90",
     value: d.latitude ?? "", placeholder: "39.78", "aria-label": "Latitude" });
@@ -485,7 +480,7 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
     h("div", { class: "set-row-inline" }, place, lat, lon, saveBtn, clear),
     h("div", { class: "set-sub" },
       loc.fromTimeZone ? `Now: ${loc.place}, from your Mac's time zone. ` : `Now: ${loc.place}. `,
-      sun ? `Sunrise ${fmt(sun.rise)} · sunset ${fmt(sun.set)} today.` : ""));
+      sun ? `Sunrise ${clockText(sun.rise)} · sunset ${clockText(sun.set)} today.` : ""));
 }
 
 // ---- sweep agent --------------------------------------------------------------------------------
@@ -671,7 +666,7 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
 
   const capNote = provider === "antigravity" && data!.cost.weekly_cap != null
     ? h("p", { class: "set-sub set-note" },
-        `Your $${data!.cost.weekly_cap}/week Claude cap doesn't apply to Antigravity (it doesn't report USD spend).`)
+        `Your $${num(data!.cost.weekly_cap)}/week Claude cap doesn't apply to Antigravity (it doesn't report USD spend).`)
     : "";
 
   let banner: HTMLElement | "" = "";
@@ -1017,7 +1012,7 @@ function halfHourOptions(fromHour: number, toHour: number, include?: string): [s
   const vals = new Set<string>();
   for (let m = fromHour * 60; m <= toHour * 60; m += 30) vals.add(formatHM(m));
   if (include) vals.add(include);
-  return [...vals].sort().map((hm) => [hm, clock12(hm)]);
+  return [...vals].sort().map((hm) => [hm, clock(hm)]);
 }
 
 function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
@@ -1054,18 +1049,18 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     h("div", { class: "set-f" }, h("label", {}, "Cap"),
       setSelect("weekly-cap", "Weekly cap", cost.weekly_cap ?? 0,      // a cap set another way joins the choices
         [[0, "No weekly cap"], ...[...new Set([10, 20, 30, 50, 75, 100, cost.weekly_cap ?? 0])].filter(Boolean)
-          .sort((a, b) => a - b).map((v): [number, string] => [v, `$${v} a week`])],
+          .sort((a, b) => a - b).map((v): [number, string] => [v, `$${num(v)} a week`])],
         (v) => void save("weekly-cap", ctx, () => api.setWeeklyCap(Number(v) || null),
-          Number(v) ? `Weekly cap: $${v}. Sweeps pause when this week's runs cost that much.` : "No weekly cap.")
+          Number(v) ? `Weekly cap: $${num(Number(v))}. Sweeps pause when this week's runs cost that much.` : "No weekly cap.")
           .then(ctx.weeklyCapChanged))),
     h("div", { class: "set-sub" }, `${s.hours.length * (s.days === "weekdays" ? 5 : 7)} runs a week.`),
     h("div", { class: "set-sub", title: "Every TodoHub run since Monday: sweeps, captures, plans, notes, wrap-ups, "
       + "Block time and session names. Reported run cost (Claude Code at list price; Antigravity does not report USD cost)." },
-      `This week: $${cost.week_usd.toFixed(2)}${cost.weekly_cap ? ` of $${cost.weekly_cap}` : ""}.`));
+      `This week: ${usd(cost.week_usd)}${cost.weekly_cap ? ` of $${num(cost.weekly_cap)}` : ""}.`));
 
   const cols = Array.from({ length: s.end - s.start + 1 }, (_, n) => s.start + n);
   const grid = h("div", { class: "set-week", style: `grid-template-columns: 30px repeat(${cols.length}, minmax(0, 1fr))` },
-    h("span"), ...cols.map((c) => h("span", { class: "set-week-h" }, String(c % 12 || 12))),
+    h("span"), ...cols.map((c) => h("span", { class: "set-week-h" }, String(parseInt(hourLabel(c))))),
     ...DAYS.flatMap((day, n) => {
       const weekday = n < 5;
       const runs = weekday || s.days === "every day";
@@ -1268,10 +1263,7 @@ const NOTIFY_MODES: [NotificationMode, string][] = [
   ["digest", "One daily digest"],
   ["off", "Off"],
 ];
-const DIGEST_HOURS: [number, string][] = Array.from({ length: 16 }, (_, i) => {
-  const hr = i + 6;
-  return [hr, hourLabel(hr)];
-});
+const DIGEST_HOURS = Array.from({ length: 16 }, (_, i) => i + 6);
 
 function notificationsSection(ctx: SettingsCtx): HTMLElement {
   const n = data!.notifications;
@@ -1310,7 +1302,7 @@ function notificationsSection(ctx: SettingsCtx): HTMLElement {
                 const hr = Number((e.target as HTMLSelectElement).value);
                 set({ digest_hour: hr }, `Daily digest at ${hourLabel(hr)}.`);
               },
-            }, ...DIGEST_HOURS.map(([v, text]) => h("option", { value: String(v), selected: v === n.digest_hour }, text)))),
+            }, ...DIGEST_HOURS.map((v) => h("option", { value: String(v), selected: v === n.digest_hour }, hourLabel(v))))),
           h("p", { class: "set-sub set-notify-note" }, "One Mac notification a day with your Inbox count, urgent tasks, and any failing sources."))
       : h("p", { class: "set-sub set-notify-body" }, "No Mac notifications. The menu bar still shows your Inbox count.");
 

@@ -3,12 +3,12 @@
 import { api, ApiError } from "./api";
 import type { AgendaEvent, Today, TodayItem, WorkdaySettings } from "./api";
 import { h, modal } from "./dom";
+import { clock } from "./locale";
 import {
   BLOCK_DURATIONS,
   blocksFromToday,
   formatDuration,
   freeMinutesToday,
-  hm12,
   parseHM,
   planBlocks,
   slotConflict,
@@ -83,7 +83,7 @@ export function openMultiBlockModal(opts: MultiBlockOpts): void {
 
   const rowStatus = (row: RowState): { text: string; cls: string } => {
     if (row.status === "busy") return { text: "Blocking…", cls: "mb-status" };
-    if (row.status === "done") return { text: `Blocked ${hm12(row.start)} (${formatDuration(row.minutes)})`, cls: "mb-status ok" };
+    if (row.status === "done") return { text: `Blocked ${clock(row.start)} (${formatDuration(row.minutes)})`, cls: "mb-status ok" };
     if (row.status === "error") return { text: row.error ?? "Couldn't block", cls: "mb-status bad" };
     if (row.excluded) return { text: "Skipped — check to include", cls: "mb-status" };
     const conflict = rowConflict(row);
@@ -212,7 +212,7 @@ export function openMultiBlockModal(opts: MultiBlockOpts): void {
         currentToday = res.items;
         row.status = "done";
         blockedCount += 1;
-        liveEl.textContent = `Blocked ${row.identifier} at ${hm12(row.start)}`;
+        liveEl.textContent = `Blocked ${row.identifier} at ${clock(row.start)}`;
       } catch (e) {
         row.status = "error";
         row.error = e instanceof ApiError ? e.message : String(e);
