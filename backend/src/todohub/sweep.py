@@ -828,7 +828,7 @@ def _invoke_claude(settings: Settings, run_id: int, prompt: str, log_path: Path,
             out["error"] = (f"Claude Code ended with {result.get('subtype', 'an error')}: "
                             f"{str(result.get('result', ''))[:500]}")
     except FileNotFoundError:
-        out["error"] = f"Can't find Claude Code at {settings.claude_path!r}. Set sweep.claude_path in config.toml."
+        out["error"] = f"Can't find Claude Code at {settings.claude_path!r}. Set its path in Settings → Sweep agent."
     except subprocess.TimeoutExpired:
         out["error"] = f"Timed out after {settings.timeout_minutes} minutes."
     finally:

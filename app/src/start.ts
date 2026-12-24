@@ -111,7 +111,7 @@ export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
     // Cursor opens a worktree of a Settings repo.
     { key: "cursor", name: "Cursor", on: !!meta?.cursor && hasRepos, off: meta?.cursor ? `Installed. ${addRepo}` : "Not installed.",
       shows: "⋯ menu", prompts: "Code prompt" },
-    { key: "periscope", name: "periscope", on: !!meta?.periscope, off: "Off: set app.periscope_url in config.toml.",
+    { key: "periscope", name: "periscope", on: !!meta?.periscope, off: "Off: set the Periscope URL below.",
       shows: "⋯ menu (p), Review, Open in periscope", prompts: "Code and review prompts" },
   ];
 }

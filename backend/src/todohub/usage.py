@@ -58,7 +58,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
         "show_in_periscope"),
     "Themes": ("theme_system", "theme_light", "theme_dark", "theme_daylight", "key_theme"),
     "Settings": ("settings_you", "settings_appearance", "settings_agent", "settings_sources", "settings_linear",
-                 "settings_schedule", "settings_notifications", "settings_start"),
+                 "settings_schedule", "settings_notifications", "settings_tools", "settings_start"),
     "Every page": (
         "undo", "filter", "sources", "sidebar", "shortcuts",
         "key_tab", "key_filter", "key_undo", "key_reload", "key_sidebar", "key_sources", "key_zoom", "key_shortcuts"),

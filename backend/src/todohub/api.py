@@ -27,13 +27,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
-from .categories import categorize
-from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
+from .categories import CATEGORIES, categorize
+from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX, is_periscope_url,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, WORKDAY_MIN_MINUTES, Settings,
                      get_linear_key, load_settings, parse_hhmm, read_overrides, set_linear_key, source_state,
@@ -117,6 +117,7 @@ class SourceStateIn(BaseModel):
 class AgentIn(BaseModel):
     provider: str | None = None
     model: str | None = None
+    claude_path: str | None = Field(default=None, max_length=500)       # ~ is allowed; empty: back to config.toml's
 
 
 class ScheduleIn(BaseModel):
@@ -152,12 +153,20 @@ class SessionCommentIn(BaseModel):
     session_comment: bool
 
 
+class PeriscopeIn(BaseModel):
+    periscope_url: str = Field(max_length=100)      # empty: periscope is off
+
+
+LabelName = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=80)]
+
+
 class LinearIn(BaseModel):
     """Settings → Linear; only the fields sent change."""
     team_key: str = Field(default="", min_length=1)
     other_team_keys: list[str] = []  # the teams a card can go to, after your team
     quote_excerpt: bool = True
     due_today: bool = True
+    label_types: dict[LabelName, Literal[CATEGORIES]] = Field(default={}, max_length=100)     # all of them
 
 
 class SlackGroupsIn(BaseModel):
@@ -637,6 +646,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         write_overrides(data)
         reload_settings()
 
+    def look_for_claude() -> None:
+        """When no path is set and the sweeps' PATH has no Claude Code, save the path that the login shell has."""
+        if (settings.claude_path == "claude" and not claude_code.find_claude(settings)
+                and (path := claude_code.find_in_login_shell())):
+            save_override(agent={"claude_path": path})
+
     def own_prompt(text: str, default: str) -> str:
         """The prompt you saved, or "" when it is the default's text: a later default then still reaches you."""
         return "" if text.strip() == default else text.strip()
@@ -675,6 +690,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 "short_name": settings.agent_short_name,
                 "models": {"claude": settings.model, "antigravity": settings.agy_model},
                 "options": agents.agent_options(settings),
+                "claude_path": settings.claude_path,
             },
             "every_source": {"text": settings.every_source_rules, "default": "", "values": rules_values(user), "after": "",
                              "custom": bool(settings.every_source_rules), "default_changed": False},
@@ -709,10 +725,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 "digest_hour": settings.notify_digest_hour,
             },
             "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
-                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
+                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today,
+                       "label_types": settings.label_types},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "session_comment": settings.session_comment,
+                      "periscope_url": settings.periscope_url,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
                       "default_chat_prompt": DEFAULT_CHAT_PROMPT},
         }
@@ -728,6 +746,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                     and time.time() - agent_status_cache["at"] <= AGENT_STATUS_TTL_SECONDS):
                 return {"statuses": agent_status_cache["statuses"]}
             gen = agent_status_cache["gen"]
+        look_for_claude()
         statuses = agents.check_all_statuses(settings)
         with agent_status_lock:
             if agent_status_cache["gen"] == gen:
@@ -744,6 +763,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             model = body.model.strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}", model):
                 raise HTTPException(400, "Invalid model name.")
+        claude_path: str | None = None
+        if body.claude_path is not None:
+            claude_path = os.path.expanduser(body.claude_path.strip())
+            if claude_path and not (os.path.isabs(claude_path) and os.path.isfile(claude_path) and os.access(claude_path, os.X_OK)):
+                raise HTTPException(400, f"No program at {claude_path}. Give the full path that `which claude` prints in Terminal.")
         changed = False
         with overrides_lock:
             provider = body.provider if body.provider is not None else settings.agent
@@ -756,6 +780,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                                    if isinstance(existing_agent, dict) and isinstance(existing_agent.get("models"), dict)
                                    else {})
                 agent_patch["models"] = {**existing_models, provider: model}
+            if claude_path is not None:
+                agent_patch["claude_path"] = claude_path
             if agent_patch:
                 _save_override_unlocked(agent=agent_patch)
                 changed = True
@@ -873,6 +899,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """What the first-run setup checks: the Linear key, your team, Claude Code, Claude Desktop and gh.
         The checks run at the same time, so the reply waits only for the slowest one."""
         def claude_check() -> tuple[str | None, dict]:
+            look_for_claude()
             claude = claude_code.find_claude(settings)
             return claude, claude_code.auth_status(settings) if claude else {}
 
@@ -1004,6 +1031,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
         default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
         save_override(start={f"{kind}_prompt": own_prompt(prompt, default)})
+        return settings_body()
+
+    @app.put("/api/settings/periscope", dependencies=auth)
+    def set_periscope(body: PeriscopeIn) -> dict:
+        """Where periscope listens; it turns on Start in periscope."""
+        url = body.periscope_url.strip()
+        if url and not is_periscope_url(url):
+            raise HTTPException(400, "Give an address on this Mac with its port, for example http://127.0.0.1:17374.")
+        save_override(start={"periscope_url": url})
         return settings_body()
 
     @app.put("/api/settings/session-comment", dependencies=auth)
@@ -1875,7 +1911,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     def require_periscope() -> None:
         if not settings.periscope_on:
-            raise HTTPException(404, "Start in periscope is off. Set app.periscope_url in config.toml.")
+            raise HTTPException(404, "Start in periscope is off. Set the Periscope URL in Settings → Agent tools.")
 
     periscope_auth = [*dev_auth, Depends(require_periscope)]       # Dev tools off: the 404 says so
 

@@ -557,7 +557,7 @@ def test_the_routes_answer_404_when_periscope_is_off(peri):
     app = create_app(settings, DB(settings.db_path), linear_factory=FakeLinear,
                      periscope_factory=lambda: Periscope(URL, transport=peri.transport), front_fn=pytest.fail)
     client = TestClient(app)
-    off = {"error": "Start in periscope is off. Set app.periscope_url in config.toml."}
+    off = {"error": "Start in periscope is off. Set the Periscope URL in Settings → Agent tools."}
     for r in (client.get("/api/issues/id-ENG-1/periscope"),
               client.post("/api/issues/id-ENG-1/periscope", json=START),
               client.post("/api/issues/id-ENG-1/periscope/resume", json={"session_id": SID}),

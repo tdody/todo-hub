@@ -1,5 +1,6 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
+import type { Category } from "./avatars";
 import type { UsageEvent } from "./usage";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
@@ -320,6 +321,7 @@ export interface LinearSettings {
   other_team_keys: string[];      // the teams a card can go to, after your team
   quote_excerpt: boolean;         // the issue quotes the card's excerpt; off, it only links to the source
   due_today: boolean;             // a task with no date is due the day it is approved; off, it has none
+  label_types: Record<string, Category>;   // your team's labels, in lower case, and the task type of each
 }
 
 /** What the first-run setup checks (GET /api/setup). */
@@ -440,6 +442,7 @@ export interface AgentSettings {
   short_name: string;
   models: Record<AgentProvider, string>;
   options: AgentOption[];
+  claude_path: string;            // "claude": the one on the PATH
 }
 
 export interface AgentStatusResponse {
@@ -574,6 +577,7 @@ export interface StartSettings {
   code_prompt: string;                        // Start in periscope and Start in Claude Code
   review_prompt: string;                      // Review in To review, and Start in periscope for a review ticket's PR
   chat_prompt: string;                        // Start in Claude Desktop
+  periscope_url: string;                      // where periscope listens; "": off
   session_comment: boolean;                   // Start in periscope and Start in Claude Code add a comment to the issue
   default_code_prompt: string;
   default_review_prompt: string;
@@ -963,7 +967,7 @@ export const api = {
   settings: () => call<AppSettings>("GET", "/api/settings"),
   agentStatus: (recheck = false) =>
     call<AgentStatusResponse>("GET", `/api/settings/agent/status${recheck ? "?recheck=true" : ""}`),
-  setAgent: (patch: { provider?: AgentProvider; model?: string }) =>
+  setAgent: (patch: { provider?: AgentProvider; model?: string; claude_path?: string }) =>
     call<AppSettings>("PUT", "/api/settings/agent", patch),
   setSource: (key: string, state: SourceState) =>
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
@@ -995,6 +999,7 @@ export const api = {
     call<AppSettings>("PUT", `/api/settings/source-prompts/${key}`, { prompt }),
   setEverySourceRules: (prompt: string) => call<AppSettings>("PUT", "/api/settings/every-source", { prompt }),
   setTeamRule: (prompt: string) => call<AppSettings>("PUT", "/api/settings/team-rule", { prompt }),
+  setPeriscope: (url: string) => call<AppSettings>("PUT", "/api/settings/periscope", { periscope_url: url }),
   setSessionComment: (on: boolean) => call<AppSettings>("PUT", "/api/settings/session-comment", { session_comment: on }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
   removeRepo: (repo: string) => call<AppSettings>("DELETE", `/api/settings/repos?repo=${encodeURIComponent(repo)}`),
