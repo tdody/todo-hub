@@ -104,7 +104,6 @@ export interface Candidate {
   comment: string | null;
   project: string | null;
   milestone: string | null;       // a milestone of the project, by name
-  snooze_until: string | null;
   category: string | null;
   linear_identifier: string | null;
   linear_url: string | null;
@@ -924,8 +923,7 @@ export const api = {
   /** The client label with this name, added to Linear's client label group when there is none. */
   createClientLabel: (name: string) =>
     call<{ id: string; name: string; created: boolean }>("POST", "/api/client-labels", { name }),
-  candidates: (status: "pending" | "snoozed" = "pending") => call<Candidate[]>("GET", `/api/candidates?status=${status}`),
-  snooze: (id: number, until: string | null) => call<Candidate>("POST", `/api/candidates/${id}/snooze`, { until }),
+  candidates: () => call<Candidate[]>("GET", "/api/candidates"),
   editCandidate: (id: number, edit: CandidateEdit) => call<Candidate>("PATCH", `/api/candidates/${id}`, edit),
   approve: (id: number, edit: ApproveIn) =>
     call<ApproveResult>("POST", `/api/candidates/${id}/approve`, edit),

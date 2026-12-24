@@ -86,8 +86,6 @@ const state = {
   planReopen: false,
   inboxShowFields: new Set<number>(),
   today: [] as TodayItem[],
-  snoozed: [] as Candidate[],
-  showSnoozed: false,
   showDecided: false,
   decided: null as { days: number; more: boolean; items: DecidedItem[] } | null,
   decidedShown: DECIDED_PAGE,
@@ -269,11 +267,10 @@ function fail(e: unknown) {
 
 // ---- data -----------------------------------------------------------------------------------
 async function loadCandidates() {
-  const [pending, snoozed, mutes, decided] = await Promise.all([api.candidates(), api.candidates("snoozed"),
+  const [pending, mutes, decided] = await Promise.all([api.candidates(),
     api.mutes().catch(() => state.mutes), api.decided().catch(() => state.decided)]);
   state.decided = decided;
   state.candidates = pending;
-  state.snoozed = snoozed;
   state.mutes = mutes;
   const ids = new Set(pending.map((c) => c.id));
   for (const id of state.selected) if (!ids.has(id)) state.selected.delete(id);
@@ -1066,48 +1063,7 @@ function subtaskEditor(c: Candidate, d: CandidateEdit): HTMLElement {
   });
 }
 
-// ---- snooze, selection, bulk -------------------------------------------------------------------
-function snoozeChoices(): { label: string; until: string }[] {
-  const d = new Date();
-  const tomorrow = new Date(d); tomorrow.setDate(d.getDate() + 1);
-  const monday = new Date(d); monday.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
-  const week = new Date(d); week.setDate(d.getDate() + 7);
-  return [
-    { label: "Tomorrow", until: isoDay(tomorrow) },
-    { label: "Next Monday", until: isoDay(monday) },
-    { label: "In a week", until: isoDay(week) },
-  ];
-}
-
-async function snooze(c: Candidate, until: string | null) {
-  try {
-    await api.snooze(c.id, until);
-    await loadCandidates();
-    render();
-    if (until) {
-      offerUndo(`Snoozed until ${new Date(until + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`,
-        `"${c.title}" is back in the Inbox`, async () => { await api.snooze(c.id, null); await loadCandidates(); });
-    }
-  } catch (e) {
-    fail(e);
-  }
-}
-
-function snoozeMenu(c: Candidate, busy: boolean): HTMLElement {
-  const pick = h("input", { type: "date", class: "date", min: isoDay(new Date(Date.now() + 864e5)), "aria-label": "Snooze until" });
-  const menu = h("details", { class: "drop-menu snooze-menu" },
-    h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Hide until a later day" }, "Snooze ▾"),
-    h("div", { class: "menu", role: "menu" },
-      ...snoozeChoices().map((o, i) =>
-        h("button", { role: "menuitem", onclick: () => { menu.open = false; void snooze(c, o.until); } },
-          h("span", {}, o.label), h("kbd", {}, String(i + 1)))),
-      h("div", { class: "menu-pick" }, pick,
-        h("button", { class: "ghost small-btn", onclick: () => { if (pick.value) { menu.open = false; void snooze(c, pick.value); } } }, "Snooze")),
-    ),
-  );
-  return menu;
-}
-
+// ---- selection, bulk ---------------------------------------------------------------------------
 let tickedLast: number | null = null;     // where a shift-click range starts
 
 function toggleSelect(id: number) {
@@ -1234,21 +1190,6 @@ function bulkBar(): HTMLElement | "" {
   );
 }
 
-function snoozedList(): HTMLElement | "" {
-  if (!state.snoozed.length) return "";
-  const toggle = h("button", { type: "button", class: "link-btn", "aria-expanded": String(state.showSnoozed),
-    onclick: () => { state.showSnoozed = !state.showSnoozed; render(); } },
-    state.showSnoozed ? "Hide" : "Show");
-  return h("div", { class: "snoozed" },
-    h("div", { class: "muted small" }, `${state.snoozed.length} snoozed `, toggle),
-    state.showSnoozed && h("div", { class: "snoozed-list" }, ...state.snoozed.map((c) =>
-      h("div", { class: "snoozed-row" },
-        h("span", {}, c.title),
-        h("span", { class: "muted small" }, `until ${c.snooze_until}`),
-        h("button", { class: "ghost small-btn", onclick: () => void snooze(c, null) }, "Bring back")))),
-  );
-}
-
 // ---- recently decided -------------------------------------------------------------------------------
 // Approved and dropped cards of the last 30 days, after ⌘Z's 10 minutes are up: a dropped one can
 // come back to the Inbox, an approved one links to what it became in Linear.
@@ -1297,11 +1238,11 @@ function decidedList(): HTMLElement | "" {
     render();
   } }, state.showDecided ? "Hide" : "Show");
   const shown = rows.slice(0, state.decidedShown);
-  return h("div", { class: "snoozed decided" },
+  return h("div", { class: "under-list decided" },
     h("div", { class: "muted small" },
       `${d.items.length}${d.more ? "+" : ""} decided in the last ${d.days} days`,
       state.filter && state.showDecided ? `, ${rows.length} matching` : "", " ", toggle),
-    state.showDecided && h("div", { class: "snoozed-list" },
+    state.showDecided && h("div", { class: "under-list-rows" },
       ...shown.map((i) => {
         const ident = i.linear_identifier ?? i.target_issue;
         return h("div", { class: "decided-row" },
@@ -1383,10 +1324,10 @@ function mutedList(): HTMLElement | "" {
   const toggle = h("button", { type: "button", class: "link-btn", "aria-expanded": String(state.showMutes),
     onclick: () => { state.showMutes = !state.showMutes; render(); } },
     state.showMutes ? "Hide" : "Show");
-  return h("div", { class: "snoozed" },
+  return h("div", { class: "under-list" },
     h("div", { class: "muted small" }, `${state.mutes.length} muted `, toggle),
-    state.showMutes && h("div", { class: "snoozed-list" }, ...state.mutes.map((r) =>
-      h("div", { class: "snoozed-row" },
+    state.showMutes && h("div", { class: "under-list-rows" }, ...state.mutes.map((r) =>
+      h("div", { class: "under-list-row" },
         h("span", {}, r.label),
         h("span", { class: "muted small" }, `${MUTE_KIND[r.kind]}${r.kind === "sender" ? ` (${SOURCE_NAME[r.source]})` : ""}`),
         h("span", { class: "muted small" }, r.blocked ? `blocked ${r.blocked}` : "nothing blocked yet"),
@@ -2180,7 +2121,6 @@ function candidateCardBody(c: Candidate): HTMLElement {
       h("span", { class: "spacer" }),
       h("span", { class: "card-decide" },
         extraActions,
-        snoozeMenu(c, busy),
         isStale
           ? h("button", {
               type: "button", class: "ghost-btn", disabled: busy,
@@ -2205,7 +2145,7 @@ function inboxView(): HTMLElement {
       h("div", { class: "empty" },
         h("p", {}, state.filter ? "No tasks match the filter." : "Nothing to review."),
         !state.filter && next && h("p", { class: "muted" }, `Next sweep: ${next}.`)),
-      snoozedList(), mutedList(), decidedList());
+      mutedList(), decidedList());
   }
   // List on the left, the selected candidate in full on the right (like the Today list). After a
   // decision the next one in the list is selected.
@@ -2221,7 +2161,7 @@ function inboxView(): HTMLElement {
       h("div", { class: `ib-list${state.selected.size ? " selecting" : ""}`, role: "listbox", "aria-label": "Inbox" },
         ...items.map((c) => inboxItem(c, c.id === sel.id))),
       h("div", { class: "ib-pane" }, candidateCard(sel))),
-    snoozedList(), mutedList(), decidedList());
+    mutedList(), decidedList());
 }
 
 let inboxLastIdx = 0;
@@ -5225,7 +5165,6 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["j / k / ↑ / ↓", "Next / previous candidate"],
       ["a or ⌘↩", "Approve (or execute linked-card pick)"],
       ["d, then 1–6", "Drop with a reason"],
-      ["s, then 1–3", "Snooze (tomorrow / Mon / next week)"],
       ["m", "Linked card: pick Merge, then merge"],
       ["⇧R", "Replied (close without Linear issue)"],
       ["x / ⇧Click", "Select / range-select for bulk actions"],
@@ -5345,7 +5284,7 @@ function afterPointer(fn: () => void) {
   else document.addEventListener("pointerup", () => setTimeout(fn), { once: true });
 }
 
-// A click anywhere outside an open Snooze or Drop menu closes it (including opening the other one).
+// A click anywhere outside an open menu closes it (including opening another one).
 // Same for the balance popover.
 document.addEventListener("pointerdown", (e) => {
   pointerIsDown = true;
@@ -5496,7 +5435,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (pill && e.key === "Escape") { pill.open = false; return; }
-  // A menu opened with d or s takes the next digit: only the focused card's menu.
+  // A menu opened with d takes the next digit: only the focused card's menu.
   const open = focusedCard()?.querySelector<HTMLDetailsElement>("details.drop-menu[open]") ?? null;
   if (open && /^[1-9]$/.test(e.key)) {
     const items = open.querySelectorAll<HTMLButtonElement>(".menu > button");
@@ -5561,7 +5500,6 @@ document.addEventListener("keydown", (e) => {
       else if (c && isLinked(c)) { linkChoice(c).pick = "drop"; render(); }
       else if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.reason-menu"); if (m) m.open = true; }
       break;
-    case "s": if (c) { closeMenus(); const m = focusedCard()?.querySelector<HTMLDetailsElement>("details.snooze-menu"); if (m) m.open = true; } break;
     case "L": case "P":         // Caps Lock alone gives "L" too; preventDefault: the key must not type into the filter
       if (e.shiftKey && c) { e.preventDefault(); focusedCard()?.querySelector<HTMLElement>(`[data-pane="${PANE_KEYS[e.key]}"]`)?.click(); }
       break;

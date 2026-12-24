@@ -7,7 +7,7 @@ working days with zero LLM calls, proposing a concrete next step for each issue:
 - Repeat due-date slippers (pushed 2+ times): "set a date you can keep" (`stale_redate`)
 - Waiting-on issues untouched 14+ days: ping someone (`stale_ping`)
 - Urgent/High priority issues untouched 14+ days: lower the priority (`stale_lower`)
-- Other open issues untouched 14+ days: close, cancel, or snooze (`stale_close`)
+- Other open issues untouched 14+ days: close, cancel, or leave as is (`stale_close`)
 """
 
 from __future__ import annotations
@@ -141,10 +141,10 @@ def classify(issue: dict, slip: dict | None, waiting_state: str, now: datetime |
         why = f"Waiting on someone for {age} days. Ping them, or close it if it's done."
     elif prio in (1, 2):
         signal = "stale_lower"
-        why = f"Marked {_PRIO_NAMES[prio]} but untouched for {age} days. Lower the priority, close it, or snooze it."
+        why = f"Marked {_PRIO_NAMES[prio]} but untouched for {age} days. Lower the priority, close it, or leave it as is."
     else:
         signal = "stale_close"
-        why = f"Untouched for {age} days. Close, cancel, or snooze it."
+        why = f"Untouched for {age} days. Close it, cancel it, or leave it as is."
 
     return {
         "title": card_title,
@@ -211,7 +211,7 @@ def sync_stale(
     slips_by_ident = {s["identifier"]: s for s in slips.values() if s.get("identifier")}
     last_decided = db.latest_stale_decisions()
 
-    # Skip issues that already have an active (pending or snoozed) card targeting them.
+    # Skip issues that already have a pending card targeting them.
     active_targets = {
         c["target_issue"]
         for c in db.list_candidates("pending")

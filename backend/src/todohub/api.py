@@ -271,10 +271,6 @@ class RunIn(BaseModel):
     source: str | None = None
 
 
-class SnoozeIn(BaseModel):
-    until: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")   # None un-snoozes
-
-
 class DropIn(BaseModel):
     reason: Literal["not_mine", "already_done", "noise", "duplicate", "delegated", "other"] = "other"
     note: str | None = Field(default=None, max_length=200)
@@ -1049,9 +1045,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     # ---- review queue -----------------------------------------------------------------
     @app.get("/api/candidates", dependencies=auth)
     def candidates(status: str = "pending") -> list[dict]:
-        if status not in ("pending", "snoozed", "approved", "dropped"):
-            raise HTTPException(400, "status must be pending, snoozed, approved or dropped")
-        rows = db.list_candidates(status, today=today_str())
+        if status not in ("pending", "approved", "dropped"):
+            raise HTTPException(400, "status must be pending, approved or dropped")
+        rows = db.list_candidates(status)
         open_titles = {i["identifier"]: i["title"] for i in db.get_meta("open_issues", [])}
         for c in rows:
             if not c.get("category"):       # candidates from before task types existed
@@ -1079,15 +1075,6 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Not handled after all: clear the flag and don't match it to that issue again."""
         handled.keep(db, candidate_or_404(cid))
         return candidate_or_404(cid)
-
-    @app.post("/api/candidates/{cid}/snooze", dependencies=auth)
-    def snooze(cid: int, body: SnoozeIn) -> dict:
-        c = candidate_or_404(cid)
-        if c["status"] != "pending":
-            raise HTTPException(409, f"Already {c['status']}")
-        if body.until and body.until <= today_str():
-            raise HTTPException(400, "Pick a date after today")
-        return db.snooze(cid, body.until)
 
     @app.post("/api/projects", dependencies=auth)
     def create_project(body: ProjectIn) -> dict:

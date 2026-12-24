@@ -1,4 +1,5 @@
 import dataclasses
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -893,18 +894,20 @@ def test_balance_summary_runs_and_logs(env):
     assert client.get(f"/api/runs/{outside}/log").json() == {"text": "", "missing": True}
 
 
-def test_snooze_hides_until_the_date(env):
-    client, db, *_ = env
-    cid = seed(db)
-    assert client.post(f"/api/candidates/{cid}/snooze", json={"until": "2020-01-01"}).status_code == 400
-    assert client.post(f"/api/candidates/{cid}/snooze", json={"until": "2099-01-05"}).json()["snooze_until"] == "2099-01-05"
-    assert client.get("/api/candidates").json() == []
-    assert [c["id"] for c in client.get("/api/candidates?status=snoozed").json()] == [cid]
-    client.post(f"/api/candidates/{cid}/snooze", json={"until": None})
-    assert [c["id"] for c in client.get("/api/candidates").json()] == [cid]
-    with db.connect() as c:   # a snooze date that has arrived shows it again
-        c.execute("UPDATE candidates SET snooze_until = '2020-01-01'")
-    assert len(client.get("/api/candidates").json()) == 1
+def test_a_card_with_a_snooze_date_from_an_older_version_is_in_the_inbox():
+    settings = load_settings()
+    with sqlite3.connect(settings.db_path) as c:
+        c.execute("CREATE TABLE candidates (id INTEGER PRIMARY KEY, run_id INTEGER, source TEXT NOT NULL, "
+                  "source_id TEXT NOT NULL, source_url TEXT, title TEXT NOT NULL, title_key TEXT NOT NULL, "
+                  "signal TEXT NOT NULL, why TEXT, excerpt TEXT, who TEXT, client_label TEXT, due_date TEXT, "
+                  "priority INTEGER NOT NULL DEFAULT 0, possible_duplicate TEXT, status TEXT NOT NULL DEFAULT 'pending', "
+                  "snooze_until TEXT, linear_identifier TEXT, linear_url TEXT, created_at TEXT NOT NULL, decided_at TEXT, "
+                  "UNIQUE (source, source_id, title_key))")
+        c.execute("INSERT INTO candidates (source, source_id, title, title_key, signal, snooze_until, created_at) "
+                  "VALUES ('slack', 'a', 'Send the Globex plan', 'send the globex plan', 'ask', '2099-01-05', "
+                  "'2026-11-01T00:00:00+00:00')")
+    client = TestClient(create_app(settings, DB(settings.db_path), linear_factory=FakeLinear))
+    assert [c["title"] for c in client.get("/api/candidates").json()] == ["Send the Globex plan"]
 
 
 def test_hardening(env):

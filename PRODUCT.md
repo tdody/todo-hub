@@ -23,7 +23,7 @@ Success means:
 
 ## Positioning
 
-A read-only Claude sweep reads every channel on a schedule and turns asks and commitments into candidates, each linked to its source and checked against open issues for duplicates. The user approves, edits, snoozes or drops each one. Approved work goes into the ticket app the team already uses. TodoHub is a review queue and a lens on that ticket app, not another place for tasks to live.
+A read-only Claude sweep reads every channel on a schedule and turns asks and commitments into candidates, each linked to its source and checked against open issues for duplicates. The user approves, edits or drops each one. Approved work goes into the ticket app the team already uses. TodoHub is a review queue and a lens on that ticket app, not another place for tasks to live.
 
 ## Operating Context
 
@@ -36,9 +36,9 @@ A read-only Claude sweep reads every channel on a schedule and turns asks and co
 
 - **Areas:** Inbox (review queue), Today (Brief and Checklist views; morning plan and wrap-up), Client, Dev, Insights (Overview and Weekly digest), Settings (Appearance, Sources, Schedule).
 - **Sources today:** Slack, Gmail, Grain, Google Calendar and HubSpot via Claude connectors; Linear mentions and GitHub review requests read directly. **Ticket app today:** Linear only.
-- **Terminology** (use these words, don't coin synonyms): sweep, candidate, capture, Inbox, Today, Client, Dev, Insights, sources, linked issue (Same as / Adds to / Related to; Merge, Create new, Drop), Looks handled, mute, snooze, Block time, morning plan, wrap-up, weekly check-in, weekly digest, balance pill, pushed N×, waiting on.
+- **Terminology** (use these words, don't coin synonyms): sweep, candidate, capture, Inbox, Today, Client, Dev, Insights, sources, linked issue (Same as / Adds to / Related to; Merge, Create new, Drop), Looks handled, mute, Block time, morning plan, wrap-up, weekly check-in, weekly digest, balance pill, pushed N×, waiting on.
 - **Safety constraints:** sweeps run Claude Code restricted, read-only, with write tools denied by name. Source content is untrusted data. The UI never inserts HTML built from data; only web and email links are clickable; images hosted outside Linear stay links. The local API listens on loopback only and needs a per-launch token.
-- **Undo:** approvals, drops, snoozes, edits, merges and deletes can be undone (⌘Z, up to 10 minutes). Block time is not undone, and undoing an approval keeps a client label it created.
+- **Undo:** approvals, drops, edits, merges and deletes can be undone (⌘Z, up to 10 minutes). Block time is not undone, and undoing an approval keeps a client label it created.
 - **Undecided:** which other ticket apps and connectors to support, and how a teammate would set TodoHub up.
 
 ## Brand Commitments
