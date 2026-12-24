@@ -17,6 +17,8 @@ export interface CalendarCtx {
   toast: (message: string) => void;
   /** Open issues with a due date; null until Linear is read. */
   issues: () => Issue[] | null;
+  /** What the page shows until then. */
+  loading: () => HTMLElement;
   /** The filter box. */
   matches: (i: Issue) => boolean;
   /** A Client or Internal row; ``due`` shows the due date in its meta line. */
@@ -222,7 +224,7 @@ let lastOrder: string[] = [];        // the order as last shown, to select the i
 
 export function calendarView(): HTMLElement {
   const all = ctx.issues();
-  if (!all) return h("div", { class: "empty" }, h("p", { class: "muted" }, "Loading from Linear…"));
+  if (!all) return ctx.loading();
   if (!all.length) {
     return h("div", { class: "empty cal-empty" }, h("p", {}, h("b", {}, "No open issue has a due date.")),
       h("p", { class: "muted" }, `Set one in the reading pane on ${currentSides().client_side ? "Client or Internal" : "Internal"}, or in Linear.`));
