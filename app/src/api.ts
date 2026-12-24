@@ -574,12 +574,13 @@ export interface StartSettings {
   code_prompt: string;                        // Start in periscope and Start in Claude Code
   review_prompt: string;                      // Review in To review, and Start in periscope for a review ticket's PR
   chat_prompt: string;                        // Start in Claude Desktop
+  session_comment: boolean;                   // Start in periscope and Start in Claude Code add a comment to the issue
   default_code_prompt: string;
   default_review_prompt: string;
   default_chat_prompt: string;
 }
 
-/** An issue's newest Claude session, from its session comment. */
+/** An issue's newest Claude session, from its session comment, or from todohub.db when the comment is off. */
 export interface PeriscopeSession {
   id: string;
   created: string;                              // the comment's createdAt, ISO
@@ -994,6 +995,7 @@ export const api = {
     call<AppSettings>("PUT", `/api/settings/source-prompts/${key}`, { prompt }),
   setEverySourceRules: (prompt: string) => call<AppSettings>("PUT", "/api/settings/every-source", { prompt }),
   setTeamRule: (prompt: string) => call<AppSettings>("PUT", "/api/settings/team-rule", { prompt }),
+  setSessionComment: (on: boolean) => call<AppSettings>("PUT", "/api/settings/session-comment", { session_comment: on }),
   addRepo: (path: string) => call<AppSettings>("POST", "/api/settings/repos", { path }),
   removeRepo: (repo: string) => call<AppSettings>("DELETE", `/api/settings/repos?repo=${encodeURIComponent(repo)}`),
   daylight: () => call<{ location: { lat: number; lon: number; place: string } | null }>("GET", "/api/daylight"),

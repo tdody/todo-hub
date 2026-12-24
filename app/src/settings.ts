@@ -148,7 +148,7 @@ function sectionEvent(key: string): UsageEvent {
   if (/^(linear|prompt-team)$/.test(key)) return "settings_linear";
   if (/^(schedule|workday|weekly-cap|install)$/.test(key)) return "settings_schedule";
   if (key === "notifications") return "settings_notifications";
-  if (/^(repo-|prompt-(code|review|chat)$)/.test(key)) return "settings_start";
+  if (/^(repo-|session-comment$|prompt-(code|review|chat)$)/.test(key)) return "settings_start";
   return "settings_sources";       // src-…, meeting-prep, and the prompt of a source or of every source
 }
 
@@ -1254,6 +1254,15 @@ function startSection(ctx: SettingsCtx): HTMLElement {
     dev ? promptField("code", "Code prompt", "What an agent gets when you start it on an issue.", ctx) : "",
     dev ? promptField("review", "Review prompt",
       "What an agent gets when you start it on a pull request. {pr} becomes the PR's link. For a PR with no Linear issue, each sentence that names {identifier}, {title} or {url} is left out.", ctx) : "",
+    dev ? h("div", { class: "set-start-part" },
+      h("div", { class: "set-label" }, "Session comment"),
+      h("p", { class: "set-sub" }, "Start in periscope and Start in Claude Code add a comment to the Linear issue: the start time, the email of the "
+        + "Claude account and the session ID. Off: only this Mac keeps the session, and Resume in periscope still offers it."),
+      h("label", { class: "set-row-inline" },
+        h("input", { type: "checkbox", class: "set-check", checked: s.session_comment, disabled: busy === "session-comment",
+          onchange: () => void save("session-comment", ctx, () => api.setSessionComment(!s.session_comment),
+            s.session_comment ? "A start adds no comment." : "A start adds a comment to the issue.") }),
+        "Add a comment to the issue")) : "",
     promptField("chat", "Chat prompt", "What a new chat gets, for an agent tool that opens a chat. It cannot start with /.", ctx));
 }
 

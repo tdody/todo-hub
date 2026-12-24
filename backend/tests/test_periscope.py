@@ -404,6 +404,25 @@ def test_a_comment_that_fails_is_a_warning_not_an_error(env, peri, linear):
     assert db.get_meta(LAST_REPO_KEY) == "/dev/api"
 
 
+def test_with_the_session_comment_off_resume_still_offers_the_new_session(env, peri, linear):
+    client, _, _ = env
+    old = "00000000-5b7d-4e2a-9f10-2c4d6e8a0b1c"
+    linear.comment_nodes["id-ENG-1"] = [{"body": f"- Claude session: `{old}`", "createdAt": "2026-11-20T10:00:00.000Z"}]
+    load_settings().config_path.write_text(f'[app]\nperiscope_url = "{URL}"\n')     # a save reads the settings again
+    r = client.put("/api/settings/session-comment", json={"session_comment": False})
+    assert r.status_code == 200 and r.json()["start"]["session_comment"] is False
+    assert client.get("/api/issues/id-ENG-1/periscope").json()["session"]["id"] == old
+    peri.answer = httpx.Response(200, json=WITH_SESSION)
+    assert client.post("/api/issues/id-ENG-1/periscope", json=START).json()["warnings"] == []
+    # A later Antigravity start does not hide it: periscope resumes only Claude.
+    peri.answer = httpx.Response(200, json={**SPAWNED, "agent": "antigravity", "session_id": AGY_SID, "email": None})
+    client.post("/api/issues/id-ENG-1/periscope", json=START)
+    assert linear.comments == []
+    session = client.get("/api/issues/id-ENG-1/periscope").json()["session"]
+    assert (session["id"], session["email"]) == (SID, "you@example.com")
+    assert client.get("/api/issues/id-ENG-2/periscope").json()["session"] is None
+
+
 AGY_SID = "9c1c308f-2e51-4796-86de-d7e118ff8749"
 
 

@@ -44,7 +44,7 @@ from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams,
 from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError, gh_state
-from .start import (StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
+from .start import (SESSIONS_KEY, StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
 from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, next_working_day, rules_values,
                     source_prompt, sweep_starts, team_rule_values, week_cost)
@@ -146,6 +146,10 @@ class PromptIn(BaseModel):
 
 class AboutMeIn(BaseModel):
     about_me: str = Field(max_length=500)
+
+
+class SessionCommentIn(BaseModel):
+    session_comment: bool
 
 
 class LinearIn(BaseModel):
@@ -423,10 +427,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         finally:
             client.close()
 
-    def add_session_comment(issue: dict, agent: str, email: str | None, session_id: str) -> list[str]:
-        """Record a new session of ``agent`` on the issue. A comment that Linear refuses is a warning, not an error:
-        the agent already runs."""
-        comment = session_comment(agent, email, session_id, datetime.now(stats.local_tz()))
+    def record_session(issue: dict, agent: str, email: str | None, session_id: str) -> list[str]:
+        """Record a new session of ``agent`` in a comment on the issue. A comment that Linear refuses is a warning, not
+        an error: the agent already runs. With the session comment off, todohub.db keeps a Claude one for Resume."""
+        now = datetime.now(stats.local_tz())
+        comment = session_comment(agent, email, session_id, now)
+        if not settings.session_comment:
+            if agent == "claude":
+                kept = {"body": comment, "createdAt": now.astimezone(timezone.utc).isoformat()}
+                db.set_meta(SESSIONS_KEY, {**db.get_meta(SESSIONS_KEY, {}), issue["id"]: kept})
+            return []
         client = linear_factory()
         try:
             client.create_comment(issue["id"], comment)
@@ -702,6 +712,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                        "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
+                      "session_comment": settings.session_comment,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
                       "default_chat_prompt": DEFAULT_CHAT_PROMPT},
         }
@@ -993,6 +1004,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
         default = {"code": DEFAULT_CODE_PROMPT, "review": DEFAULT_REVIEW_PROMPT, "chat": DEFAULT_CHAT_PROMPT}[kind]
         save_override(start={f"{kind}_prompt": own_prompt(prompt, default)})
+        return settings_body()
+
+    @app.put("/api/settings/session-comment", dependencies=auth)
+    def set_session_comment(body: SessionCommentIn) -> dict:
+        """Whether a start adds a comment with its session to the issue."""
+        save_override(start={"session_comment": body.session_comment})
         return settings_body()
 
     @app.put("/api/settings/source-prompts/{key}", dependencies=auth)
@@ -1888,6 +1905,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         raw = linear_call(lambda l: l.get_issue(issue_id))
         [issue] = shape_issues([raw])
         catalog = periscope_call(lambda p: p.catalog())
+        kept = db.get_meta(SESSIONS_KEY, {}).get(raw["id"])
         repos = [{"repo": r["repo"], "label": r["label"]} for r in catalog["repos"]]
         repo, hint = default_repo(db, issue, [r["repo"] for r in repos])
         branch = raw["branchName"]
@@ -1902,7 +1920,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "prompt": fill_prompt(settings.code_prompt, issue),
             "prs": prs, "pr_hint": pr_hint,
             # After the catalog call: when periscope is not running, that call fails first and Linear is not asked.
-            "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"]))),
+            "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"])) + ([kept] if kept else [])),
         }
 
     @app.post("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
@@ -1910,8 +1928,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """Ask periscope to start the agent on the branch, or on the PR, with the prompt and a name from Haiku. A
         branch start remembers the repo for the issue's project (or client); a PR start does not, because the PR
         chose the repo. The agent already on the branch is answered as mode "existing". Periscope's warning is the
-        first warning. A new session goes into a comment on the issue, with the agent that periscope answers; a
-        comment that fails is a warning."""
+        first warning. ``record_session`` records a new session, with the agent that periscope answers."""
         branch = body.branch.strip()
         if bool(branch) == (body.pr is not None):
             raise HTTPException(400, "Send a branch or a PR.")
@@ -1923,8 +1940,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             remember_repo(db, issue, body.repo)
         agent = result.get("agent", "claude")             # an older periscope answers no agent: it started Claude
         if result.get("session_id"):
-            result["warnings"] += add_session_comment(issue, agent, result.get("email"), result["session_id"])
-        elif result["mode"] == "spawned" and agent == "antigravity":
+            result["warnings"] += record_session(issue, agent, result.get("email"), result["session_id"])
+        elif settings.session_comment and result["mode"] == "spawned" and agent == "antigravity":
             result["warnings"].append(f"Periscope found no Antigravity session, so {issue['identifier']} records none.")
         return result
 
@@ -2000,15 +2017,15 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.post("/api/issues/{issue_id}/claude-code", dependencies=claude_code_auth)
     def claude_code_start(issue_id: str, body: StartIn) -> dict:
         """Find or make the worktree on the branch, then open a script that starts Claude Code there with the
-        prompt and a name from Haiku, then remember the repo for the issue's project (or client). The new
-        session goes into a comment on the issue; a comment that fails is a warning."""
+        prompt and a name from Haiku, then remember the repo for the issue's project (or client), and record the
+        new session."""
         branch = listed_branch(body)
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         result = start_in_claude_code(issue["identifier"], issue["title"], issue["identifier"], body.prompt,
                                       claude_code.find_or_add_worktree(body.repo, branch))
         remember_repo(db, issue, body.repo)
-        result["warnings"] += add_session_comment(issue, "claude", claude_code.account_email(settings),
-                                                  result["session_id"])
+        result["warnings"] += record_session(issue, "claude", claude_code.account_email(settings),
+                                             result["session_id"])
         return result
 
     # ---- Start in Cursor: the popover asks the Claude Code route above for its options ------------

@@ -19,6 +19,7 @@ log = logging.getLogger("todohub.start")
 
 REPOS_KEY = "start_repos"            # meta: {"project:<name>" or "client:<label>": repo path}
 LAST_REPO_KEY = "start_last_repo"    # meta: the repo last picked for any issue
+SESSIONS_KEY = "start_sessions"      # meta: {issue id: {body, createdAt}}, the newest comment kept off Linear
 NAME_SECONDS = 30
 FIND_SECONDS = 3
 OPEN_SECONDS = 15
@@ -159,7 +160,8 @@ def session_comment(agent: str, email: str | None, session_id: str, now: datetim
 
 def latest_session(comments: list[dict]) -> dict | None:
     """{id, created, email} of the newest Claude session comment that ``session_comment`` wrote, or None.
-    ``comments`` are Linear's {body, createdAt}. ``email`` is None when the comment says ``unknown``."""
+    ``comments`` are {body, createdAt}, from Linear or ``SESSIONS_KEY``. ``email`` is None when the comment says
+    ``unknown``."""
     found = None
     for c in comments:
         if (m := _SESSION.search(c["body"])) and (found is None or c["createdAt"] > found["created"]):

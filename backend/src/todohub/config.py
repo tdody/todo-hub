@@ -5,7 +5,7 @@ Everything lives in one folder, ``~/Library/Application Support/TodoHub`` on mac
 
     config.toml      settings you can edit
     settings.json    what the app's Settings page changed (sources, schedule, Daylight place,
-                     the repos and prompts);
+                     the repos and prompts, the session comment);
                      it wins over config.toml for those keys
     todohub.db       SQLite: candidate queue, runs, source status
     sweep/           the folder Claude Code runs in (so no repo .mcp.json is picked up)
@@ -228,6 +228,7 @@ class Settings:
     review_prompt: str = DEFAULT_REVIEW_PROMPT
     chat_prompt: str = DEFAULT_CHAT_PROMPT
     repos: list[str] = field(default_factory=list)     # Start in Claude Code's repos: absolute top folders
+    session_comment: bool = True   # Settings → Repos and prompts: a start adds a comment to the issue
     source_prompts: dict[str, str] = field(default_factory=dict)   # Settings → Sources: a source's own prompt
     replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each prompt replaced, at its save
     prompt_agents: dict[str, str] = field(default_factory=dict)    # Settings → Sources: agent that authored a prompt
@@ -596,6 +597,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         for key in ("code_prompt", "review_prompt", "chat_prompt"):
             if isinstance(start.get(key), str) and start[key].strip():
                 setattr(s, key, start[key])
+        if isinstance(start.get("session_comment"), bool):
+            s.session_comment = start["session_comment"]
     for section in ("source_prompts", "replaced_defaults"):
         prompts = data.get(section)
         if isinstance(prompts, dict):    # "" is a prompt reset to the default
