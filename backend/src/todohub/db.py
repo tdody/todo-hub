@@ -232,6 +232,9 @@ class DB:
                 "ON candidates (target_issue, due_date) "
                 "WHERE kind = 'followup' AND target_issue IS NOT NULL AND due_date IS NOT NULL"
             )
+            # Each item of the runs up to this one stays seen, also the item that a run stopped in.
+            c.execute("INSERT OR IGNORE INTO meta (key, value) "
+                      "SELECT 'items_seen_through_run', COALESCE(MAX(id), 0) FROM runs")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -421,6 +424,21 @@ class DB:
                 (source, source_id, source, source_id),
             ).fetchone()
         return row is not None
+
+    def unfinished_cards(self, source: str, source_id: str) -> list[str]:
+        """The titles of the item's cards when a run stopped in it, so it can hold more tasks: the run ended as an
+        error, its last card is from the item, and no sweep has read ``source`` to the end since. Else []."""
+        with self.connect() as c:
+            run = c.execute(
+                "SELECT r.started_at FROM runs r JOIN candidates c ON c.run_id = r.id WHERE r.status = 'error' "
+                "AND r.id > (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'items_seen_through_run') "
+                "AND c.id = (SELECT MAX(id) FROM candidates WHERE source = ? AND source_id = ?) "
+                "AND c.id = (SELECT MAX(id) FROM candidates WHERE run_id = r.id AND kind != 'stale') "
+                "AND NOT EXISTS (SELECT 1 FROM seen WHERE source = c.source AND source_id = c.source_id)",
+                (source, source_id)).fetchone()
+            titles = [r["title"] for r in c.execute(
+                "SELECT title FROM candidates WHERE source = ? AND source_id = ? ORDER BY id", (source, source_id))]
+        return titles if run and (self.last_ok_start(source) or "") < run["started_at"] else []
 
     def mark_seen(self, source: str, source_id: str) -> None:
         with self.connect() as c:

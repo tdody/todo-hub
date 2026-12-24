@@ -379,3 +379,51 @@ def test_the_card_limit_lets_an_item_finish_and_refuses_proposals(db):
     tools.report_source_status(db, run, source="gmail", ok=True, detail="3 emails", items_scanned=3)
     by = {s["source"]: s for s in db.get_run(run, with_sources=True)["sources"]}
     assert by["gmail"]["detail"] == CARD_LIMIT_DETAIL and db.has_hit_card_limit(run)
+
+
+def sweep_run(db, monkeypatch, hour, status, *cards, trigger="schedule", slack_ok=True):
+    """A run at ``hour`` that adds a Slack card for each (source_id, title), then ends with ``status``."""
+    monkeypatch.setattr("todohub.db.now_iso", lambda: f"2026-12-06T{hour:02}:00:00+00:00")
+    run = db.start_run(trigger, "2026-12-06T06:00:00+00:00")
+    for sid, title in cards:
+        assert tools.add_candidate(db, run, source="slack", source_id=sid, title=title, signal="ask", why="w", excerpt="e",
+                                   source_url="https://example.slack.com/archives/C1/p1")["status"] == "added"
+    if status == "ok":
+        tools.report_source_status(db, run, source="slack", ok=slack_ok, detail="", items_scanned=1)
+    db.finish_run(run, status)
+    return run
+
+
+def test_the_item_that_a_sweep_stopped_in_is_read_again_until_a_full_read(db, monkeypatch):
+    sweep_run(db, monkeypatch, 8, "error", ("C1:1", "Send the deck"), ("C1:2", "Book the room"), ("C1:2", "Invite Sam"))
+    db.add_candidate(1, source="linear", source_id="stale:ENG-9:w", title="Stale", signal="done", kind="stale")
+    db.decide(db.list_candidates()[-1]["id"], "dropped", drop_reason="noise")
+    assert tools.is_seen(db, "slack", "C1:1") == {"seen": True}       # the sweep went on to the next item
+    again = tools.is_seen(db, "slack", "C1:2")
+    assert again["seen"] is False and again["cards"] == ["Book the room", "Invite Sam"]
+    assert "do not add them again" in again["notes"][0]
+    assert tools.is_seen(db, "slack", "C1:3") == {"seen": False}      # never read: no card to name
+
+    sweep_run(db, monkeypatch, 9, "ok", trigger="plan")               # not a sweep
+    sweep_run(db, monkeypatch, 10, "ok", slack_ok=False)              # Slack failed: not read
+    assert tools.is_seen(db, "slack", "C1:2")["seen"] is False
+    sweep_run(db, monkeypatch, 12, "ok")                              # Slack read to the end, with no call for the item
+    assert tools.is_seen(db, "slack", "C1:2") == {"seen": True}
+
+
+def test_an_item_is_seen_once_its_other_tasks_are_cards_or_it_has_none(db, monkeypatch):
+    sweep_run(db, monkeypatch, 8, "error", ("C1:1", "Send the deck"))
+    sweep_run(db, monkeypatch, 10, "error", ("C1:1", "Book the room"), ("C1:2", "Invite Sam"))
+    assert tools.is_seen(db, "slack", "C1:1") == {"seen": True}
+    tools.mark_seen(db, "slack", "C1:2")                              # read again: no other task
+    assert tools.is_seen(db, "slack", "C1:2") == {"seen": True}
+
+
+def test_the_items_of_an_existing_database_stay_seen(db, monkeypatch):
+    sweep_run(db, monkeypatch, 8, "error", ("C1:1", "Send the deck"))
+    with db.connect() as c:                                           # as before TodoHub kept this mark
+        c.execute("DELETE FROM meta WHERE key = 'items_seen_through_run'")
+    db = DB(db.path)
+    assert tools.is_seen(db, "slack", "C1:1") == {"seen": True}
+    sweep_run(db, monkeypatch, 10, "error", ("C1:2", "Book the room"))
+    assert tools.is_seen(DB(db.path), "slack", "C1:2")["seen"] is False
