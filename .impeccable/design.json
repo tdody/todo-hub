@@ -167,8 +167,8 @@
       "good": {
         "role": "signal",
         "displayName": "Done Green",
-        "canonical": "#2f7d57",
-        "oklch": "oklch(53.1% 0.098 159.0)",
+        "canonical": "#2b724f",
+        "oklch": "oklch(49.7% 0.091 158.8)",
         "tonalRamp": [
           "#050e08",
           "#112b1e",

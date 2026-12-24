@@ -47,6 +47,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
 - **Inbox:** each card shows the task, why it is a task, and a link to its source.
   - **Approve** (**a**) makes the Linear issue.
   - **Drop** (**d**) removes the card. Pick a reason, so the next read learns from it.
+  - When 2 or more issues look done, a line at the top lists them. Read the list, then click **Close all**.
   - **Undo** (**⌘Z**) reverses the last actions.
 - **Today:** your list for the day.
   - The tabs under the title (or **v**), as in Client and Internal, sort each side **By urgency**, **By status**, or **By client or project**. Each row shows its status, and **High** or **Urgent**.
@@ -65,7 +66,7 @@ TodoHub never sends a message for you. You copy a drafted reply and send it your
 
 ## What it costs
 
-Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure, at list price. To lower the cost, read less often: change it in **Settings → Schedule**.
+Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure at Anthropic's public prices. What you pay depends on your Claude plan. To lower the cost, read less often: change it in **Settings → Schedule**.
 
 To limit the cost, set a **Cap** in **Settings → Schedule**. The week starts on Monday. When this week's runs cost as much as the cap, the reads stop until Monday, and the sidebar says **Sweeps paused**. A capture and the other runs that you start for one item still run.
 
