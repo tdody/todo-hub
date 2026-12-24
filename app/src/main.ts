@@ -120,6 +120,7 @@ const state = {
   highlight: new Set<string>(),       // identifiers to pulse on the Client/Dev tab (goTab)
   highlightAt: 0,                     // when goTab set them (ms), so a re-render mid-way doesn't restart the pulse
   sourcesOpen: false,
+  themeOpen: false,
   updateOpen: false,
   balanceOpen: false,                 // Today: the "behind this week" popover under a section's balance line
   planRiseAt: 0,                      // when the sunrise started (ms), so a re-render mid-way doesn't restart it
@@ -4873,16 +4874,18 @@ function sweepStatus(): HTMLElement {
 /** The theme button: opens a menu of System, Light, Dark and Daylight (t still cycles them). */
 function themeButton(): HTMLElement {
   const { choice, label } = themeLabel();
-  const menu = h("details", { class: "drop-menu theme-menu" },
+  const menu = h("details", { class: "drop-menu theme-menu", open: state.themeOpen,
+    ontoggle: (e: Event) => { state.themeOpen = (e.currentTarget as HTMLDetailsElement).open; } },
     h("summary", { class: `theme tm-face tm-${choice}`, title: `${label} (or press t to cycle)`, "aria-label": label,
       "data-focus": "theme" }, themeIcon(choice)),
     h("div", { class: "menu", role: "menu" }, ...themeOptions().map((o) => h("button", {
       type: "button", role: "menuitemradio", "aria-checked": String(o.choice === choice),
-      class: o.choice === choice ? "on" : "",
+      class: o.choice === choice ? "on" : "", "data-focus": `theme:${o.choice}`,
       onclick: (e: Event) => {
         e.preventDefault();
         if (o.choice !== choice) setTheme(o.choice);
-        renderHeader();                      // closes the menu
+        state.themeOpen = false;
+        renderHeader();
         settingsCtx.rerender();              // Settings shows the chosen style
       },
     }, h("span", { class: `tm-ico tm-${o.choice}` }, themeIcon(o.choice)),
@@ -4894,13 +4897,17 @@ function themeButton(): HTMLElement {
 const SIDEBAR_CLIENTS = 6;
 
 /** The left sidebar: sections, clients that need you, and the sweep. (Named for the top bar it
- *  replaced; everything that changes a count calls it.) A sidebar control with data-focus keeps the focus.
- *  When it is gone, disabled or in a closed menu, the button of its menu gets the focus. */
+ *  replaced; everything that changes a count calls it.) A sidebar with no change stays as it is. Else a control
+ *  with data-focus keeps the focus. When it is gone, disabled or in a closed menu, the button of its menu gets the
+ *  focus; for a client or project that left its list, "+ N more", the list's last link or the list's page. */
 function renderHeader() {
   const side = document.querySelector("aside.sidebar");
   if (!side) return;
   const a = document.activeElement as HTMLElement | null;
-  const focusKeys = [a?.dataset.focus, a?.closest("details")?.querySelector<HTMLElement>("summary")?.dataset.focus];
+  const list = a?.dataset.focus?.match(/^(?:more-)?(client|project)s?(?::|$)/)?.[1];
+  const focusOn = [a?.dataset.focus, a?.closest("details")?.querySelector<HTMLElement>("summary")?.dataset.focus]
+    .filter((k) => k).map((k) => `[data-focus="${CSS.escape(k!)}"]`);
+  if (list) focusOn.push(`[data-focus="more-${list}s"]`, `[data-focus^="${list}:"]:last-child`, `[data-focus="nav-${list === "client" ? "client" : "dev"}"]`);
   if (state.issuesLoaded) ensureBrief();     // for "meeting at 2:30" next to a client
   const counts: Record<Tab, number> = {
     inbox: state.candidates.length,
@@ -4927,12 +4934,12 @@ function renderHeader() {
   const projects = state.issuesLoaded ? sidebarProjects() : [];
   const shownProjects = state.allProjects ? projects : projects.slice(0, SIDEBAR_CLIENTS);
   const listsTop = side.querySelector(".side-lists")?.scrollTop ?? 0;
-  side.replaceChildren(
+  const next = h("aside", {},
     h("div", { class: "side-brand" },
       h("img", { class: "brand-logo", src: "/logo.svg", alt: "" }),
       h("strong", { class: "nav-label" }, "TodoHub"),
       h("button", {
-        class: "icon add", title: "Capture a task (c)", "aria-label": "Capture a task",
+        class: "icon add", title: "Capture a task (c)", "aria-label": "Capture a task", "data-focus": "capture",
         onclick: () => { goTab("inbox"); captureInput.focus(); },
       }, "+"),
       hideButton()),
@@ -4979,9 +4986,11 @@ function renderHeader() {
     updateLine(),
     sweepStatus(),
   );
+  if (side.innerHTML === next.innerHTML) return;
+  side.replaceChildren(...next.childNodes);
   side.querySelector(".side-lists")!.scrollTop = listsTop;    // the new lists start at the top
-  for (const k of focusKeys) {
-    const el = k ? side.querySelector<HTMLElement>(`[data-focus="${CSS.escape(k)}"]`) : null;
+  for (const k of focusOn) {
+    const el = side.querySelector<HTMLElement>(k);
     if (el && !el.matches(":disabled") && !el.closest("details:not([open]) > :not(summary)")) {
       el.focus({ preventScroll: true });
       break;
@@ -5292,6 +5301,7 @@ function focusedCandidate(): Candidate | undefined {
 }
 
 function closeMenus() {
+  state.sourcesOpen = state.themeOpen = state.updateOpen = false;      // toggle comes after the next redraw
   document.querySelectorAll<HTMLDetailsElement>("details.drop-menu[open]").forEach((d) => { d.open = false; });
 }
 
