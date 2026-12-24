@@ -10,6 +10,7 @@ import type { UndoEntry } from "./main";
 
 export interface PaneCtx {
   render: () => void;
+  markOpened: (id: string) => void;
   editIssue: {
     (issue: IssuePreview, change: IssueEdit, rerender?: boolean): Promise<boolean>;
     (issue: Issue, change: Omit<IssueEdit, "description">, rerender?: boolean): Promise<boolean>;
@@ -69,6 +70,7 @@ export function isSubOpen(): boolean {
 function openSub(from: IssuePreview, path: SubIssue[]) {
   if (!opened?.trail.length) opened = { root: from.id, trail: [] };
   opened.trail.push(...path);
+  ctx.markOpened(path.at(-1)!.id);
   ctx.render();
   const pane = document.querySelector<HTMLElement>(PANE);
   if (pane) pane.scrollTop = 0;

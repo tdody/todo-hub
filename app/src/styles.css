@@ -915,6 +915,9 @@ button.theme:hover { color: var(--ink); }
 .tl-meta .due-today { color: var(--warn-ink); font-weight: 600; }
 .tl-meta .blocked { color: var(--accent); }
 .tl-meta .slip { white-space: nowrap; }
+.chip.blocker { white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 7px; }
+.chip.blocker.closed { background: var(--s-done-bg); color: var(--s-done-ink); }
+.td-top:has(.blocker) { flex-wrap: wrap; row-gap: 4px; }
 
 .tl-pane {
   position: sticky; top: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;

@@ -1505,6 +1505,19 @@ def test_hubspot_cards_link_back_and_can_be_muted(env):
     assert "sender Monica Hall (HubSpot)" in mutes.prompt_section(db.list_mutes())
 
 
+def test_a_refused_read_of_the_blockers_leaves_the_issue_lists(env):
+    client, _db, fake, _ = env
+    fake.blockers = {"id-ENG-1": [{"identifier": "OPS-4", "title": "Load the file"}]}
+    assert client.get("/api/blockers").json() == fake.blockers
+
+    def refused():
+        raise LinearError("Query too complex")
+    fake.my_blockers = refused
+    r = client.get("/api/blockers")
+    assert r.status_code == 502 and "Query too complex" in r.json()["error"]
+    assert [i["identifier"] for i in client.get("/api/issues").json()] == ["ENG-1", "ENG-2"]
+
+
 def test_unexpected_error_reaches_the_app_with_cors(env):
     """A bug in an endpoint comes back as JSON the app can show, not a bare 500 the web view
     reports as "Load failed"."""

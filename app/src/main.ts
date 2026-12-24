@@ -37,6 +37,7 @@ import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setu
 import { renderMarkdown } from "./markdown";
 import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
 import { drawSky, icon as skyIcon } from "./sky";
+import { blockerText, rememberBlocked } from "./blockers";
 import { calendarHead, calendarKey, calendarView, countCalendarView, setupCalendar } from "./calendar";
 import { drawMoons } from "./moons";
 import type { Moon } from "./moons";
@@ -45,7 +46,7 @@ import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
+import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "dev" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -68,6 +69,8 @@ const KIND_NAME: Record<string, string | undefined> = {
 
 const FOLDED = "todohub.folded";        // the rows whose sub-issues are hidden in Client and Internal: "<id> <id>"
 
+const BLOCKED = "todohub.blocked";      // your issues that had an open blocker, until you open them unblocked: "<id> <id>"
+
 type TodaySort = "urgency" | "status" | "clientOrProject";
 const TODAY_SORT = "todohub.todaySort";
 const TODAY_SORTS: [TodaySort, string][] = [["urgency", "By urgency"], ["status", "By status"], ["clientOrProject", "By client or project"]];
@@ -84,6 +87,8 @@ const state = {
   issues: [] as Issue[],
   issuesLoaded: false,
   issuesError: null as string | null,
+  blockers: null as Record<string, Blocker[]> | null,    // by issue id; null until Linear is read
+  wasBlocked: new Set((loadPref(BLOCKED) ?? "").split(" ").filter(Boolean)),
   briefError: null as string | null,
   planReopen: false,
   inboxShowFields: new Set<number>(),
@@ -286,7 +291,14 @@ async function loadCandidates() {
 
 async function loadIssues() {
   try {
-    state.issues = await api.issues();
+    // A failed read of the blockers keeps the last ones: the lists do not need it.
+    const [issues, blockers] = await Promise.all([api.issues(), api.blockers().catch(() => state.blockers)]);
+    state.issues = issues;
+    if (blockers) {
+      state.blockers = blockers;
+      state.wasBlocked = rememberBlocked(state.wasBlocked, blockers, issues);
+      savePref(BLOCKED, [...state.wasBlocked].join(" "));
+    }
     state.issuesLoaded = true;
     state.issuesError = null;
   } catch (e) {
@@ -2249,7 +2261,7 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
   const on = state.listSel[kind] === i.id;
   const picked = state.today.some((t) => t.issue_id === i.id);
   const slip = state.slips?.slips[i.id];
-  const bits: (string | Node)[] = [];
+  const bits: (string | Node)[] = [blockerTag(i)];
   let showAvatar = true;
   let showEdge = i.priority === 1 || i.priority === 2;
 
@@ -2315,11 +2327,11 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
     role: "listitem", "aria-current": on ? "true" : null,
     onclick: (e: Event) => {
       if ((e.target as HTMLElement).closest("a, button")) return;
-      state.listSel[kind] = i.id; render();
+      state.listSel[kind] = i.id; markOpened(i.id); render();
     },
     onkeydown: (e: KeyboardEvent) => {
       if (e.target !== e.currentTarget) return;
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.listSel[kind] = i.id; render(); }
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.listSel[kind] = i.id; markOpened(i.id); render(); }
     },
   },
     h("button", {
@@ -2429,6 +2441,7 @@ function foldKey(show: boolean): boolean {
   const parent = show ? null : state.issues.find((i) => i.id === id)?.parent?.id;
   if (!parent || !listOrder.ids.includes(parent)) return false;
   state.listSel[kind] = parent;
+  markOpened(parent);
   render();
   document.querySelector(".ll-item.sel")?.scrollIntoView({ block: "nearest" });
   return true;
@@ -2439,7 +2452,9 @@ function stepList(delta: number) {
   const kind = state.tab as "client" | "dev";
   if (!listOrder.ids.length) return;
   const cur = listOrder.ids.indexOf(state.listSel[kind] ?? "");
-  state.listSel[kind] = listOrder.ids[Math.max(0, Math.min(listOrder.ids.length - 1, cur < 0 ? 0 : cur + delta))];
+  const id = listOrder.ids[Math.max(0, Math.min(listOrder.ids.length - 1, cur < 0 ? 0 : cur + delta))];
+  state.listSel[kind] = id;
+  markOpened(id);
   render();
   document.querySelector(".ll-item.sel")?.scrollIntoView({ block: "nearest" });
 }
@@ -3625,6 +3640,8 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
     bits.push(a ? h("span", {}, `${agentName()}: `, a.action === "move" ? `set due ${dueWord(b, a.move_to!)}` : a.action === "ask" ? "ask" : "clear the date")
       : h("span", { class: "sg" }, "Suggested"));
   }
+  const blocker = blockerTag(i);
+  if (blocker) bits.push(blocker);
   bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name));
   const tag = priorityTag(i.priority);
   if (tag) bits.push(tag);
@@ -3729,7 +3746,7 @@ function todayQueue(ctx: TodayCtx): HTMLElement {
         : `~${formatDuration(fit.plannedMinutes)} left · ${formatDuration(free)} free`
       : free !== null
         ? (free > 0 ? `${formatDuration(free)} free today` : "No free time left today")
-        : unblockedN ? `${plural(unblockedN, "task")} unblocked` : "";
+        : unblockedN ? `${plural(unblockedN, "task")} without a time block` : "";
     if (label || unblockedN > 0) {
       fitBar = h("div", { class: `td-fitbar n${!fit.fits ? " over" : ""}` },
         h("span", { class: "td-fitbar-text" }, label),
@@ -3771,7 +3788,7 @@ function stageTop(i: Issue, note: Node | string): HTMLElement {
   const where = i.client ?? i.project ?? (i.list === "dev" ? "Internal" : "");
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
-    slipTag(state.slips?.slips[i.id]),
+    slipTag(state.slips?.slips[i.id]), blockerTag(i),
     h("button", { class: "td-open", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
 }
 
@@ -3910,6 +3927,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
 // ---- actions ---------------------------------------------------------------------------------------
 function selectToday(id: string) {
   state.todaySel = id;
+  markOpened(id);
   render();
   document.querySelector(`.td-row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
 }
@@ -4127,7 +4145,7 @@ function issuePane(root: Issue): HTMLElement {
     back ? backLine(back) : "",
     h("div", { class: "td-top tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"),
       [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
-      state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]),
+      state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]), blockerTag(i),
       h("button", { type: "button", class: "td-open", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
     titleField(i, "h3"),
     h("div", { class: "tl-pane-acts" },
@@ -4672,7 +4690,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   }
   if ((id === "client" || id === "dev") && highlight.length) {
     const first = state.issues.find((i) => i.list === id && state.highlight.has(i.identifier));
-    if (first) state.listSel[id] = first.id;
+    if (first) { state.listSel[id] = first.id; markOpened(first.id); }
     // A folded parent would hide them.
     for (const i of state.issues) if (state.highlight.has(i.identifier)) parentsOf(i.id).forEach((p) => state.folded.delete(p));
     saveFolded();
@@ -5017,7 +5035,26 @@ function slipTag(s: Slip | undefined): HTMLElement | "" {
   }, `pushed ${s.count}×`);
 }
 
-setupPane({ render, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afterPointer, doneStatus, todoStatus, state });
+// ---- blockers -----------------------------------------------------------------------------------
+/** "Blocked by ENG-123 +1" on an issue with open blockers (all of them in the tooltip), and "Unblocked" once they
+ *  are closed, until you open the issue. */
+function blockerTag(i: Issue): HTMLElement | "" {
+  if (!state.blockers || !isOpen(i)) return "";
+  const blockers = state.blockers[i.id];
+  const text = blockerText(blockers, state.wasBlocked.has(i.id));
+  return text && h("span", {
+    class: `chip blocker${blockers ? "" : " closed"}`,
+    title: blockers?.map((x) => `${x.identifier} ${x.title}`).join("\n") ?? "No open issue blocks it now.",
+  }, text);
+}
+
+/** You opened this issue: "Unblocked" goes. */
+function markOpened(id: string) {
+  if (!state.blockers || state.blockers[id] || !state.wasBlocked.delete(id)) return;
+  savePref(BLOCKED, [...state.wasBlocked].join(" "));
+}
+
+setupPane({ render, markOpened, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afterPointer, doneStatus, todoStatus, state });
 setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   // 9 s, like Undo: time to click Show
 setupCalendar({
   render,
@@ -5028,7 +5065,7 @@ setupCalendar({
   pane: issuePane,
   slip: (i) => slipTag(state.slips?.slips[i.id]),
   selected: () => state.listSel.calendar,
-  select: (id) => { state.listSel.calendar = id; },
+  select: (id, byYou = true) => { state.listSel.calendar = id; if (id && byYou) markOpened(id); },
   move: (i, due) => {
     // The page shows the new day now; if Linear says no, the issue goes back to its old day.
     state.issues = state.issues.map((x) => (x.id === i.id ? { ...x, due_date: due } : x));
