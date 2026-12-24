@@ -65,7 +65,8 @@ export function currentNotifications(): NotificationSettings | null {
 
 /** Settings → Linear, once loaded; until then the defaults. */
 export function linearChoices(): LinearSettings {
-  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true };
+  return data?.linear ?? { team_key: "", other_team_keys: [], quote_excerpt: true, due_today: true, todo_state: "Todo",
+    waiting_state: "Pending", done_state: "Done", followup_days: 3, default_priority: 4 };
 }
 
 let teams: Team[] | null = null;     // Settings → Linear's lists, read from Linear when the card first shows
@@ -348,8 +349,9 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
   if (!teams && !teamsLoading && !teamsError) loadTeams(ctx);
   const set = (change: Partial<LinearSettings>, done: string) => void save("linear", ctx, async () => {
     const saved = await api.setLinear(change);
-    // The statuses, projects and client labels follow the team, and the cards' team field follows the other teams.
-    if ("team_key" in change || "other_team_keys" in change) await ctx.metaChanged();
+    // The statuses, projects and client labels follow the team, the cards' team field follows the other teams, and
+    // Mark done and an unticked sub-issue follow the status pickers.
+    if (Object.keys(change).some((k) => /_(keys?|state)$/.test(k))) await ctx.metaChanged();
     return saved;
   }, done);
   const name = (t: Team) => `${t.name} (${t.key})${t.private ? ", private" : ""}`;
@@ -377,6 +379,20 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
       h("button", { type: "button", class: "link-btn", disabled: busy === "linear", "aria-label": `Remove ${team?.name ?? key}`,
         onclick: () => set({ other_team_keys: others.filter((k) => k !== key) }, `${key} removed.`) }, "Remove"));
   };
+  const meta = ctx.meta();
+  // The types are STATUS_TYPES in api.py. ``inUse`` is the status TodoHub uses now: another one when the team does not
+  // have the saved one. ``taken`` is the other picker's: with one status for both, each approved task would be a waiting item.
+  const statusPart = (key: "todo_state" | "waiting_state" | "done_state", label: string, sub: string, types: string[],
+                      inUse: string | null, taken?: string | null) => {
+    const names = meta!.states.filter((s) => types.includes(s.type) && s.name !== taken).map((s) => s.name);
+    const saved = l[key];
+    if (!names.includes(saved)) names.unshift(saved);
+    return part(label, sub, h("div", {},
+      setSelect("linear", label, saved, names.map((n) => [n, n === saved && inUse !== saved ? `${n} (not in use)` : n]),
+        (v) => set({ [key]: v }, key === "waiting_state" && inUse === saved ? `Waiting items go to ${v}. Open issues in ${saved} now count as tasks.` : "Saved.")),
+      inUse === saved ? "" : h("p", { class: "set-sub set-warn" },
+        `Your team cannot use ${saved} here, so TodoHub uses ${inUse ?? "no status"}. Pick one.`)));
+  };
   return card("linear", "Linear", "Where Approve puts a task, and what the issue shows.", "",
     teams ? part("Team", "Approve puts new issues here, assigned to you.",
       setSelect("linear", "Team", l.team_key, options(l.team_key, teams),
@@ -392,6 +408,23 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
     teams ? "" : h("p", { class: "set-sub" }, teamsLoading ? "Reading the teams from Linear…"
       : `Linear has not answered, so the teams can't be listed: ${teamsError} `,
       teamsError ? h("button", { type: "button", class: "link-btn", onclick: () => loadTeams(ctx) }, "Try again") : ""),
+    meta ? statusPart("todo_state", "Status of an approved task", "A new sub-issue gets it too.",
+      ["backlog", "unstarted"], meta.todo_state, l.waiting_state) : "",
+    meta ? statusPart("waiting_state", "Status of a waiting item",
+      "Each issue in this status counts as waiting on someone. If you change it, move your open waiting issues to the new status.",
+      ["backlog", "unstarted", "started"], meta.states.some((s) => s.name === l.waiting_state) ? l.waiting_state : meta.todo_state,
+      meta.todo_state) : "",
+    meta ? statusPart("done_state", "Status of a done issue", "Mark done, a ticked sub-issue and an approved close use it.",
+      ["completed"], meta.done_state) : "",
+    part("Follow-up of a waiting item", "Counted from the day you asked, then from the day you approve each follow-up.",
+      setSelect("linear", "Follow-up of a waiting item", l.followup_days,         // a config.toml value joins the choices
+        [...new Set([1, 2, 3, 4, 5, 10, l.followup_days])].sort((a, b) => a - b)
+          .map((d): [number, string] => [d, `${d} working ${d === 1 ? "day" : "days"}`]),
+        (v) => set({ followup_days: Number(v) }, "Saved. New waiting items use it."))),
+    meta ? part("Priority of a card that has none", "A priority on the card wins.",
+      setSelect("linear", "Priority of a card that has none", l.default_priority,
+        meta.priorities.map((p): [number, string] => [p.value, p.name]),
+        (v) => set({ default_priority: Number(v) }, "Saved."))) : "",
     part("What the issue shows", "The excerpt is the message text on the card. Off: the issue only links to the message, email or meeting.",
       h("label", { class: "set-row-inline" },
         h("input", { type: "checkbox", class: "set-check", checked: l.quote_excerpt, disabled: busy === "linear",

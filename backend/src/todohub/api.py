@@ -33,8 +33,8 @@ from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
 from .categories import categorize
-from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
-                     NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
+from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
+                     LUNCH_MINUTES_MAX, NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, WORKDAY_MIN_MINUTES, Settings,
                      get_linear_key, load_settings, parse_hhmm, read_overrides, set_linear_key, source_state,
                      write_overrides)
@@ -154,6 +154,19 @@ class LinearIn(BaseModel):
     other_team_keys: list[str] = []  # the teams a card can go to, after your team
     quote_excerpt: bool = True
     due_today: bool = True
+    todo_state: str = ""             # names of your team's statuses, each of a type in STATUS_TYPES
+    waiting_state: str = ""
+    done_state: str = ""
+    followup_days: int = Field(default=3, ge=1, le=FOLLOWUP_DAYS_MAX)
+    default_priority: int = Field(default=4, ge=0, le=4)
+
+
+# The Linear status types that each status setting can use. settings.ts lists the same.
+STATUS_TYPES = {
+    "todo_state": ("backlog", "unstarted"),
+    "waiting_state": ("backlog", "unstarted", "started"),
+    "done_state": ("completed",),
+}
 
 
 class SlackGroupsIn(BaseModel):
@@ -699,7 +712,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 "digest_hour": settings.notify_digest_hour,
             },
             "linear": {"team_key": settings.team_key, "other_team_keys": settings.other_team_keys,
-                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today},
+                       "quote_excerpt": settings.quote_excerpt, "due_today": settings.due_today,
+                       "todo_state": settings.todo_state, "waiting_state": settings.waiting_state,
+                       "done_state": settings.done_state, "followup_days": settings.followup_days,
+                       "default_priority": settings.default_priority},
             "start": {"repos": repo_labels(), "code_prompt": settings.code_prompt,
                       "review_prompt": settings.review_prompt, "chat_prompt": settings.chat_prompt,
                       "default_code_prompt": DEFAULT_CODE_PROMPT, "default_review_prompt": DEFAULT_REVIEW_PROMPT,
@@ -841,8 +857,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/linear", dependencies=auth)
     def set_linear(body: LinearIn) -> dict:
-        """Where an approved task goes (your team, your other teams) and what it shows (the quote, a due date)."""
+        """Where an approved task goes (your team, your other teams), the statuses TodoHub uses, and what an issue
+        gets (the quote, a due date, a priority)."""
         changes = body.model_dump(include=body.model_fields_set)
+        if statuses := changes.keys() & STATUS_TYPES.keys():
+            states = team_meta().states
+            for key in statuses:
+                if changes[key] not in [s["name"] for s in states if s["type"] in STATUS_TYPES[key]]:
+                    raise HTTPException(400, f"Team {settings.team_key} has no status {changes[key]!r} for this setting")
+            todo = changes.get("todo_state") or (todo_status(states) or {}).get("name")
+            if statuses != {"done_state"} and changes.get("waiting_state", settings.waiting_state) == todo:
+                raise HTTPException(400, f"Approved tasks go to {todo}, so waiting items need another status")
         teams_change = "team_key" in changes or "other_team_keys" in changes
         if teams_change:
             team_key = changes.get("team_key", settings.team_key)

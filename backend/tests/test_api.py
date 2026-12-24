@@ -1974,8 +1974,39 @@ def test_settings_linear_takes_only_teams_linear_has(env):
                         json={"team_key": "ENG", "other_team_keys": ["LEAD", "ME", "LEAD", "ENG", "NOPE"]}).json()["linear"]
     assert linear["other_team_keys"] == ["LEAD", "ME"]
     linear = client.put("/api/settings/linear", json={"team_key": "ME"}).json()["linear"]
-    assert linear == {"team_key": "ME", "other_team_keys": ["LEAD"], "quote_excerpt": True, "due_today": True}
+    assert linear == {"team_key": "ME", "other_team_keys": ["LEAD"], "quote_excerpt": True, "due_today": True,
+                      "todo_state": "Todo", "waiting_state": "Pending", "done_state": "Done", "followup_days": 3,
+                      "default_priority": 4}
     assert load_settings().team_key == "ME"          # settings.json wins over config.toml
+
+
+def test_settings_linear_statuses_of_a_team_with_no_pending(env):
+    client, db, fake, _ = env
+    put = lambda **change: client.put("/api/settings/linear", json=change)
+    put(team_key="ME")
+    waiting = lambda sid: client.post(f"/api/candidates/{seed(db, source_id=sid, signal='waiting_on')}/approve").json()
+    assert "no Pending status" in waiting("C1:2.0")["warnings"][0]
+    # Only a status of the team, of a type that fits, and not the one that approved tasks get.
+    for change in ({"waiting_state": "Pending"}, {"waiting_state": "Done"}, {"waiting_state": "Todo"}, {"waiting_state": ""},
+                   {"todo_state": "In Progress"}, {"done_state": "Todo"}):
+        r = put(**change)
+        assert r.status_code == 400, change
+    assert "ME has no status 'Todo'" in r.json()["error"]
+    linear = put(waiting_state="In Progress", todo_state="Backlog").json()["linear"]
+    assert (linear["todo_state"], linear["waiting_state"], linear["done_state"]) == ("Backlog", "In Progress", "Done")
+    assert waiting("C1:3.0")["warnings"] == [] and fake.created[-1]["state_id"] == "me-In Progress"
+    assert client.get("/api/meta").json()["todo_state"] == "Backlog"
+    assert put(todo_state="In Progress").status_code == 400
+
+
+def test_settings_linear_followup_days_and_default_priority(env):
+    client, db, fake, _ = env
+    for change in ({"followup_days": 0}, {"followup_days": 31}, {"default_priority": 5}, {"default_priority": -1}):
+        assert client.put("/api/settings/linear", json=change).status_code == 422, change
+    client.put("/api/settings/linear", json={"followup_days": 5, "default_priority": 0})
+    assert load_settings().followup_days == 5
+    client.post(f"/api/candidates/{seed(db)}/approve")
+    assert fake.created[0]["priority"] == 0
 
 
 def test_meta_lists_the_teams_a_card_can_go_to_your_team_first(env):
