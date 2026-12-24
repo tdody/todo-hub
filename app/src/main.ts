@@ -184,15 +184,24 @@ function nextSweepAt(): Date | null {
 // ---- toasts ---------------------------------------------------------------------------------
 interface ToastAction { label: string; run: () => void; kbd?: string }
 
-function toast(message: string, action?: ToastAction | ToastAction[], error = false, ms?: number): HTMLElement {
+/** An error stays until you close it; the same error again takes its place. */
+function toast(message: string, action?: ToastAction | ToastAction[], error = false, ms = 6000): HTMLElement {
   const box = document.querySelector(".toasts")!;
   const t = h("div", { class: `toast${error ? " error" : ""}`, role: error ? "alert" : null }, h("span", {}, message));
+  const close = () => {
+    const focused = t.contains(document.activeElement);
+    t.remove();
+    if (focused) focusSelectedRow();
+  };
   for (const a of action ? [action].flat() : []) {
-    t.append(h("button", { class: "ghost", onclick: () => { a.run(); t.remove(); } },
+    t.append(h("button", { class: "ghost", onclick: () => { close(); a.run(); } },
       a.label, a.kbd ? h("kbd", {}, a.kbd) : ""));
   }
+  if (error) {
+    t.append(h("button", { type: "button", class: "icon", "aria-label": "Close", onclick: close }, "×"));
+    [...box.children].find((x) => x.isEqualNode(t))?.remove();
+  } else setTimeout(close, ms);
   box.append(t);
-  setTimeout(() => t.remove(), ms ?? (error ? 9000 : 6000));
   return t;
 }
 
@@ -3257,12 +3266,7 @@ function ensureYesterday(day: string) {
     .then((y) => {
       if (y.error) return failed();
       state.yesterday = y;
-      if (state.tab !== "today" || editing()) return;
-      const row = document.activeElement?.closest<HTMLElement>(".td-sky.cover .pk")?.dataset.id;   // render() drops the focus
-      render();
-      const el = row ? document.querySelector<HTMLElement>(`.td-sky.cover .pk[data-id="${row}"]`) : null;
-      el?.scrollIntoView({ block: "nearest" });                   // render() also resets the checklist's scroll
-      el?.focus({ preventScroll: true });
+      if (state.tab === "today" && !editing()) render();
     })
     .catch(failed);
 }
@@ -4991,6 +4995,9 @@ function renderHeader() {
     updateLine(),
     sweepStatus(),
   );
+  const sweep = state.run.status === "running" ? next.querySelector(".src-line-text")!.textContent : "";
+  const live = document.querySelector(".sweep-live")!;
+  if (live.textContent !== sweep) live.textContent = sweep;
   if (side.innerHTML === next.innerHTML) return;
   side.replaceChildren(...next.childNodes);
   side.querySelector(".side-lists")!.scrollTop = listsTop;    // the new lists start at the top
@@ -5151,18 +5158,24 @@ function render({ ifChanged = false } = {}) {
   rebuildKeepingPane(() => {
     const page = [
       head,
-      state.error ? h("div", { class: "banner error" }, state.error) : "",
+      state.error ? h("div", { class: "banner error", role: "alert" }, state.error) : "",
       state.tab === "inbox" && state.run.status !== "running" && problems.length
-        ? h("div", { class: "banner warn" },
+        ? h("div", { class: "banner warn", role: "alert" },
             ...problems.map((p) => h("div", {}, `${SOURCE_NAME[p.source]}: ${p.detail ?? "problem during the last sweep"}`)))
         : "",
+      "",                                 // the capture bar
       h("div", { class: "content" }, view()),
     ];
     const was = drawn;
     drawn = pageState(page);
     if (ifChanged && drawn === was && state.tab !== "today" && state.tab !== "pulls") return;
-    if (state.tab === "inbox") page.splice(3, 0, captureBar);
-    main.replaceChildren(...page);
+    if (state.tab === "inbox") page[3] = captureBar;
+    while (main.childNodes.length < page.length) main.append("");
+    page.forEach((x, n) => {
+      const old = main.childNodes[n];
+      // A screen reader reads an alert each time it goes in the page: a banner with no change stays there.
+      if (x !== old && !(x instanceof HTMLElement && x.matches(".banner") && x.isEqualNode(old))) old.replaceWith(x);
+    });
   });
   closeDisconnectedPicker();
   scrollTo(0, y);
@@ -5633,7 +5646,8 @@ async function start() {
   const tab = await startTab();
   state.tab = TAB_ORDER.find((t) => t === tab) ?? state.tab;      // a tab this version still has
   document.querySelector("#app")!.replaceChildren(h("aside", { class: "sidebar" }), sidebarEdge(), h("main", {}),
-    h("div", { class: "toasts", role: "status" }));
+    h("div", { class: "vh sweep-live", role: "status" }),       // the sidebar's sweep line, for a screen reader
+    h("div", { class: "toasts", role: "status", "aria-atomic": "false" }));
   setupSidebar({ rerender: renderHeader });
   render();
   try {

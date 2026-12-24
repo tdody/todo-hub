@@ -259,7 +259,7 @@ button.secondary { background: var(--surface-2); border-color: var(--border); }
 button.ghost { background: transparent; border-color: var(--border); color: var(--muted); }
 button:hover:not(:disabled) { filter: brightness(1.06); }
 button:disabled { opacity: 0.55; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, .ib-item:focus-visible, .tl-item:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, .ib-item:focus-visible, .tl-item:focus-visible, .empty p:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -402,6 +402,7 @@ input.date.due-today { color: var(--warn-ink); }
 }
 .toast.error { background: var(--bad-solid); color: #fff; }
 .toast button.ghost { color: inherit; border-color: currentColor; padding: 2px 10px; display: inline-flex; align-items: center; gap: 6px; }
+.toast button.icon { color: inherit; }
 .toast button kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0.7; }
 
 /* Drop menu */

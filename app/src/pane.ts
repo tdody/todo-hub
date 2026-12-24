@@ -164,6 +164,7 @@ function restorePane(k: PaneSnapshot) {
     const control = document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(k.focus)}"]`);
     if (control?.matches(":disabled")) focusToRestore = k.focus;
     else control?.focus({ preventScroll: true });
+    if (control?.matches(".td-row, .pk")) control.scrollIntoView({ block: "nearest" });    // a new list starts at the top
   }
   const el = k.edit ? document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-edit="${CSS.escape(k.edit)}"]`) : null;
   if (el) {

@@ -636,7 +636,7 @@ Built on disclosure elements: Paper, Hairline border, 8px corners, 4px padding, 
 
 ### Toasts
 
-Inverted: Ink background with the desk color as text, 8px corners, 13px, bottom center. After an action, the toast carries an **Undo** ghost button with its shortcut (⌘Z). Errors use Alarm Red.
+Inverted: Ink background with the desk color as text, 8px corners, 13px, bottom center. After an action, the toast carries an **Undo** ghost button with its shortcut (⌘Z). Errors use Alarm Red and stay until you close them with **×**; the same error again takes the place of the first. A toast that closes while it has the focus gives it to the selected row.
 
 ### Dialogs
 
