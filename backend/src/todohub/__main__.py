@@ -3,7 +3,7 @@
     todohub-backend api [--port N]        the local API the app talks to
     todohub-backend sweep [--trigger ...] one sweep, or --capture TEXT
     todohub-backend mcp                   the todo-db MCP server (started by Claude Code)
-    todohub-backend cli <command>         init, set-linear-key, check, install-schedule, ...
+    todohub-backend cli <command>         init, set-linear-key, check, install-schedule, usage, ...
 
 From a checkout, `python -m todohub <command>` does the same.
 """

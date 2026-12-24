@@ -48,7 +48,7 @@ Each one runs only when you click it:
 
 Everything is in `~/Library/Application Support/TodoHub`:
 
-- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client.
+- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client. It also has the usage counts: for each day, how many times you used the pages, actions and keys of TodoHub. A count is a day, a name from a fixed list and a number, with no task text, person, client or channel. TodoHub sends the counts nowhere; `todohub usage` prints them.
 - `logs/`: one log for each run. A log holds the prompt and Claude's final answer. The prompt has the titles of your open issues, and the text of your Linear mentions. The log does not hold the Slack, email, meeting, calendar or HubSpot content that Claude read, except what Claude's final answer repeats.
 - `logos/`: the client logos.
 - `config.toml`, `settings.json` and `client_domains.json`: your settings.
