@@ -38,7 +38,7 @@ You need:
    - **Claude Code:** TodoHub checks that it is installed and signed in. **Sign in…** opens Terminal with Claude Code's sign-in.
    - **Claude Desktop**, **GitHub CLI** and **Schedule** can wait. The **GitHub CLI** step shows only when Dev tools are on. **Set it up** runs the sweep every 2 hours from 8 am to 4 pm on weekdays.
 2. On the last step, click **Open TodoHub**.
-3. In **Settings → Sources**, untick the sources that you do not want. Click **Check all now** for a first read.
+3. In **Settings → Sources**, untick the sources that you do not want. Click **Run now** for a first read.
 
 After an update, macOS can ask whether `todohub-backend` can use the Linear key in your Keychain. Choose **Always Allow**.
 
@@ -59,6 +59,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - Your sub-issues sit under their parent. Click the count on a parent row, or press **→** and **←**, to show or hide them.
 - **Insights → Time** (with **Hours** on): your hours by client for a week or a month. Click a client to see its tickets. Click a day to answer for that day.
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.
+- **Run now:** press **r**, then **↵**, to read all your sources now.
 - **?** shows every keyboard shortcut.
 
 TodoHub never sends a message for you. You copy a drafted reply and send it yourself.

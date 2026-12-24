@@ -4789,7 +4789,7 @@ function updateLine(): HTMLElement | "" {
 
 /** Bottom of the sidebar: one line for the sources (a green dot and "next 12pm", a red dot and
  *  "1 error", or "Sweeping…"), then theme and help. The line opens a popover with each source, when it last
- *  worked, ↻ to check just that one, Run all and the sweep history. */
+ *  worked, ↻ to check just that one, Run now and the sweep history. */
 function sweepStatus(): HTMLElement {
   const r = state.run;
   const running = r.status === "running";
@@ -4821,8 +4821,8 @@ function sweepStatus(): HTMLElement {
       h("span", { class: "src-time" }, timeText),
       busy ? h("span", { class: "src-act" }, h("span", { class: "spinner" }))
         : h("button", {
-            class: "src-act", disabled: running || !!paused, "aria-label": `Check ${name} now`, "data-focus": `source:${o.source}`,
-            title: paused ?? `Check ${name} now${o.last_ok_at && !off ? `: reads what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? ` (no ${agentName()} run)` : ""}`,
+            class: "src-act", disabled: running || !!paused, "aria-label": `Check now: ${name}`, "data-focus": `source:${o.source}`,
+            title: paused ?? `Check now: ${name}${o.last_ok_at && !off ? `, what's new since ${shortWhen(o.last_ok_at)}` : ""}${o.source === "github" ? ` (no ${agentName()} run)` : ""}`,
             onclick: () => void runNow(o.source),
           }, "↻"));
   };
@@ -4854,8 +4854,8 @@ function sweepStatus(): HTMLElement {
         : h("p", { class: "muted small" }, "No sweeps yet."),
       h("div", { class: "src-pop-foot" },
         h("button", { class: "primary small-btn", disabled: running || !!paused, title: paused ?? "Sweep every source now",
-          "data-focus": "run-all",
-          onclick: () => void runNow() }, running && !r.scope ? "Sweeping…" : "Run all"),
+          "data-focus": "run-now",
+          onclick: () => void runNow() }, running && !r.scope ? "Sweeping…" : "Run now"),
         h("button", { class: "link-btn", "data-focus": "sweep-history", onclick: () => {
           state.sourcesOpen = false;
           renderHeader();
@@ -4868,6 +4868,27 @@ function sweepStatus(): HTMLElement {
       h("button", { class: "icon help", title: "Keyboard shortcuts (?)", "aria-label": "Keyboard shortcuts", "data-focus": "help",
         onclick: showShortcuts }, "?")),
   );
+}
+
+let sourcesOpener: HTMLElement | null = null;      // what had the focus when r opened the Sources popover
+
+/** Open the Sources popover with the focus on Run now, or close it and give the focus back. */
+function toggleSources() {
+  state.sourcesOpen = !state.sourcesOpen;
+  if (state.sourcesOpen) {
+    api.count("sources");
+    sourcesOpener = document.activeElement as HTMLElement | null;
+    renderHeader();
+    // While a sweep runs, Run now is off: the focus goes to the sources line.
+    (document.querySelector<HTMLElement>('[data-focus="run-now"]:enabled') ?? document.querySelector<HTMLElement>('[data-focus="sources"]'))?.focus();
+    return;
+  }
+  renderHeader();
+  const key = sourcesOpener?.dataset.focus;          // finds its copy after a re-render
+  const back = sourcesOpener?.isConnected ? sourcesOpener
+    : key ? document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(key)}"]`) : null;
+  (document.activeElement as HTMLElement | null)?.blur();      // the page itself had the focus: no control keeps it
+  back?.focus({ preventScroll: true });
 }
 
 /** The theme button: opens a menu of System, Light, Dark and Daylight (t still cycles them). */
@@ -5211,7 +5232,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["⌘Z", "Undo the last action (up to 10 min)"],
       ["⌘R / ⇧⌘R", "Reload from Linear / restart app"],
       ["⌃⌘S", "Hide or show sidebar"],
-      ["t / r", "Switch theme / Sources popover"],
+      ["t", "Switch theme"],
+      ["r, then ↵", "Sources popover, then Run now"],
       ["⌘+ · ⌘− · ⌘0", "Zoom in · out · 100%"],
       ["?", "This shortcuts sheet"],
     ],
@@ -5502,6 +5524,7 @@ function pressKey(e: KeyboardEvent): true | void {
     e.preventDefault();
     return;
   }
+  if (e.key === "Escape" && state.sourcesOpen) { toggleSources(); return; }
   if (e.key === "Escape" && document.querySelector("details.drop-menu[open]")) { closeMenus(); return; }
   if (e.key === "Escape" && backFromSub()) { e.preventDefault(); api.count("key_pane_back"); return; }
 
@@ -5518,7 +5541,7 @@ function pressKey(e: KeyboardEvent): true | void {
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
-    case "r": state.sourcesOpen = !state.sourcesOpen; if (state.sourcesOpen) api.count("sources"); renderHeader(); break;
+    case "r": toggleSources(); break;
     case "v":
       if (state.tab === "client" || state.tab === "dev") {
         const sec = activeDisplaySection();

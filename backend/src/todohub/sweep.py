@@ -883,7 +883,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         since, sinces = sweep_starts(settings, db)
         log_path = _log_path(settings, "sweep")
         run_id = db.start_run(trigger, since.replace(microsecond=0).isoformat(), str(log_path))
-        scopes = {k: v for k, v in (db.get_meta("run_scopes", {}) or {}).items() if int(k) > run_id - 50}
+        scopes = {k: v for k, v in (db.get_meta("run_scopes", {}) or {}).items() if int(k) > run_id - 200}      # all that /api/runs lists
         if only:
             scopes[str(run_id)] = only
         db.set_meta("run_scopes", scopes)
