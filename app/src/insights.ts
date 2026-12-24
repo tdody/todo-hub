@@ -17,7 +17,7 @@ import { currentSides } from "./settings";
 
 type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
 /** How Insights redraws and opens the rest of the app, your open issues, and what the hours step needs. */
-export type InsightsCtx = { rerender: () => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[];
+export type InsightsCtx = { rerender: (opts?: { ifChanged: boolean }) => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[];
   hours: HoursCtx };
 type Side = "all" | "client" | "dev";
 
@@ -623,7 +623,7 @@ async function load(key: string, w: Weeks) {
   } catch (e) {
     loads.set(key, { ...loads.get(key), at: Date.now(), error: e instanceof ApiError ? e.message : String(e) });
   }
-  ctx.rerender();
+  ctx.rerender({ ifChanged: true });
 }
 
 function overview(): HTMLElement {
@@ -712,7 +712,7 @@ async function loadDigest(week: number) {
   } catch (e) {
     digests.set(week, { at: Date.now(), error: e instanceof ApiError ? e.message : String(e) });
   }
-  ctx.rerender();
+  ctx.rerender({ ifChanged: true });
 }
 
 function digestText(d: Digest): string {
@@ -853,7 +853,7 @@ async function loadReport(key: string, first: string, last: string) {
   } catch (e) {
     reports.set(key, { ...reports.get(key), at: Date.now(), error: e instanceof ApiError ? e.message : String(e) });
   }
-  ctx.rerender();
+  ctx.rerender({ ifChanged: true });
 }
 
 /** Reads the report again; the page keeps what it shows until the answer comes. */

@@ -539,6 +539,7 @@ A card that goes to a team other than yours, or that Claude recommends for one. 
 - **List item:** no border or fill at rest; hover shows a 60% Paper wash; selected becomes Paper with an accent-tinted border, the Selected row shadow and a 600 title. One line of 12px meta under the title.
 - **Reading pane:** Paper, Hairline border, 12px corners, 16px × 18px padding. The ID (a link), client or project, the 18px title, then one row of pills and fields, then actions above a hairline, then sections under uppercase labels. In the row, the client and project fields always show, each after a 12px Pencil label ("Client", "Project"), because the client's own project has the client's name. A "Milestone" field follows when the project has milestones. Client and project are pickers and Milestone is a select; the three are at most 165px wide, and the tooltip shows the whole value.
 - **Sub-issues in the list:** your open sub-issues sit under their parent, 24px further in at each level. A parent row ends its title line with a count chip (Shaded Paper, full pill, 12px Pencil text, a chevron that points down when the rows show): the number of rows under it at every level. On Today, a sub-issue sits under its parent the same way, with no count chip.
+- **Row focus:** the selected row is the list's one Tab stop, and ↑ ↓ (or j / k) move the selection and the focus together. A focused row has the 2px accent outline of all buttons, offset by 1px. The star, the tick box and the sub-issue count in a row are for the pointer; each has a key or a control in the reading pane.
 - **Today rows:** the meta line shows the status (7px dot and name) and the High or Urgent pill, as list rows do, after Claude's step when the row has one. The sort is the page header's underline tabs (By urgency, By status, By client or project), as Group by is in Client and Internal.
 - **Sub-issues in the pane:** a tree, two levels deep; the second level is 22px further in. Each row is a button (ID, title, status) with a Shaded Paper hover and a 1px accent focus ring; the tick box stays outside it. An opened sub-issue starts with a 12px Pencil line: "← ID" (a link button), the parent's title cut with an ellipsis, and an `esc` key at the far end.
 - **Links in Markdown:** accent text with a 75% accent underline, 3px below the text. Hover makes the line full accent and 2px thick. Never color alone: the accent is too close to Ink.
@@ -633,11 +634,11 @@ Mine shows the client or project of each pull request: in a column when the grou
 
 ### Menus and popovers
 
-Built on disclosure elements: Paper, Hairline border, 8px corners, 4px padding, the Menu shadow. Items are 6px × 10px with Shaded Paper on hover and their key shortcut right-aligned in a `kbd`. Destructive items sit last, in Alarm Red, under a hairline. A group of items can have a heading: 12px Pencil at 600, not clickable ("Start an agent in" in an issue's ⋯ menu, over the agent tools A to Z).
+Built on disclosure elements: Paper, Hairline border, 8px corners, 4px padding, the Menu shadow. Items are 6px × 10px with Shaded Paper on hover and their key shortcut right-aligned in a `kbd`. Destructive items sit last, in Alarm Red, under a hairline. A group of items can have a heading: 12px Pencil at 600, not clickable ("Start an agent in" in an issue's ⋯ menu, over the agent tools A to Z). ↑ and ↓ move in an open menu, ↵ picks and esc closes it; then the focus goes back to the menu's button. The list behind the menu does not move.
 
 ### Toasts
 
-Inverted: Ink background with the desk color as text, 8px corners, 13px, bottom center. After an action, the toast carries an **Undo** ghost button with its shortcut (⌘Z). Errors use Alarm Red.
+Inverted: Ink background with the desk color as text, 8px corners, 13px, bottom center. After an action, the toast carries an **Undo** ghost button with its shortcut (⌘Z). Errors use Alarm Red and stay until you close them with **×**; the same error again takes the place of the first. A toast that closes while it has the focus gives it to the selected row.
 
 ### Dialogs
 

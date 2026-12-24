@@ -127,11 +127,13 @@ function openEdit(key: string, text: string) {
 
 interface PaneSnapshot {
   edit: string | null; start: number | null; end: number | null; editScroll: number; focus: string | null; ident: string | null; scroll: number;
+  inPage: boolean;                      // the page had the focus, not the sidebar or a dialog
 }
 
 // A control with data-focus (a sub-issue tick box, the start popover's select and buttons) keeps
 // the focus across a re-render. One rebuilt disabled (its save or start in flight) gets it back from
-// the first re-render that shows it enabled, unless you moved on.
+// the first re-render that shows it enabled, unless you moved on. When the control that had the focus is gone
+// (a decided card), the selected row of the list gets it.
 let focusToRestore: string | null = null;
 
 const PANE = ".td-st, .tl-pane, .ib-pane";
@@ -149,6 +151,7 @@ function snapshotPane(): PaneSnapshot {
   const edit = a?.dataset?.edit ?? null;
   const focus = a?.dataset?.focus ?? (!a || a === document.body ? focusToRestore : null);
   return { edit, start: edit ? a!.selectionStart : null, end: edit ? a!.selectionEnd : null, editScroll: a?.scrollTop ?? 0, focus,
+    inPage: !!a?.closest("main") || !!focusToRestore,
     ident: pane ? paneIdent(pane) : null, scroll: pane?.scrollTop ?? 0 };
 }
 
@@ -163,13 +166,22 @@ function restorePane(k: PaneSnapshot) {
     const control = document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(k.focus)}"]`);
     if (control?.matches(":disabled")) focusToRestore = k.focus;
     else control?.focus({ preventScroll: true });
+    if (control?.matches(".td-row, .pk")) control.scrollIntoView({ block: "nearest" });    // a new list starts at the top
   }
-  if (!k.edit) return;
-  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-edit="${CSS.escape(k.edit)}"]`);
-  if (!el) return;
-  el.focus({ preventScroll: true });
-  if (k.start !== null) el.setSelectionRange(k.start, k.end ?? k.start);
-  el.scrollTop = k.editScroll;
+  const el = k.edit ? document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-edit="${CSS.escape(k.edit)}"]`) : null;
+  if (el) {
+    el.focus({ preventScroll: true });
+    if (k.start !== null) el.setSelectionRange(k.start, k.end ?? k.start);
+    el.scrollTop = k.editScroll;
+  }
+  if (k.inPage && !focusToRestore && document.activeElement === document.body) focusSelectedRow();
+}
+
+/** Put the focus on the selected row of the page's list, or on the message of an empty Inbox. */
+export function focusSelectedRow() {
+  const row = document.querySelector<HTMLElement>("main :is(.ib-item, .tl-item, .cm-chip, .cm-li).sel, main .empty [tabindex]");
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
 }
 
 /** Keep the pane's copy of a description in step with a save or an undo. */
@@ -280,7 +292,7 @@ export function loadDetail(id: string, force = false) {
       details.set(id, now.issue ? { at, issue: now.issue } : { at, error: e instanceof ApiError ? e.message : String(e) });
     })
     .finally(() => {
-      const shown = [...document.querySelectorAll<HTMLElement>(`.tl-detail[data-id="${id}"]`)];
+      const shown = [...document.querySelectorAll<HTMLElement>(`.tl-detail[data-id="${id}"]`)].filter((el) => !el.isEqualNode(detailBody(id)));
       // While you type in it, re-render the page instead: that keeps your cursor where it was.
       if (shown.some((el) => el.contains(document.activeElement))) ctx.render();
       else shown.forEach((el) => el.replaceWith(detailBody(id)));

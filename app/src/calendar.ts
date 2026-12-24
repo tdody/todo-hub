@@ -9,7 +9,7 @@ import type { Issue } from "./api";
 import { taskAvatar } from "./avatars";
 import { h, loadPref, pageHead, savePref, svg } from "./dom";
 import { isoDay, localToday } from "./issues";
-import { isSubOpen } from "./pane";
+import { focusSelectedRow, isSubOpen } from "./pane";
 import { currentSides } from "./settings";
 
 export interface CalendarCtx {
@@ -574,8 +574,9 @@ export function calendarKey(e: KeyboardEvent): boolean {
     notice(id);
     ctx.select(id);
     if (st.pop) st.pop = { kind: "issue", key: id };
+    st.reveal = true;
     ctx.render();
-    elOf(id)?.scrollIntoView({ block: "nearest" });
+    focusSelectedRow();
   };
   // An open status or priority menu in the pane takes the digits.
   const menu = !!document.querySelector("details.pill-menu[open]");
