@@ -1632,6 +1632,7 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .src-why { font-size: 11px; font-weight: 400; color: var(--bad); white-space: normal; line-height: 1.35; }
 .src-why.off { color: var(--muted); }
 .src-pop-foot { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 2px 0; }
+.src-pop-foot .primary { white-space: nowrap; }
 .src-pop-foot .link-btn { font-size: 12px; }
 .src-menu .src-pop button.link-btn { padding: 0; }
 .src-menu .src-pop button.primary, .update-menu .update-pop button.primary { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent);

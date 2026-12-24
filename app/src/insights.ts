@@ -265,7 +265,7 @@ function signalTable(a: ApprovalStats): Node {
 async function showLog(run: Run) {
   try {
     const log = await api.runLog(run.id!);
-    modal(`Log: ${run.trigger} run ${run.id}`,
+    modal(`Log: ${runKind(run)}, run ${run.id}`,
       log.missing ? h("p", { class: "muted" }, "The log file is gone.")
                   : h("pre", { class: "log" }, (log.truncated ? "…(start cut)\n" : "") + log.text));
   } catch (e) {
@@ -282,7 +282,7 @@ function runsTable(runs: Run[]): Node {
       const note = r.error ?? (failed.length ? `Problem: ${failed.join(", ")}` : "");
       return h("tr", {},
         h("td", {}, new Date(r.started_at!).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })),
-        h("td", {}, TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger),
+        h("td", {}, runKind(r)),
         h("td", { class: `run-${r.status}` }, r.status === "ok" ? "OK" : r.status === "running" ? "Running" : "Failed"),
         h("td", { class: "num" }, String(r.added ?? 0)),
         h("td", { class: "num", title: r.cost_usd == null && r.status === "ok" ? "No USD cost reported (e.g. Antigravity)" : "" },
@@ -297,6 +297,7 @@ function runsTable(runs: Run[]): Node {
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
   wrapup: "Wrap-up", note: "Midday note", block: "Block time", name: "Session name" };
+const runKind = (r: Run) => r.scope ? "Check now" : TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger;
 
 /** Average cost of a sweep (not captures, re-plans or wrap-up redos) over the last 7 days against the 7 before. */
 function sweepCostTrend(runs: Run[], ageDays: (r: Run) => number): string {

@@ -798,7 +798,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
         s.status?.ok === false && s.via.includes("claude.ai")
           ? link("Open claude.ai ↗", CONNECTORS_URL, "link-btn") : "",
         h("button", { type: "button", class: "link-btn", disabled: !on || running || !!d.cost.paused || unready,
-          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check ${s.name} now` : "Paused"),
+          title: d.cost.paused ?? (unready ? (srcSt?.detail ?? `${s.name} isn't ready`) : on ? `Check now: ${s.name}` : "Paused"),
           onclick: () => ctx.runNow(s.key) }, "Check now")),
       h("input", { type: "checkbox", class: "set-check", checked: on, disabled: busy === key,
         "data-focus": `toggle-${s.key}`,
@@ -817,9 +817,9 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
       h("button", { type: "button", class: "link-btn", "aria-haspopup": "dialog", "data-focus": "prompt-every",
         onclick: () => openPrompt("every", "Every source", d.every_source, ctx) }, d.every_source.text ? "Edit rules" : "Add rules")) : "",
     h("div", { class: "set-btns" },
-      h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "",
+      h("button", { type: "button", class: "ghost small-btn", title: d.cost.paused ?? "Sweep every source now",
         disabled: running || !!d.cost.paused || !listed.some((s) => s.state === "on"),
-        onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Check all now"),
+        onclick: () => ctx.runNow() }, running ? "Sweeping…" : "Run now"),
       d.agent.provider === "claude"
         ? link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "ghost-btn small-btn")
         : h("span", { class: "set-sub set-agy-hint" },
@@ -1122,7 +1122,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
     h("p", { class: "set-sub set-workday-windows" },
       `Plan ${hourLabel(w.plan_start_hour)}–${hourLabel(w.plan_end_hour)} · midday note ${hourLabel(w.note_hour)}–${hourLabel(w.wrapup_hour)} · wrap-up from ${hourLabel(w.wrapup_hour)}.`));
 
-  const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run all.")
+  const install = !s.supported ? h("div", { class: "banner warn" }, "The schedule needs macOS; sweeps here run only when you click Run now.")
     : !s.installed ? h("div", { class: "banner warn set-install" },
         h("span", {}, "The schedule isn't set up on this Mac, so sweeps only run when you start one."),
         h("button", { type: "button", class: "primary small-btn", disabled: busy === "install",

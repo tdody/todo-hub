@@ -1682,7 +1682,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/runs", dependencies=auth)
     def runs(limit: int = 30) -> list[dict]:
-        return db.list_runs(max(1, min(limit, 200)))
+        scopes = db.get_meta("run_scopes", {}) or {}
+        return [r | {"scope": scopes.get(str(r["id"]))} for r in db.list_runs(max(1, min(limit, 200)))]
 
     @app.get("/api/runs/{run_id}/log", dependencies=auth)
     def run_log(run_id: int) -> dict:

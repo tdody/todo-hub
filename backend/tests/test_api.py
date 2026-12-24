@@ -870,8 +870,9 @@ def test_balance_summary_runs_and_logs(env):
     log.write_text("--- prompt ---\nhello")
     rid = db.start_run("manual", now, str(log))
     outside = db.start_run("manual", now, "/etc/passwd")
+    db.set_meta("run_scopes", {str(rid): "slack"})       # a Check now
     runs = client.get("/api/runs").json()
-    assert [r["id"] for r in runs] == [outside, rid]
+    assert [(r["id"], r["scope"]) for r in runs] == [(outside, None), (rid, "slack")]
     assert client.get(f"/api/runs/{rid}/log").json()["text"].endswith("hello")
     assert client.get(f"/api/runs/{outside}/log").json() == {"text": "", "missing": True}
 
