@@ -424,7 +424,7 @@ function subList(i: IssuePreview, subs: SubIssue[], path: SubIssue[]): HTMLEleme
               onchange: () => void tickSubIssue(i, s) })
           : h("span", { class: "sub-gap", "aria-hidden": "true" }),
         h("button", { type: "button", class: "sub-row", "data-focus": `open:${s.id}`, title: `Open ${s.identifier} here (↵)`,
-            onclick: () => openSub(i, [...path, s]) },
+            onclick: () => { api.count("open_sub_issue"); openSub(i, [...path, s]); } },
           h("span", { class: "ident" }, s.identifier),
           h("span", { class: "dtitle" }, s.title),
           open && s.due_date && s.due_date < today
@@ -454,6 +454,7 @@ async function tickSubIssue(parent: IssuePreview, sub: SubIssue) {
   ctx.render();
   try {
     await api.editIssue(sub.id, { state_id: to.id });
+    api.count("tick_sub_issue");
     ctx.offerUndo(`${sub.identifier} ${done ? "done" : `moved to ${to.name}`}`, `${sub.identifier} back to ${sub.state.name}`, async () => {
       await api.editIssue(sub.id, { state_id: sub.state.id });
       show(sub.state);
@@ -492,6 +493,7 @@ async function addSubIssue(parent: IssuePreview) {
   ctx.render();
   try {
     const sub = await api.addSubIssue(parent.id, title);
+    api.count("add_sub_issue");
     paneDrafts.delete(key);
     ctx.state.issues = [sub, ...ctx.state.issues];
     loadDetail(parent.id, true);
@@ -555,6 +557,7 @@ async function postComment(i: IssuePreview) {
   ctx.render();
   try {
     const { id } = await api.addComment(i.id, body);
+    api.count("add_comment");
     paneDrafts.delete(key);
     loadDetail(i.id, true);
     emptiedBy = { key, entry: ctx.offerUndo(`Comment posted on ${i.identifier}`, `comment on ${i.identifier} deleted`, async () => {

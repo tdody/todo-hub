@@ -1,6 +1,6 @@
 // Multi-task calendar blocking modal: previews free slots for unblocked Today tasks, lets the user
 // adjust times/durations or uncheck and re-pack, and creates focus events only on explicit confirm.
-import { ApiError } from "./api";
+import { api, ApiError } from "./api";
 import type { AgendaEvent, Today, TodayItem, WorkdaySettings } from "./api";
 import { h, modal } from "./dom";
 import {
@@ -222,6 +222,7 @@ export function openMultiBlockModal(opts: MultiBlockOpts): void {
       if (!cancelled) renderRows();
     }
     running = false;
+    if (blockedCount) api.count("block_free_slots");
     if (cancelled) {
       close();
       opts.onTodayUpdated(currentToday);

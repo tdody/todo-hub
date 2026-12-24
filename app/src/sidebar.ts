@@ -1,5 +1,6 @@
 // The sidebar's frame, remembered on this Mac: its width (drag its right edge) and the icon column
 // (the hide button or ⌃⌘S; a window 820px or narrower always has it). main.ts renders what is inside.
+import { api } from "./api";
 import { h, loadPref, savePref, svg } from "./dom";
 
 const WIDTH_PREF = "todohub.sidebarWidth";
@@ -41,6 +42,7 @@ export function setupSidebar(c: { rerender: () => void }) {
 export function toggleSidebar() {
   if (narrow.matches) return;
   hidden = !hidden;
+  api.count("sidebar");
   savePref(HIDDEN_PREF, hidden ? "1" : "0");
   applyIconColumn();
   rerender();

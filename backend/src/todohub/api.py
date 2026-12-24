@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 
 from . import agents, calendar_block, digest, gmail_draft, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools
+from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
 from .categories import categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, LUNCH_MINUTES_MAX,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
@@ -313,6 +313,10 @@ class CommentIn(BaseModel):
 
 class SubIssueIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
+
+
+class UsageIn(BaseModel):
+    event: Literal[usage.NAMES]
 
 
 PREVIEW_DESCRIPTION = 6000   # characters of an issue's description in the reading pane
@@ -2513,6 +2517,13 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(502, str(exc))
         db.set_block(day, issue_id, start.isoformat(), body.minutes, link)
         return {"day": day, "items": db.get_today(day)}
+
+    # ---- usage counts -----------------------------------------------------------------
+    @app.post("/api/usage", dependencies=auth)
+    def count_usage(body: UsageIn) -> dict:
+        """The app calls it for each use of a page, an action or a key, once the action worked. The count stays in todohub.db."""
+        db.count_usage(today_str(), body.event)
+        return {"ok": True}
 
     # ---- on-demand capture ------------------------------------------------------------
     @app.post("/api/capture", dependencies=auth)

@@ -203,6 +203,7 @@ launchd (weekdays 8, 10, 12, 14, 16)        TodoHub.app (Tauri) + menu-bar item,
 - **Start in Claude Code runs only in your repos.** It runs git and its script only in a repo on the Settings list. It adds branches and worktrees in those repos. The script quotes each value, so an issue's title stays text.
 - **Local API.** It listens on 127.0.0.1 only, needs a random per-launch token, and rejects non-loopback `Host` headers. It also exits by itself if the app goes away.
 - **No HTML from data.** The UI never inserts HTML built from data.
+- **Usage counts stay on your Mac.** TodoHub counts how many times you use its pages, actions and keys. A count is a day, a name from a fixed list (`usage.py`) and a number, in `todohub.db`. It holds no task text, person, client or channel, and TodoHub sends it nowhere. `todohub usage` prints the last 30 days (`--days 7` for another period).
 
 If `--restricted` turns out to hide your claude.ai connectors in your Claude Code version, the first sweep will show Slack, Gmail and the others as failing. In that case set `restricted = false` and rely on the deny lists; `todohub check` then warns about risky Claude Code settings. With `restricted = false`, each run first makes a start-up check (a few seconds, no model call) and also denies every MCP tool that it sees and does not allow, so connectors that TodoHub does not know are covered too.
 
@@ -248,6 +249,7 @@ In `config.toml` there, set `team_key` (for example `"ENG"`) under `[linear]`. T
 ```bash
 uv run todohub set-linear-key    # Linear personal API key (hidden input, saved in Keychain)
 uv run todohub check             # Linear, Claude Code, gh, schedule, settings
+uv run todohub usage             # optional: how many times you used the pages, actions and keys
 ```
 
 Create the Linear key in your team's workspace, under Settings → Account → Security & Access → Personal API keys. The sweep looks for tasks for the person that key belongs to: **Settings → You** and `todohub check` show the name. Write what you do under **About you** on the same page.
@@ -360,7 +362,8 @@ backend/src/todohub/
   db.py               SQLite schema, migrations and queries
   stats.py            approval rate, client/internal balance and issue counts (definitions at the top)
   summary.py          weekly client summary
-  cli.py              init, set-linear-key, check, list-tools, install-schedule
+  cli.py              init, set-linear-key, check, list-tools, install-schedule, usage
+  usage.py            the events that TodoHub counts on your Mac
   schedule.py         the launchd schedule: hours from Settings, install, and which run plans and wraps up
   __main__.py         single entry point: api | sweep | mcp | cli
 backend/packaging/    PyInstaller build for the bundled backend
