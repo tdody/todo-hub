@@ -31,7 +31,7 @@ import { lockIcon, membersText } from "./teams";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, resetMissingLogos, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
 import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
-import { backFromSub, backLine, detailBody, details, keepSub, loadDetail, PANE_KEYS, paneKey, paneView, postToUndoIn, rebuildKeepingPane,
+import { backFromSub, backLine, detailBody, details, focusSelectedRow, keepSub, loadDetail, PANE_KEYS, paneKey, paneView, postToUndoIn, rebuildKeepingPane,
   isSubOpen, setDescription, setupPane, titleField } from "./pane";
 import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setupStart, startItems, startPopover } from "./start";
 import { renderMarkdown } from "./markdown";
@@ -1179,7 +1179,7 @@ function bulkBar(): HTMLElement | "" {
   if (!picked.length) return "";
   const summary = h("summary", { class: "ghost-btn" }, "Drop all ▾");
   const { input: noteInput, row: noteRow } = dropNoteControls(
-    (note) => { drop.open = false; void bulk("drop", "other", note); },
+    (note) => { closeMenu(drop); void bulk("drop", "other", note); },
     () => { drop.open = false; summary.focus({ preventScroll: true }); },
   );
   const drop = h("details", { class: "drop-menu" },
@@ -1187,7 +1187,7 @@ function bulkBar(): HTMLElement | "" {
     h("div", { class: "menu" },
       ...DROP_REASONS.map((r) =>
         h("button", {
-          onclick: () => { drop.open = false; void bulk("drop", r.value, r.value === "other" ? noteInput.value : undefined); },
+          onclick: () => { closeMenu(drop); void bulk("drop", r.value, r.value === "other" ? noteInput.value : undefined); },
         }, h("span", {}, r.label))),
       noteRow));
   const unlisted = picked.filter(hasUnlistedTeam).length;
@@ -1368,7 +1368,7 @@ function dropMenu(c: Candidate, busy: boolean): HTMLElement {
   const summary = h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why",
     "data-focus": `drop-${c.id}` }, "Drop ▾");
   const { input: noteInput, row: noteRow } = dropNoteControls(
-    (note) => { menu.open = false; void drop(c, "other", note); },
+    (note) => { closeMenu(menu); void drop(c, "other", note); },
     () => { menu.open = false; summary.focus({ preventScroll: true }); },
   );
   const menu = h("details", { class: "drop-menu reason-menu" },
@@ -1377,13 +1377,13 @@ function dropMenu(c: Candidate, busy: boolean): HTMLElement {
       ...DROP_REASONS.map((r, i) =>
         h("button", {
           role: "menuitem", title: r.hint,
-          onclick: () => { menu.open = false; void drop(c, r.value, r.value === "other" ? noteInput.value : undefined); },
+          onclick: () => { closeMenu(menu); void drop(c, r.value, r.value === "other" ? noteInput.value : undefined); },
         }, h("span", {}, r.label), h("kbd", {}, String(i + 1)))),
       noteRow,
       ...(c.mute_keys ?? []).map((k, i) => h("button", {
         role: "menuitem", class: `mute-item${i === 0 ? " first" : ""}`,
         title: `Drop this and stop proposing anything from ${k.label} (${MUTE_KIND[k.kind].toLowerCase()})`,
-        onclick: () => { menu.open = false; void mute(k, c); },
+        onclick: () => { closeMenu(menu); void mute(k, c); },
       }, h("span", {}, `Drop and mute ${k.label}`))),
     ),
   );
@@ -1401,7 +1401,7 @@ function typeMenu(c: Candidate): HTMLElement {
       h("div", { class: "menu-head muted small" }, "Task type"),
       ...CATEGORIES.map((cat) => h("button", {
         role: "menuitemradio", "aria-checked": String(cat === current), class: cat === current ? "on" : "",
-        onclick: () => { menu.open = false; if (cat !== current) void setCategory(c, cat); },
+        onclick: () => { closeMenu(menu); if (cat !== current) void setCategory(c, cat); },
       }, h("span", { class: `type-swatch cat-${cat}` }, categoryIcon(cat, 13)), h("span", {}, CATEGORY_NAME[cat]),
         cat === current ? h("span", { class: "check" }, "✓") : ""))));
   return menu;
@@ -2211,7 +2211,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   return h("div", {
     class: `ib-item${on ? " sel" : ""}${state.selected.has(c.id) ? " picked" : ""}${state.busy.has(`c${c.id}`) ? " busy" : ""}`,
     "data-id": String(c.id), "data-focus": `ib-item-${c.id}`,
-    role: "listitem", "aria-current": on ? "true" : null, tabindex: on ? "0" : "-1",
+    role: "option", "aria-selected": String(on), "aria-checked": state.selected.size ? String(state.selected.has(c.id)) : null, tabindex: on ? "0" : "-1",
     onclick: (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest("input")) return;
       if (e.shiftKey) return tickRange(c.id);
@@ -2223,7 +2223,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.focus = c.id; render(); }
     },
   },
-    h("input", { type: "checkbox", class: "select", checked: state.selected.has(c.id), "aria-label": "Select for bulk actions",
+    h("input", { type: "checkbox", class: "select", tabindex: "-1", "aria-hidden": "true", checked: state.selected.has(c.id),
       onclick: (e: MouseEvent) => { e.stopPropagation(); if (e.shiftKey) tickRange(c.id); else toggleSelect(c.id); } }),
     taskAvatar(client ?? null, c.category, "sm"),
     h("div", { class: "ib-body" },
@@ -2318,7 +2318,7 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
     style: [depth > 1 ? `--depth: ${depth}` : "", state.highlight.has(i.identifier) ? `--elapsed: ${Math.min(Date.now() - state.highlightAt, 1600)}ms` : ""]
       .filter(Boolean).join("; ") || undefined,
     tabindex: on ? "0" : "-1", "data-id": i.id, "data-focus": `ll-${kind}-${i.id}`,
-    role: "listitem", "aria-current": on ? "true" : null,
+    role: "option", "aria-selected": String(on),
     onclick: (e: Event) => {
       if ((e.target as HTMLElement).closest("a, button")) return;
       state.listSel[kind] = i.id; render();
@@ -2329,8 +2329,7 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
     },
   },
     h("button", {
-      class: `star${picked ? " on" : ""}`, title: picked ? "Remove from Today" : "Add to Today",
-      "aria-label": picked ? "Remove from Today" : "Add to Today", "aria-pressed": String(picked),
+      class: `star${picked ? " on" : ""}`, tabindex: "-1", "aria-hidden": "true", title: picked ? "Remove from Today" : "Add to Today",
       onclick: () => void toggleToday(i.id),
     }, picked ? "★" : "☆"),
     showAvatar ? taskAvatar(i.client, i.category, "sm") : "",
@@ -2359,6 +2358,7 @@ function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: 
       const on = el.dataset.id === sel?.id;
       el.classList.toggle("sel", on);
       el.setAttribute("aria-selected", String(on));
+      el.tabIndex = on ? 0 : -1;
     });
   }
   return h("div", { class: "tl-grid ll-grid" },
@@ -2395,7 +2395,7 @@ function headSummary(bits: (string | Node)[]): HTMLElement {
 function foldButton(i: Issue, under: number): HTMLElement {
   const shown = !state.folded.has(i.id);
   return h("button", {
-    class: "sub-fold", "aria-expanded": String(shown), "aria-label": `${shown ? "Hide" : "Show"} ${under} sub-issue${under === 1 ? "" : "s"}`,
+    class: "sub-fold", tabindex: "-1", "aria-expanded": String(shown), "aria-label": `${shown ? "Hide" : "Show"} ${under} sub-issue${under === 1 ? "" : "s"}`,
     title: `${under} of your open sub-issues. ${shown ? "Hide" : "Show"} them (${shown ? "←" : "→"})`,
     onclick: () => toggleFold(i.id),
   }, svg("svg", { width: 8, height: 8, viewBox: "0 0 8 8", "aria-hidden": "true" },
@@ -2436,7 +2436,7 @@ function foldKey(show: boolean): boolean {
   if (!parent || !listOrder.ids.includes(parent)) return false;
   state.listSel[kind] = parent;
   render();
-  document.querySelector(".ll-item.sel")?.scrollIntoView({ block: "nearest" });
+  focusSelectedRow();
   return true;
 }
 
@@ -2447,7 +2447,7 @@ function stepList(delta: number) {
   const cur = listOrder.ids.indexOf(state.listSel[kind] ?? "");
   state.listSel[kind] = listOrder.ids[Math.max(0, Math.min(listOrder.ids.length - 1, cur < 0 ? 0 : cur + delta))];
   render();
-  document.querySelector(".ll-item.sel")?.scrollIntoView({ block: "nearest" });
+  focusSelectedRow();
 }
 
 // ---- today ----------------------------------------------------------------------------------
@@ -3917,7 +3917,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
 function selectToday(id: string) {
   state.todaySel = id;
   render();
-  document.querySelector(`.td-row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  focusSelectedRow();
 }
 
 function stepTodaySel(delta: number) {
@@ -5241,6 +5241,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["⌘Z", "Undo the last action (up to 10 min)"],
       ["⌘R / ⇧⌘R", "Reload from Linear / restart app"],
       ["⌃⌘S", "Hide or show sidebar"],
+      ["↑ / ↓ · ↵", "In an open menu: move · pick"],
       ["t / r", "Switch theme / Sources popover"],
       ["⌘+ · ⌘− · ⌘0", "Zoom in · out · 100%"],
       ["?", "This shortcuts sheet"],
@@ -5321,9 +5322,29 @@ function focusedCandidate(): Candidate | undefined {
   return state.candidates.find((c) => c.id === state.focus);
 }
 
+/** Close a menu. The focus goes from its items to its button. */
+function closeMenu(menu: HTMLDetailsElement) {
+  if (menu.contains(document.activeElement)) menu.querySelector("summary")!.focus({ preventScroll: true });
+  menu.open = false;
+}
+
 function closeMenus() {
   state.sourcesOpen = state.themeOpen = state.updateOpen = false;      // toggle comes after the next redraw
-  document.querySelectorAll<HTMLDetailsElement>("details.drop-menu[open]").forEach((d) => { d.open = false; });
+  document.querySelectorAll<HTMLDetailsElement>("details.drop-menu[open]").forEach(closeMenu);
+}
+
+/** ↑ and ↓ in an open menu: to the item that is on, else the first or the last, then from item to item. ↵ picks the
+ *  item, as on any button. True when it used the key. */
+function menuKey(e: KeyboardEvent): boolean {
+  const target = e.target as HTMLElement, open = "details.drop-menu[open]";
+  const menu = target.closest(open) ?? document.querySelector(open);
+  if (!menu || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || target.matches("input, select, textarea") || document.querySelector(".overlay")) return false;
+  const delta = e.key === "ArrowUp" ? -1 : 1;
+  const items = [...menu.querySelectorAll<HTMLElement>(".menu > :is(button, a):not(:disabled)")];
+  const at = items.indexOf(target), on = items.findIndex((x) => x.matches(".on"));
+  items.at(at >= 0 ? (at + delta) % items.length : on >= 0 ? on : delta > 0 ? 0 : -1)?.focus();
+  e.preventDefault();
+  return true;
 }
 
 function moveFocus(delta: number) {
@@ -5333,7 +5354,7 @@ function moveFocus(delta: number) {
   const at = state.focus === null ? -1 : ids.indexOf(state.focus);
   state.focus = ids[Math.min(ids.length - 1, Math.max(0, at + delta))];
   render();
-  document.querySelector(`.ib-item[data-id="${state.focus}"]`)?.scrollIntoView({ block: "nearest" });
+  focusSelectedRow();
 }
 
 function focusedCard(): HTMLElement | null {
@@ -5524,7 +5545,6 @@ function pressKey(e: KeyboardEvent): true | void {
     e.preventDefault();
     return;
   }
-  if (pill && e.key === "Escape") { pill.open = false; return; }
   // A menu opened with d takes the next digit: only the focused card's menu.
   const open = focusedCard()?.querySelector<HTMLDetailsElement>("details.drop-menu[open]") ?? null;
   if (open && /^[1-9]$/.test(e.key)) {
@@ -5600,6 +5620,7 @@ function pressKey(e: KeyboardEvent): true | void {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (menuKey(e)) return;
   const page = state.tab, taken = e.defaultPrevented;      // an open menu or box took the key before the page
   const used = pressKey(e) || e.defaultPrevented;
   const event = keyEvent(page, e);

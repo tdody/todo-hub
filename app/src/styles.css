@@ -259,7 +259,7 @@ button.secondary { background: var(--surface-2); border-color: var(--border); }
 button.ghost { background: transparent; border-color: var(--border); color: var(--muted); }
 button:hover:not(:disabled) { filter: brightness(1.06); }
 button:disabled { opacity: 0.55; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, .ib-item:focus-visible, .tl-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -901,11 +901,10 @@ button.theme:hover { color: var(--ink); }
 .tl-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tl-item {
   display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 9px; cursor: pointer;
-  border: 1px solid transparent; outline: none;
+  border: 1px solid transparent;
 }
 .tl-item:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .tl-item.sel { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); box-shadow: var(--shadow); }
-.tl-item:focus-visible { border-color: var(--accent); }
 
 .tl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .tl-title { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -1787,7 +1786,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ib-item.busy { opacity: .5; }
 /* The bulk checkbox sits where Client and Dev have the star; it shows on hover, so nothing moves. */
 .ib-item .select { margin: 2px 0 0 2px; opacity: 0; }
-.ib-item:hover .select, .ib-item .select:focus-visible, .ib-list.selecting .ib-item .select { opacity: 1; }
+.ib-item:hover .select, .ib-list.selecting .ib-item .select { opacity: 1; }
 .ib-item.picked { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 .ib-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ib-title { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
