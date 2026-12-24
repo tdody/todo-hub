@@ -291,20 +291,25 @@ async function loadCandidates() {
 
 async function loadIssues() {
   try {
-    // A failed read of the blockers keeps the last ones: the lists do not need it.
-    const [issues, blockers] = await Promise.all([api.issues(), api.blockers().catch(() => state.blockers)]);
-    state.issues = issues;
-    if (blockers) {
-      state.blockers = blockers;
-      state.wasBlocked = rememberBlocked(state.wasBlocked, blockers, issues);
-      savePref(BLOCKED, [...state.wasBlocked].join(" "));
-    }
+    state.issues = await api.issues();
     state.issuesLoaded = true;
     state.issuesError = null;
   } catch (e) {
     state.issuesError = e instanceof ApiError ? e.message : String(e);
     throw e;
   }
+  void loadBlockers();
+}
+
+/** The chips come after the lists, which do not wait for them. A failed read keeps the last ones. */
+async function loadBlockers() {
+  const blockers = await api.blockers().catch(() => null);
+  if (!blockers) return;
+  const changed = JSON.stringify(blockers) !== JSON.stringify(state.blockers);
+  state.blockers = blockers;
+  state.wasBlocked = rememberBlocked(state.wasBlocked, blockers, state.issues);
+  savePref(BLOCKED, [...state.wasBlocked].join(" "));
+  if (changed && !editing()) render();
 }
 
 async function loadToday() {
