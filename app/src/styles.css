@@ -173,12 +173,6 @@ body.side-drag, body.side-drag * { cursor: col-resize !important; }    /* past t
   mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 10px), transparent);
   scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .sweep { border-top: 1px solid var(--border); padding: 12px 8px 0; display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--muted); }
-.sweep-line { display: flex; align-items: center; gap: 6px; }
-.sweep-line .sdot { background: var(--good); }
-.sweep-line.bad { color: var(--bad); }
-.sweep-line.bad .sdot { background: var(--bad); }
-.sweep-sources { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-.sweep-sources .dot { font-size: 11px; }
 .sweep-actions { display: flex; align-items: center; gap: 4px; }
 .sweep-actions .spacer { flex: 1; }
 
@@ -623,8 +617,6 @@ button.theme:hover { color: var(--ink); }
 .sweep-actions { position: relative; }
 .drop-menu.theme-menu { position: static; display: inline-flex; }
 .sweep-actions .theme-menu, .sweep-actions button.help { flex: none; }
-.src-head { display: flex; align-items: baseline; gap: 8px; }
-.src-head .sweep-next { margin-left: auto; font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
 .theme-menu > summary {
   list-style: none; cursor: pointer; border: 1px solid var(--border); width: 26px; height: 26px; box-sizing: border-box;
   border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
@@ -791,8 +783,6 @@ button.theme:hover { color: var(--ink); }
 
 /* Morning brief and wrap-up (Today tab) */
 .panel.brief { margin-bottom: 16px; }
-.brief-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.brief-head h2 { margin: 0; }
 
 /* Today: items finished or moved off your list since you picked them */
 
@@ -828,12 +818,9 @@ button.theme:hover { color: var(--ink); }
 .st-started .sdot { background: var(--accent); }
 .st-backlog .sdot { background: transparent; border: 1.5px dashed var(--muted); }
 .st-backlog h2 { color: var(--muted); }
-.backlog-toggle { align-self: flex-start; }
 
 /* ---- Insights: stat tiles and the weekly digest --------------------------------------------- */
-.insights-bar { align-items: center; }
-.insights-bar h1 { margin: 0; font-size: 20px; }
-.insights-bar .spacer, .digest-foot .spacer { flex: 1; }
+.digest-foot .spacer { flex: 1; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .tile {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; cursor: pointer;
@@ -1051,7 +1038,6 @@ summary.pill:hover { filter: brightness(0.97); box-shadow: 0 0 0 1px color-mix(i
 
 /* ---- Sources in the sidebar, each with ↻ to check it alone ------------------------------------ */
 .sweep { gap: 4px; padding-top: 10px; }
-.src-head { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 0 2px 4px; }
 .src-list { display: flex; flex-direction: column; gap: 1px; margin: 0 -6px; }
 .src-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 7px; font-size: 12px; color: var(--ink); min-height: 24px; }
 .src-row:hover { background: var(--surface-2); }
@@ -1076,7 +1062,6 @@ summary.pill:hover { filter: brightness(0.97); box-shadow: 0 0 0 1px color-mix(i
 button.src-act:disabled { opacity: .4; cursor: default; }
 .src-act .spinner { width: 10px; height: 10px; }
 .sweep-actions { margin-top: 6px; }
-.sweep-next { white-space: nowrap; }
 .sweep-actions .secondary { white-space: nowrap; }
 
 /* ---- Today: the sky (cover, band, dusk), Claude's note, the list and the selected issue ----------- */
@@ -1872,7 +1857,6 @@ details.more[open] > summary { margin-bottom: 10px; }
 .sdot.s-backlog { background: transparent; border: 1.5px dashed var(--muted); box-sizing: border-box; }
 .tl-meta .pill { font-size: 11px; padding: 0 7px; vertical-align: 1px; }
 .ll-item.hl { animation: hl-pulse 1.6s ease-out 1; animation-delay: calc(var(--elapsed, 0ms) * -1); }
-.ll-list .backlog-toggle { margin: 12px 0 0 12px; }
 
 /* ---- Milestones: a project's groups, a row's milestone, the sidebar's next one ------------------ */
 /* The diamond is Linear's milestone mark: done is filled with a tick, the next is tinted, late is red. */
