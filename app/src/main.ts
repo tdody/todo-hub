@@ -1533,7 +1533,7 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
       h("span", { class: "reply-snippet muted" }, first.length > 90 ? first.slice(0, 90) + "…" : first)),
     area,
     h("div", { class: "reply-actions" },
-      h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(false); } }, "Copy"),
+      h("button", { class: "ghost-btn", "data-copy": "reply", onclick: (e: Event) => { e.stopPropagation(); void copy(false); } }, "Copy", h("kbd", {}, "n")),
       c.source === "slack" && h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(true); } },
         "Copy and open in Slack"),
       h("span", { class: "muted small" }, isFollowup
@@ -5352,6 +5352,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["d, then 1–6", "Drop with a reason"],
       ["m", "Linked card: pick Merge, then merge"],
       ["⇧R", "Replied (close without Linear issue)"],
+      ["n", "Copy the draft reply or follow-up"],
       ["x / ⇧Click", "Select / range-select for bulk actions"],
       ["e · ⇧L · ⇧P", "Edit title · pick client · pick project"],
     ],
@@ -5663,7 +5664,7 @@ function pressKey(e: KeyboardEvent): true | void {
     return;
   }
   if (e.repeat && (e.key === "a" || e.key === "m" || e.key === "R" || (e.key === "d" && c?.kind === "stale"))) return;     // holding the key must not decide the next card too
-  if (!c && state.tab === "inbox" && /^[adexmRLP]$/.test(e.key)) return;      // these act on a card
+  if (!c && state.tab === "inbox" && /^[adenxmRLP]$/.test(e.key)) return;      // these act on a card
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
@@ -5696,6 +5697,7 @@ function pressKey(e: KeyboardEvent): true | void {
       else { linkChoice(c).pick = "merge"; render(); }
       break;
     case "x": if (c) toggleSelect(c.id); break;
+    case "n": if (c) focusedCard()?.querySelector<HTMLElement>('[data-copy="reply"]')?.click(); break;
     case "R": if (!e.shiftKey || !c || !makesNewIssue(c)) return; void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
     case "g":

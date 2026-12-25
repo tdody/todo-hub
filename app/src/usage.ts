@@ -10,7 +10,7 @@ export const USAGE_EVENTS = [
   "approve_task", "approve_waiting", "approve_close", "approve_comment", "approve_followup", "approve_stale", "leave_stale",
   "merge", "for_today", "other_team", "delegate", "replied", "drop", "drop_delegated", "drop_handled", "keep_handled",
   "bulk_approve", "bulk_drop", "bulk_close", "mute", "unmute", "set_category", "copy_reply", "copy_reply_open_slack", "restore_candidate",
-  "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied", "key_inbox_select",
+  "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied", "key_inbox_select", "key_inbox_copy",
   "key_inbox_title", "key_inbox_client", "key_inbox_project",
   // Today
   "today_urgency", "today_status", "today_client_or_project", "start_day", "wrap_day", "replan", "renote", "rewrap",
@@ -63,7 +63,7 @@ const LIST: KeyEvents = { ...PANE, "⌘enter": "key_list_done", arrowleft: "key_
   g: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
 const PAGE_KEYS: Record<string, KeyEvents> = {
   inbox: { ...arrows("key_inbox_move"), a: "key_inbox_approve", "⌘enter": "key_inbox_approve", d: "key_inbox_drop",
-    m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
+    m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", n: "key_inbox_copy", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
   today: { ...PANE, ...arrows("key_today_move"), x: "key_today_check", "⌘enter": "key_today_done",
     M: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", D: "key_today_date", a: "key_today_add",
     o: "key_today_open", w: "key_today_wrap", v: "key_today_sort" },

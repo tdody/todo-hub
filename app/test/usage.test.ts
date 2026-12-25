@@ -8,6 +8,7 @@ const press = (page: string, key: string, held: Partial<Record<"shiftKey" | "met
 test("a key counts for the page it acts on, else for every page", () => {
   assert.equal(press("inbox", "d"), "key_inbox_drop");
   assert.equal(press("internal", "g"), "key_list_display");
+  assert.equal(press("inbox", "n"), "key_inbox_copy");
   assert.equal(press("settings", "d"), undefined);
   assert.equal(press("settings", "t"), "key_theme");
 });
