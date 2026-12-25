@@ -1351,6 +1351,22 @@ def test_agenda_brief_and_carry_over(env, monkeypatch):
     assert [i["issue_id"] for i in r["items"]] == ["id-ENG-1", "id-ENG-2", "id-ENG-3"]  # merged, no repeats
 
 
+# ---- marked items -------------------------------------------------------------------------------
+def test_marked_item_always_gets_one_card(env):
+    client, db, _, _ = env
+    db.add_mute("channel", "slack", "C1", "#data-alerts")
+    db.mark_seen("slack", "C1:1.0")                              # a sweep read it and found no task
+    assert tools.is_seen(db, "slack", "C1:1.0")["seen"] and not tools.is_seen(db, "slack", "C1:1.0", marked=True)["seen"]
+    args = dict(source="slack", source_id="C1:1.0", title="Send Sam the Q1 deck", why="You saved it.", excerpt="the deck?",
+                source_url="https://example.slack.com/archives/C1/p1", reply_draft="On it.")
+    assert tools.add_candidate(db, None, signal="ask", **args)["status"] == "muted"
+    assert tools.add_candidate(db, None, signal="marked", **args)["status"] == "added"
+    [card] = client.get("/api/candidates").json()
+    assert (card["signal"], card["reply_draft"]) == ("marked", "On it.")
+    client.post(f"/api/candidates/{card['id']}/drop", json={"reason": "other"})
+    assert tools.is_seen(db, "slack", "C1:1.0", marked=True)["seen"]              # one card, also after you drop it
+
+
 # ---- recaps -------------------------------------------------------------------------------------
 def test_recap_waits_until_it_is_done(env):
     client, db, _, _ = env

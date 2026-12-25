@@ -452,6 +452,10 @@ class DB:
             ).fetchone()
         return row is not None
 
+    def has_card(self, source: str, source_id: str) -> bool:
+        with self.connect() as c:
+            return c.execute("SELECT 1 FROM candidates WHERE source = ? AND source_id = ?", (source, source_id)).fetchone() is not None
+
     def unfinished_cards(self, source: str, source_id: str) -> list[str]:
         """The titles of the item's cards when a run stopped in it, so it can hold more tasks: the run ended as an
         error, its last card is from the item, and no sweep has read ``source`` to the end since. Else []."""

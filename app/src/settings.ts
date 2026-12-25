@@ -850,17 +850,26 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
     if (s.prompt?.default_changed) status.append(h("span", { class: "set-custom set-stale" }, "default changed"));
     const sameDetail = s.status?.ok === false && s.status.detail === srcSt?.detail;
     const unreadyNote = unready && srcSt.detail && !sameDetail ? h("div", { class: "set-sub set-warn" }, srcSt.detail) : "";
-    // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
-    const prep = s.key === "calendar" && on && d.sides.client_side ? h("label", { class: "set-sub set-prep",
-      title: "A card to prepare each meeting with people from outside your company, the day before" },
-      h("input", { type: "checkbox", class: "set-check", checked: d.meeting_prep, disabled: busy === "meeting-prep",
-        "data-focus": "meeting-prep",
-        onchange: () => void save("meeting-prep", ctx, () => api.setMeetingPrep(!d.meeting_prep),
-          d.meeting_prep ? "No more prep cards. The sweep still reads your agenda." : "Prep cards are on.") }),
-      "Meeting prep cards") : "";
+    const option = (id: string, label: string, title: string, checked: boolean, put: () => Promise<AppSettings>, saved: string) =>
+      h("label", { class: "set-sub set-option", title },
+        h("input", { type: "checkbox", class: "set-check", checked, disabled: busy === id, "data-focus": id,
+          onchange: () => void save(id, ctx, put, saved) }), label);
+    const marked = (key: "slack_saved" | "gmail_starred", label: string, title: string) =>
+      option(key, label, title, d[key], () => api.setMarked({ [key]: !d[key] }),
+        d[key] ? `${s.name}: no more cards for what you mark.` : `${s.name}: the next sweep makes a card for each one, from the last 14 days.`);
+    const extra = !on ? ""
+      : s.key === "slack" ? marked("slack_saved", "A card for each message I save for Later",
+        "Save a message for later in Slack, also on your phone. The next sweep makes its card, also when the channel is muted.")
+      : s.key === "gmail" ? marked("gmail_starred", "A card for each email I star",
+        "Star an email in Gmail, also on your phone. The next sweep makes its card, also when the sender is muted.")
+      // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
+      : s.key === "calendar" && d.sides.client_side ? option("meeting-prep", "Meeting prep cards",
+        "A card to prepare each meeting with people from outside your company, the day before", d.meeting_prep,
+        () => api.setMeetingPrep(!d.meeting_prep), d.meeting_prep ? "No more prep cards. The sweep still reads your agenda." : "Prep cards are on.")
+      : "";
     return h("div", { class: `set-src${on ? "" : " paused"}` },
       badge(s),
-      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status, unreadyNote, prep),
+      h("div", { class: "set-src-main" }, h("div", { class: "set-src-name" }, s.name, h("small", {}, s.via)), status, unreadyNote, extra),
       h("span", { class: "set-src-acts" },
         h("button", { type: "button", class: "link-btn danger-link set-remove", disabled: busy === key,
           "data-focus": `remove-${s.key}`,

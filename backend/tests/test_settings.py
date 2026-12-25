@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -363,6 +363,19 @@ def test_settings_api_prompts():
     assert client.put("/api/settings/prompts/other", json={"prompt": "x"}).status_code == 422
     client.put("/api/settings/prompts/code", json={"prompt": config.DEFAULT_CODE_PROMPT})
     assert config.read_overrides()["start"]["code_prompt"] == ""      # a later default still reaches this user
+
+
+def test_marked_items_are_searched_only_when_on():
+    client, settings, _ = client_for()
+    def after(source):
+        return sweep.source_prompt(settings, sweep.User("Ada Lovelace"), source, datetime.now(timezone.utc))["after"]
+    assert after("slack") == after("gmail") == ""
+    body = client.put("/api/settings/marked", json={"slack_saved": True}).json()
+    assert body["slack_saved"] and not body["gmail_starred"] and load_settings().slack_saved
+    day = (datetime.now(sweep.stats.local_tz()).date() - timedelta(days=14)).isoformat()
+    assert f"`is:saved after:{day}`" in after("slack") and "Ada marked each result" in after("slack") and after("gmail") == ""
+    client.put("/api/settings/marked", json={"gmail_starred": True, "slack_saved": False})
+    assert after("slack") == "" and "`is:starred newer_than:14d`" in after("gmail") and "{" not in after("gmail")
 
 
 def test_settings_api_source_prompts():

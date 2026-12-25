@@ -6,7 +6,7 @@ import type { UsageEvent } from "./usage";
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
 export type Signal =
   | "ask" | "commitment" | "action_item" | "deadline" | "manual" | "waiting_on" | "done" | "update" | "followup"
-  | "meeting_prep" | "review_request" | "mention"
+  | "meeting_prep" | "review_request" | "mention" | "marked"
   | "stale_close" | "stale_redate" | "stale_lower" | "stale_ping";
 export type Kind = "task" | "waiting" | "close" | "comment" | "stale" | "followup";
 
@@ -572,6 +572,8 @@ export interface AppSettings {
   daylight: { place: string; latitude: number | null; longitude: number | null };
   about_me: string;               // Settings → You → About you, else sweep.about_me in config.toml
   slack_groups: string[];         // Settings → You → Slack groups: "@data-team", the groups that include you
+  slack_saved: boolean;           // Settings → Sources → Slack: a card for each message you save for Later
+  gmail_starred: boolean;         // Settings → Sources → Gmail: a card for each email you star
   meeting_prep: boolean;          // Settings → Sources → Calendar: a prep card for each meeting with people from outside
   client_logos: boolean;          // Settings → Appearance: look up client site icons on the web (off by default)
   sides: Sides;                   // Settings → You → Your work
@@ -1014,6 +1016,7 @@ export const api = {
   setDaylightPlace: (d: AppSettings["daylight"]) => call<AppSettings>("PUT", "/api/settings/daylight", d),
   setAboutMe: (about_me: string) => call<AppSettings>("PUT", "/api/settings/about-me", { about_me }),
   setSlackGroups: (slack_groups: string) => call<AppSettings>("PUT", "/api/settings/slack-groups", { slack_groups }),
+  setMarked: (marked: Partial<Pick<AppSettings, "slack_saved" | "gmail_starred">>) => call<AppSettings>("PUT", "/api/settings/marked", marked),
   setMeetingPrep: (meeting_prep: boolean) => call<AppSettings>("PUT", "/api/settings/meeting-prep", { meeting_prep }),
   setClientLogos: (client_logos: boolean) => call<AppSettings>("PUT", "/api/settings/client-logos", { client_logos }),
   setSides: (change: Partial<Sides>) => call<AppSettings>("PUT", "/api/settings/sides", change),

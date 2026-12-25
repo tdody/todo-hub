@@ -4,7 +4,7 @@ import type { Signal, SignalRate } from "./api";
 export const SIGNAL_NAME: Record<Signal, string> = {
   ask: "Asked of you", commitment: "You committed", action_item: "Action item", deadline: "Deadline", manual: "Your note",
   waiting_on: "Waiting on", done: "Looks done", update: "Issue update", followup: "Follow up", meeting_prep: "Meeting prep",
-  review_request: "Review requested", mention: "Mentioned you",
+  review_request: "Review requested", mention: "Mentioned you", marked: "You marked this",
   stale_close: "Stale issue", stale_redate: "Slipped due date", stale_lower: "Stale priority", stale_ping: "Stale follow-up",
 };
 

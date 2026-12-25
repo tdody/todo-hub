@@ -56,13 +56,16 @@ def _run_id() -> int | None:
 
 
 @server.tool()
-def is_seen(source: Literal["slack", "gmail", "grain", "calendar", "linear", "hubspot"], source_id: str) -> dict:
+def is_seen(source: Literal["slack", "gmail", "grain", "calendar", "linear", "hubspot"], source_id: str,
+            marked: bool = False) -> dict:
     """Check whether a message, email or meeting already produced a candidate task.
 
     Call this before reading an item in depth; skip items that return seen=true. An item that an earlier
     run stopped in returns seen=false with a note: do what the note says.
+
+    marked: true for a message that the user saved for Later or an email that the user starred.
     """
-    return _call(tools.is_seen, _get_db(), source, source_id)
+    return _call(tools.is_seen, _get_db(), source, source_id, marked)
 
 
 @server.tool()
@@ -79,7 +82,8 @@ def add_candidate(
     source: Literal["slack", "gmail", "grain", "calendar", "linear", "hubspot"],
     source_id: str,
     title: str,
-    signal: Literal["ask", "commitment", "action_item", "deadline", "waiting_on", "meeting_prep", "mention"],
+    signal: Literal["ask", "commitment", "action_item", "deadline", "waiting_on", "meeting_prep", "mention",
+                    "marked"],
     why: str,
     excerpt: str,
     source_url: str,

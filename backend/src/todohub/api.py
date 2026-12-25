@@ -199,6 +199,11 @@ class SlackGroupsIn(BaseModel):
     slack_groups: str = Field(max_length=500)
 
 
+class MarkedIn(BaseModel):
+    slack_saved: bool | None = None
+    gmail_starred: bool | None = None
+
+
 class MeetingPrepIn(BaseModel):
     meeting_prep: bool
 
@@ -737,6 +742,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                          "longitude": settings.daylight_longitude},
             "about_me": settings.about_me,
             "slack_groups": settings.slack_groups,
+            "slack_saved": settings.slack_saved,
+            "gmail_starred": settings.gmail_starred,
             "meeting_prep": settings.meeting_prep,
             "client_logos": settings.client_logos,
             "sides": {"client_side": settings.client_side, "dev_tools": settings.dev_tools, "hours": settings.hours,
@@ -1066,6 +1073,12 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def set_meeting_prep(body: MeetingPrepIn) -> dict:
         """A prep card for each meeting with people from outside. Off, the sweep still reads the day's agenda."""
         save_override(meeting_prep=body.meeting_prep)
+        return settings_body()
+
+    @app.put("/api/settings/marked", dependencies=auth)
+    def set_marked(body: MarkedIn) -> dict:
+        """A card for each Slack message that you save for Later, and for each email that you star."""
+        save_override(**body.model_dump(exclude_none=True))
         return settings_body()
 
     @app.put("/api/settings/client-logos", dependencies=auth)

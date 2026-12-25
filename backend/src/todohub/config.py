@@ -206,6 +206,8 @@ class Settings:
     slack_tools: list[str] = field(default_factory=lambda: list(DEFAULT_SLACK_TOOLS))
     grain_tools: list[str] = field(default_factory=lambda: list(DEFAULT_GRAIN_TOOLS))
     gmail_tools: list[str] = field(default_factory=lambda: list(DEFAULT_GMAIL_TOOLS))
+    slack_saved: bool = False        # Settings → Sources → Slack: a card for each message you save for Later
+    gmail_starred: bool = False      # Settings → Sources → Gmail: a card for each email you star
     linear_mentions: bool = True
     github_reviews: bool = True
     meeting_prep: bool = True        # a config.toml from before this key keeps the prep cards; a new one says false
@@ -630,6 +632,9 @@ def apply_overrides(s: Settings, data: dict) -> None:
             s.label_types = _label_types(linear["label_types"])
     if isinstance(data.get("about_me"), str):          # Settings → You; it replaces config.toml's, even when empty
         s.about_me = data["about_me"].strip()
+    for key in ("slack_saved", "gmail_starred"):       # Settings → Sources → Slack and Gmail
+        if isinstance(data.get(key), bool):
+            setattr(s, key, data[key])
     if isinstance(data.get("meeting_prep"), bool):     # Settings → Sources → Calendar
         s.meeting_prep = data["meeting_prep"]
     if isinstance(data.get("client_logos"), bool):     # Settings → Appearance → Client logos
