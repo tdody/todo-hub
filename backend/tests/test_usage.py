@@ -54,3 +54,10 @@ def test_usage_prints_every_event_for_the_days_asked(db, capsys):
     assert list(counts) == list(usage.NAMES) and counts["mark_done"] == "5" and counts["merge"] == "0"
     assert "Client and Internal" in out.splitlines()
     assert printed("--days", "7")[1]["mark_done"] == "3"
+
+
+def test_the_uses_of_page_dev_count_in_page_internal(db):
+    today = datetime.now(stats.local_tz()).date().isoformat()
+    for event in ("page_dev", "page_dev", "page_internal", "page_client"):
+        db.count_usage(today, event)
+    assert db.usage_counts(today) == {"page_internal": 3, "page_client": 1}

@@ -8,7 +8,7 @@ when the app starts with it and when you pick it: the app remembers both, so a u
 from __future__ import annotations
 
 EVENTS: dict[str, tuple[str, ...]] = {
-    "Pages": ("page_inbox", "page_today", "page_client", "page_dev", "page_calendar", "page_pulls", "page_insights",
+    "Pages": ("page_inbox", "page_today", "page_client", "page_internal", "page_calendar", "page_pulls", "page_insights",
               "page_settings", "pick_client", "pick_project"),
     "Capture": ("run_now", "check_source", "capture_note", "capture_link", "capture_from_anywhere", "key_capture"),
     "Inbox": (
@@ -17,7 +17,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
         "drop_handled", "keep_handled", "bulk_approve", "bulk_drop", "bulk_close", "mute", "unmute", "set_category",
         "copy_reply", "copy_reply_open_slack", "restore_candidate",
         "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied",
-        "key_inbox_select", "key_inbox_title", "key_inbox_client", "key_inbox_project"),
+        "key_inbox_select", "key_inbox_copy", "key_inbox_title", "key_inbox_client", "key_inbox_project"),
     "Today": (
         "today_urgency", "today_status", "today_client_or_project",
         "start_day", "wrap_day", "replan", "renote", "rewrap", "add_to_today", "remove_from_today", "mark_done",
@@ -61,6 +61,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
                  "settings_schedule", "settings_notifications", "settings_tools", "settings_start"),
     "Every page": (
         "undo", "filter", "sources", "run_log", "sidebar", "shortcuts",
-        "key_tab", "key_filter", "key_undo", "key_reload", "key_sidebar", "key_sources", "key_zoom", "key_shortcuts"),
+        "key_tab", "key_palette", "key_filter", "key_undo", "key_reload", "key_sidebar", "key_sources", "key_zoom",
+        "key_shortcuts"),
 }
 NAMES = tuple(event for events in EVENTS.values() for event in events)

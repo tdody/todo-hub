@@ -618,10 +618,12 @@ class DB:
                       "ON CONFLICT(day, event) DO UPDATE SET count = count + 1", (day, event))
 
     def usage_counts(self, first: str) -> dict[str, int]:
-        """The uses of each event from the day ``first``; an event with none is not in it."""
+        """The uses of each event from the day ``first``; an event with none is not in it. The rows of ``page_dev`` are
+        uses of ``page_internal``."""
         with self.connect() as c:
-            return {r["event"]: r["n"] for r in
-                    c.execute("SELECT event, SUM(count) AS n FROM usage_counts WHERE day >= ? GROUP BY event", (first,))}
+            return {r["name"]: r["n"] for r in
+                    c.execute("SELECT CASE event WHEN 'page_dev' THEN 'page_internal' ELSE event END AS name, "
+                              "SUM(count) AS n FROM usage_counts WHERE day >= ? GROUP BY name", (first,))}
 
     # ---- hours ------------------------------------------------------------------------
     def work_hours(self, first: str, last: str) -> list[dict]:

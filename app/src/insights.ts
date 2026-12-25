@@ -4,6 +4,7 @@
 import { api, ApiError } from "./api";
 import type { ApprovalStats, ByList, Digest, HoursReport, Issue, IssueStats, IssueWeeks, PullWeeks, RangeCost, Run, Slips, WeekCost } from "./api";
 import { copyText, h, link, loadPref, modal, pageHead, savePref, svg } from "./dom";
+import { savedName } from "./display";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
 import { INTERNAL, itemSource, NO_TICKET, reportByClient, reportLead, tenths } from "./hours-rows";
@@ -15,13 +16,13 @@ import { localToday } from "./issues";
 import { clock, num, usd } from "./locale";
 import { currentSides } from "./settings";
 
-type GoTab = (tab: "inbox" | "client" | "dev", highlight?: string[]) => void;
+type GoTab = (tab: "inbox" | "client" | "internal", highlight?: string[]) => void;
 /** How Insights redraws and opens the rest of the app, your open issues, and what the hours step needs. */
 export type InsightsCtx = { rerender: (opts?: { ifChanged: boolean }) => void; go: GoTab; pickClient: (name: string) => void; pickProject: (name: string) => void; issues: Issue[];
   hours: HoursCtx };
-type Side = "all" | "client" | "dev";
+type Side = "all" | "client" | "internal";
 
-const SIDES: [Side, string][] = [["all", "All"], ["client", "Client"], ["dev", "Internal"]];
+const SIDES: [Side, string][] = [["all", "All"], ["client", "Client"], ["internal", "Internal"]];
 const LENGTHS = [4, 8, 13];                  // "Last N weeks" in the range menu
 const DIGEST_WEEKS = 26;                     // how far back /api/digest goes
 
@@ -30,7 +31,7 @@ const MODES = ["overview", "digest", "time"] as const;
 let mode = MODES.find((id) => id === loadPref("todohub.insightsView")) ?? "overview";
 /** Time shows only with Hours on (Settings → You). */
 const shownMode = () => (mode === "time" && !currentSides().hours ? "overview" : mode);
-let side: Side = SIDES.find(([id]) => id === loadPref("todohub.insightsSide"))?.[0] ?? "all";
+let side: Side = SIDES.find(([id]) => id === savedName(loadPref("todohub.insightsSide")))?.[0] ?? "all";
 let range: Range = { kind: "last", weeks: LENGTHS.find((n) => String(n) === loadPref("todohub.insightsWeeks")) ?? 8, back: 0 };
 const ISSUE_VIEWS = ["opened", "still_open", "close_days"] as const;
 let issuesView = ISSUE_VIEWS.find((id) => id === loadPref("todohub.insightsIssues")) ?? "opened";
@@ -82,9 +83,9 @@ const span = (hours: number) => (hours < 1 ? count(Math.round(hours * 60), "minu
 
 /** The list that the page shows. Without the Client side there is one list, so no filter. */
 const shownSide = (): Side => (currentSides().client_side ? side : "all");
-const inSide = (client: string | null) => shownSide() === "all" || (client ? "client" : "dev") === shownSide();
+const inSide = (client: string | null) => shownSide() === "all" || (client ? "client" : "internal") === shownSide();
 /** For a sentence: "your client issues". */
-const sideWord = () => ({ all: "", client: "client ", dev: "internal " })[shownSide()];
+const sideWord = () => (shownSide() === "all" ? "" : `${shownSide()} `);
 
 /** Count the view that shows: Overview, Weekly digest or Time. */
 export const countInsightsView = () => api.count(`insights_${shownMode()}`);
@@ -114,7 +115,7 @@ function weekColumn(week: string, x: number, width: number, height: number, tip:
 const soFarKey = (weeks: { week: string }[]) =>
   (weeks.at(-1)?.week === monday(localToday()) ? [h("span", { class: "key key-sofar" }), "So far"] : []);
 
-function balanceChart(b: { weeks: { week: string; client: number; dev: number }[]; target: number | null }): Node {
+function balanceChart(b: { weeks: { week: string; client: number; internal: number }[]; target: number | null }): Node {
   const W = 860, H = 190, top = 22, bottom = 36, left = 38, right = 78;
   const plotH = H - top - bottom;
   const n = b.weeks.length;
@@ -128,11 +129,11 @@ function balanceChart(b: { weeks: { week: string; client: number; dev: number }[
   }
   b.weeks.forEach((w, i) => {
     const x = left + band * i + (band - barW) / 2;
-    const total = w.client + w.dev;
+    const total = w.client + w.internal;
     const share = total ? w.client / total : 0;
-    g.append(weekColumn(w.week, left + band * i, band, H, `${weekLabel(w.week)}: ${w.client} client, ${w.dev} internal`,
+    g.append(weekColumn(w.week, left + band * i, band, H, `${weekLabel(w.week)}: ${w.client} client, ${w.internal} internal`,
       ...(total ? [
-        svg("rect", { x, y: top, width: barW, height: plotH * (1 - share), class: "bar-dev", rx: 3 }),
+        svg("rect", { x, y: top, width: barW, height: plotH * (1 - share), class: "bar-internal", rx: 3 }),
         svg("rect", { x, y: y(share), width: barW, height: plotH * share, class: "bar-client", rx: 3 }),
         svg("text", { x: x + barW / 2, y: top - 7, class: "value", "text-anchor": "middle" }, pct(share)),
       ] : [svg("rect", { x, y: top, width: barW, height: plotH, class: "bar-empty", rx: 3 })]),
@@ -481,12 +482,12 @@ function issuesPanel(s: IssueStats, w: Weeks): HTMLElement {
 function balancePanel(s: IssueStats, w: Weeks): HTMLElement {
   const closed = (x: { closed: number }) => x.closed;
   const share = (from: number, to?: number) => {
-    const client = sum(s.client.weeks.slice(from, to), closed), done = client + sum(s.dev.weeks.slice(from, to), closed);
+    const client = sum(s.client.weeks.slice(from, to), closed), done = client + sum(s.internal.weeks.slice(from, to), closed);
     return done ? client / done : null;
   };
-  const dev = s.dev.weeks.slice(-w.weeks);
-  const weeks = s.client.weeks.slice(-w.weeks).map((c, i) => ({ week: c.week, client: c.closed, dev: dev[i].closed }));
-  const done = sum(weeks, (x) => x.client + x.dev);
+  const internal = s.internal.weeks.slice(-w.weeks);
+  const weeks = s.client.weeks.slice(-w.weeks).map((c, i) => ({ week: c.week, client: c.closed, internal: internal[i].closed }));
+  const done = sum(weeks, (x) => x.client + x.internal);
   const target = currentSides().client_target ? currentSides().client_target / 100 : null;
   const shareBefore = share(0, -w.weeks);
   return h("section", { class: "panel", id: "panel-balance" },
@@ -496,7 +497,7 @@ function balancePanel(s: IssueStats, w: Weeks): HTMLElement {
            : `No completed issues ${w.when} yet.`,
       shareBefore === null ? "" : ` ${pct(shareBefore)} in the ${w.weeks} weeks before.`),
     h("div", { class: "legend" },
-      h("span", { class: "key key-client" }), "Client", h("span", { class: "key key-dev" }), "Internal",
+      h("span", { class: "key key-client" }), "Client", h("span", { class: "key key-internal" }), "Internal",
       target === null ? "" : h("span", { class: "key key-target" }), target === null ? "" : "Target", ...soFarKey(weeks)),
     balanceChart({ weeks, target }),
     h("p", { class: "muted small" }, "Share of your completed (not canceled) Linear issues each week, Monday to Sunday. Client = has a client label."),
@@ -548,10 +549,10 @@ function clientsPanel(s: IssueStats, w: Weeks, slips: Slips | null): HTMLElement
       h("thead", {}, h("tr", {}, h("th", {}, "Client"), ...["Closed", "Opened", "Open now", "Late now", "Pushed 2+", "Oldest"].map((t) => h("th", { class: "num" }, t)))),
       h("tbody", {},
         ...clients.map((c) => line("", "client", c.name, `Open ${c.name} in the Client tab`, () => ctx.pickClient(c.name), c)),
-        line("", "dev", "Internal", "Open the Internal tab", () => ctx.go("dev"), internal),
+        line("", "internal", "Internal", "Open the Internal tab", () => ctx.go("internal"), internal),
         ...(showAllProjects ? shown : shown.slice(0, 6)).map((p) => (p.name === null
-          ? line("sub", "dev", "No project", "Open the Internal tab", () => ctx.go("dev"), p)
-          : line("sub", "dev", p.name, `Open the project ${p.name}`, () => ctx.pickProject(p.name!), p))),
+          ? line("sub", "internal", "No project", "Open the Internal tab", () => ctx.go("internal"), p)
+          : line("sub", "internal", p.name, `Open the project ${p.name}`, () => ctx.pickProject(p.name!), p))),
         shown.length > 6 ? h("tr", { class: "sub" }, h("td", { colSpan: 7 }, h("button", { type: "button", class: "link-btn",
           "data-focus": "insights-projects", onclick: () => { showAllProjects = !showAllProjects; ctx.rerender(); } },
           showAllProjects ? "Show fewer" : `+ ${shown.length - 6} more projects`))) : "",
@@ -718,7 +719,7 @@ async function loadDigest(week: number) {
 function digestText(d: Digest): string {
   const c = d.closed;
   const lines = [`Week of ${day(d.week)}${d.current ? " (so far)" : ""}: ${d.headline}`];
-  if (c.total && currentSides().client_side) lines.push(`${c.client} client, ${c.dev} internal (${c.client_share !== null ? Math.round(c.client_share * 100) : 0}% client).`);
+  if (c.total && currentSides().client_side) lines.push(`${c.client} client, ${c.internal} internal (${c.client_share !== null ? Math.round(c.client_share * 100) : 0}% client).`);
   if (d.wins.length) {
     lines.push("", "Closed:");
     for (const w of d.wins) lines.push(`• ${w.identifier} ${w.title}${w.client ? ` (${w.client})` : ""}`);
@@ -1052,13 +1053,13 @@ function controls(): HTMLElement {
       step(1)));
 }
 
-/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest.
- *  Time's keys: [ and ] step the week or month. */
+/** Overview's keys: 1 2 3 set the filter, "," and "." step the range. On a chart week: ← → move, Enter opens its digest.
+ *  Time's keys: "," and "." step the week or month. */
 export function insightsKey(e: KeyboardEvent): boolean {
   if (shownMode() === "digest" || e.metaKey || e.ctrlKey || e.altKey) return false;
   if (shownMode() === "time") {
-    if (e.key !== "[" && e.key !== "]") return false;
-    stepTime(e.key === "[" ? -1 : 1);
+    if (e.key !== "," && e.key !== ".") return false;
+    stepTime(e.key === "," ? -1 : 1);
     e.preventDefault();
     return true;
   }
@@ -1068,8 +1069,8 @@ export function insightsKey(e: KeyboardEvent): boolean {
   if (week && (e.key === "Enter" || e.key === " ")) week.dispatchEvent(new MouseEvent("click"));
   else if (next?.classList.contains("drill")) (next as SVGElement).focus();
   else if (at >= 0 && currentSides().client_side) setSide(SIDES[at][0]);
-  else if (e.key === "[") stepRange(-1);
-  else if (e.key === "]") stepRange(1);
+  else if (e.key === ",") stepRange(-1);
+  else if (e.key === ".") stepRange(1);
   else return false;
   e.preventDefault();
   return true;

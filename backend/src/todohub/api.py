@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
+from . import claude_code, claude_desktop, cursor, logos, mutes, places, pulls, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
                      LUNCH_MINUTES_MAX, is_periscope_url,
@@ -316,7 +316,7 @@ class IssueEdit(BaseModel):
     due_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     title: str | None = Field(default=None, max_length=200)
     description: str | None = None      # Markdown; empty or null clears it
-    client: str | None = None           # a client label's name; null makes it a Dev issue
+    client: str | None = None           # a client label's name; null makes it an Internal issue
     project: str | None = None          # an open project's name; null takes it out of its project
     milestone: str | None = None        # a milestone of the issue's project, by name; null takes it out of its milestone
 
@@ -871,10 +871,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/daylight", dependencies=auth)
     def set_daylight(body: DaylightIn) -> dict:
-        """Where Daylight follows the sun. Without both coordinates it uses the Mac's time zone."""
+        """Where Daylight follows the sun. A place with no coordinates gets those of its city; with no place too, it
+        uses the Mac's time zone."""
         if (body.latitude is None) != (body.longitude is None):
             raise HTTPException(400, "Give both latitude and longitude, or neither")
-        save_override(daylight=body.model_dump())
+        place = body.model_dump()
+        if body.latitude is None and body.place.strip():
+            place = places.find(body.place)
+            if not place:
+                raise HTTPException(400, f"“{body.place.strip()}” is not in the city list. Try a larger city near it, or "
+                                         "type its latitude and longitude.")
+        save_override(daylight=place)
         return settings_body()
 
     @app.put("/api/settings/about-me", dependencies=auth)
@@ -1630,7 +1637,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         issues = [{**i, "list": list_of(c, settings)} for c, found in clients.items() for i in found]
         projects: dict = {}
         for i in issues:
-            if i["list"] == "dev":
+            if i["list"] == "internal":
                 projects.setdefault((i["project"] or {}).get("name"), []).append(i)
         counts = lambda found: stats.issue_counts(found, weeks, end)
         return {**stats.by_list(issues, counts), "clients": [{"client": c, **counts(found)} for c, found in clients.items()],
@@ -1891,6 +1898,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         except HTTPException as exc:      # the app shows no error for this read
             log.warning("No blockers from Linear: %s", exc.detail)
             raise
+
+    @app.get("/api/issues/done-this-week", dependencies=auth)
+    def done_this_week() -> list[dict]:
+        """Your issues completed since Monday, the last one first. Canceled and duplicate ones are not in it."""
+        try:
+            done = shape_issues(linear_call(lambda l: l.my_completed_issues(utc(stats.first_day(1)))))
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No completed issues from Linear: %s", exc.detail)
+            raise
+        return sorted(done, key=lambda i: i["completed_at"] or "", reverse=True)
 
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 

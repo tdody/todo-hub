@@ -2,7 +2,7 @@
 // by page or feature (test_usage.py compares them). A count is a day, a name from this list and a number: no content.
 export const USAGE_EVENTS = [
   // Pages
-  "page_inbox", "page_today", "page_client", "page_dev", "page_calendar", "page_pulls", "page_insights", "page_settings",
+  "page_inbox", "page_today", "page_client", "page_internal", "page_calendar", "page_pulls", "page_insights", "page_settings",
   "pick_client", "pick_project",
   // Capture
   "run_now", "check_source", "capture_note", "capture_link", "capture_from_anywhere", "key_capture",
@@ -10,7 +10,7 @@ export const USAGE_EVENTS = [
   "approve_task", "approve_waiting", "approve_close", "approve_comment", "approve_followup", "approve_stale", "leave_stale",
   "merge", "for_today", "other_team", "delegate", "replied", "drop", "drop_delegated", "drop_handled", "keep_handled",
   "bulk_approve", "bulk_drop", "bulk_close", "mute", "unmute", "set_category", "copy_reply", "copy_reply_open_slack", "restore_candidate",
-  "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied", "key_inbox_select",
+  "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied", "key_inbox_select", "key_inbox_copy",
   "key_inbox_title", "key_inbox_client", "key_inbox_project",
   // Today
   "today_urgency", "today_status", "today_client_or_project", "start_day", "wrap_day", "replan", "renote", "rewrap",
@@ -49,8 +49,8 @@ export const USAGE_EVENTS = [
   "settings_you", "settings_appearance", "settings_agent", "settings_sources", "settings_linear", "settings_schedule",
   "settings_notifications", "settings_tools", "settings_start",
   // Every page
-  "undo", "filter", "sources", "run_log", "sidebar", "shortcuts", "key_tab", "key_filter", "key_undo", "key_reload",
-  "key_sidebar", "key_sources", "key_zoom", "key_shortcuts",
+  "undo", "filter", "sources", "run_log", "sidebar", "shortcuts", "key_tab", "key_palette", "key_filter", "key_undo",
+  "key_reload", "key_sidebar", "key_sources", "key_zoom", "key_shortcuts",
 ] as const;
 export type UsageEvent = (typeof USAGE_EVENTS)[number];
 
@@ -60,24 +60,24 @@ type KeyPress = Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey">;
 const PANE: KeyEvents = { e: "key_pane_title", E: "key_pane_description", S: "key_pane_sub_issue", C: "key_pane_comment",
   L: "key_pane_client", P: "key_pane_project", p: "key_pane_periscope", o: "key_pane_open" };
 const LIST: KeyEvents = { ...PANE, "⌘enter": "key_list_done", arrowleft: "key_list_fold", arrowright: "key_list_fold",
-  d: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
+  g: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
 const PAGE_KEYS: Record<string, KeyEvents> = {
   inbox: { ...arrows("key_inbox_move"), a: "key_inbox_approve", "⌘enter": "key_inbox_approve", d: "key_inbox_drop",
-    m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
+    m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", n: "key_inbox_copy", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
   today: { ...PANE, ...arrows("key_today_move"), x: "key_today_check", "⌘enter": "key_today_done",
-    m: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", d: "key_today_date", a: "key_today_add",
+    M: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", D: "key_today_date", a: "key_today_add",
     o: "key_today_open", w: "key_today_wrap", v: "key_today_sort" },
   client: LIST,
-  dev: LIST,
+  internal: LIST,
   calendar: { ...PANE, ...arrows("key_calendar_move"), "[": "key_calendar_date", "]": "key_calendar_date", "{": "key_calendar_date",
     "}": "key_calendar_date", v: "key_calendar_view", enter: "key_calendar_open", "⌘enter": "key_calendar_done" },
   pulls: { ...arrows("key_pulls_move"), 1: "key_pulls_view", " ": "key_pulls_open", enter: "key_pulls_open", o: "key_pulls_github",
-    l: "key_pulls_issue", g: "key_pulls_group", x: "key_pulls_hide", p: "key_pulls_periscope" },
-  insights: { 1: "key_insights_side", "[": "key_insights_range", "]": "key_insights_range", arrowleft: "key_insights_week",
+    l: "key_pulls_issue", g: "key_pulls_group", h: "key_pulls_hide", p: "key_pulls_periscope" },
+  insights: { 1: "key_insights_side", ",": "key_insights_range", ".": "key_insights_range", arrowleft: "key_insights_week",
     arrowright: "key_insights_week", enter: "key_insights_week" },
 };
-const EVERY_PAGE: KeyEvents = { "⌘1": "key_tab", "⌘,": "key_tab", c: "key_capture", "/": "key_filter", "⌘z": "key_undo",
-  "⌘r": "key_reload", "⌘s": "key_sidebar", t: "key_theme", r: "key_sources", "⌘+": "key_zoom", "⌘=": "key_zoom", "⌘-": "key_zoom",
+const EVERY_PAGE: KeyEvents = { "⌘1": "key_tab", "⌘,": "key_tab", "⌘k": "key_palette", c: "key_capture", "/": "key_filter",
+  "⌘z": "key_undo", "⌘r": "key_reload", "⌘s": "key_sidebar", t: "key_theme", r: "key_sources", "⌘+": "key_zoom", "⌘=": "key_zoom", "⌘-": "key_zoom",
   "⌘0": "key_zoom", "?": "key_shortcuts" };
 
 function arrows(event: UsageEvent): KeyEvents {

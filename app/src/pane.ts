@@ -1,4 +1,4 @@
-// The reading pane in Today, Client and Dev: an issue's description, sub-issues and comments, and
+// The reading pane in Today, Client and Internal: an issue's description, sub-issues and comments, and
 // editing them in place (the title too). main.ts owns the page and the fields row; it hands this
 // module what it needs once, with setupPane.
 import { api, ApiError, linearImage } from "./api";
@@ -111,9 +111,10 @@ const paneDrafts = new Map<string, string>();
 let rebuilding = false;        // rebuildKeepingPane is replacing the page
 
 /** A field lost focus because you left it: not because a re-render removed it, and not because you
- *  switched to another app (the field gets the focus back when you return). */
+ *  switched to another app or opened a dialog (the field gets the focus back when you return). */
 function isLeaving(e: Event): boolean {
-  return !rebuilding && (e.target as Element).isConnected && document.hasFocus();
+  return !rebuilding && (e.target as Element).isConnected && document.hasFocus()
+    && !((e as FocusEvent).relatedTarget as Element | null)?.closest(".overlay");
 }
 
 /** Open the title or description editor with ``text``, cursor at the end. */
@@ -587,7 +588,7 @@ async function postComment(i: IssuePreview) {
   }
 }
 
-/** e, ⇧E, ⇧S, ⇧C, ⇧L, ⇧P, p and o in Today, Client, Dev and Calendar: rename, edit the description, add a sub-issue,
+/** e, ⇧E, ⇧S, ⇧C, ⇧L, ⇧P, p and o in Today, Client, Internal and Calendar: rename, edit the description, add a sub-issue,
  *  comment, pick the client, pick the project, start in periscope, open in Linear. */
 export const PANE_KEYS: Record<string, string> = { e: "title", E: "description", S: "sub", C: "comment", L: "client", P: "project", p: "periscope", o: "linear" };
 

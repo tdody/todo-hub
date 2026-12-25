@@ -5,7 +5,7 @@ what it just read; "Re-plan" in the app runs a plan on its own (``todohub sweep 
 way Claude only suggests: it saves the plan with the ``report_plan`` tool, and nothing is starred,
 re-dated or sent until the user clicks.
 
-What Claude sees for planning: today's calendar, this week's client/dev balance, and the open
+What Claude sees for planning: today's calendar, this week's client/internal balance, and the open
 issues worth considering today (late or due within three days, in their project's next milestone,
 urgent or high priority, in progress, or a follow-up that's due), with their due dates, milestones,
 priority, state and how many times the due date was pushed. A milestone's target date counts as a

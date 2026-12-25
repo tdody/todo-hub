@@ -160,7 +160,7 @@ body.side-drag, body.side-drag * { cursor: col-resize !important; }    /* past t
 .client-link:hover { background: var(--surface-2); }
 .client-link.active { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-weight: 600; }
 .client-link .avatar.sm { width: 18px; height: 18px; }
-/* A Dev project in the sidebar: its initial, the size of a client logo. */
+/* An Internal project in the sidebar: its initial, the size of a client logo. */
 .proj-mark { width: 18px; height: 18px; flex: none; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
   font-size: 10px; font-weight: 700; background: var(--surface-2); color: var(--ink); }
 .client-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -458,10 +458,10 @@ button.star:hover { background: var(--surface-2); }
 .small-btn { padding: 3px 10px; font-size: 13px; }
 
 /* Insights */
-/* --dev-fill / --dev-dot / --pale-fill: >= 3:1 against Paper across Light, Dark, and Daylight phases. */
-:root { --dev-fill: #8893a2; --dev-dot: #768292; --empty-fill: #eef1f5; --pale-fill: color-mix(in srgb, var(--accent) 66%, var(--surface)); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):not([data-theme="day-light"]) { --dev-fill: #647183; --dev-dot: #7b8899; --empty-fill: #222934; --pale-fill: color-mix(in srgb, var(--accent) 62%, var(--surface)); } }
-:root[data-theme="dark"], :root[data-theme="day-dark"] { --dev-fill: #647183; --dev-dot: #7b8899; --empty-fill: #222934; --pale-fill: color-mix(in srgb, var(--accent) 62%, var(--surface)); }
+/* --internal-fill / --internal-dot / --pale-fill: >= 3:1 against Paper across Light, Dark, and Daylight phases. */
+:root { --internal-fill: #8893a2; --internal-dot: #768292; --empty-fill: #eef1f5; --pale-fill: color-mix(in srgb, var(--accent) 66%, var(--surface)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):not([data-theme="day-light"]) { --internal-fill: #647183; --internal-dot: #7b8899; --empty-fill: #222934; --pale-fill: color-mix(in srgb, var(--accent) 62%, var(--surface)); } }
+:root[data-theme="dark"], :root[data-theme="day-dark"] { --internal-fill: #647183; --internal-dot: #7b8899; --empty-fill: #222934; --pale-fill: color-mix(in srgb, var(--accent) 62%, var(--surface)); }
 .insights { display: flex; flex-direction: column; gap: 16px; }
 .tbl-wrap { overflow-x: auto; max-width: 100%; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
@@ -475,7 +475,7 @@ button.star:hover { background: var(--surface-2); }
 .chart .axis.faint { opacity: 1; }
 .chart .value { font-size: 11px; fill: var(--ink); font-weight: 600; }
 .chart .bar-client { fill: var(--accent); }
-.chart .bar-dev { fill: var(--dev-fill); }
+.chart .bar-internal { fill: var(--internal-fill); }
 .chart .bar-empty { fill: var(--empty-fill); }
 .chart .bar-main { fill: var(--accent); }
 .chart .bar-pale { fill: var(--pale-fill); }
@@ -486,7 +486,7 @@ button.star:hover { background: var(--surface-2); }
 .legend { display: flex; align-items: center; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-bottom: 4px; flex-wrap: wrap; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: -8px; }
 .key-client { background: var(--accent); }
-.key-dev { background: var(--dev-fill); }
+.key-internal { background: var(--internal-fill); }
 .key-main { background: var(--accent); }
 .key-pale { background: var(--pale-fill); }
 .key-target { height: 0; width: 14px; border-top: 2px dashed var(--warn-ink); border-radius: 0; }
@@ -509,7 +509,7 @@ button.star:hover { background: var(--surface-2); }
 .chart .drill:hover .hit { fill: color-mix(in srgb, var(--accent) 7%, transparent); }
 .chart .drill:focus { outline: none; }
 .chart .drill:focus-visible .hit { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 2; }
-.chart .so-far :is(.bar-client, .bar-dev, .bar-main, .bar-pale, .bar-lines) { opacity: .5; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .so-far :is(.bar-client, .bar-internal, .bar-main, .bar-pale, .bar-lines) { opacity: .5; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart .so-far .dot-pt { stroke-dasharray: 2 2; }
 /* Insights: the filter and the range sit on the tab line, and go under the tabs on a narrow page. */
 .insights-wrap .page-tabline { flex-wrap: wrap; row-gap: 6px; }
@@ -779,6 +779,7 @@ button.theme:hover { color: var(--ink); }
 .reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px 10px; }
 .reply-actions button { font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
 .reply-actions button.ghost-btn { background: var(--surface); color: var(--ink); }
+.reply-actions kbd { margin-left: 6px; }
 .reply-actions .muted.small { margin-left: auto; }
 
 /* Morning brief and wrap-up (Today tab) */
@@ -811,7 +812,7 @@ button.theme:hover { color: var(--ink); }
 
 .type-menu .menu button { justify-content: flex-start; text-align: left; }
 
-/* ---- Client / Dev: group by client or project, or by status --------------------------------- */
+/* ---- Client / Internal: group by client or project, or by status --------------------------------- */
 .st-group h2 { display: flex; align-items: center; gap: 8px; color: var(--ink); }
 .st-group h2 .count { color: var(--muted); font-weight: 500; }
 .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -896,7 +897,7 @@ button.theme:hover { color: var(--ink); }
 .bal-foot .link-btn.bal-hide { color: var(--muted); }
 .bal-def { font-size: 11px; color: var(--muted); line-height: 1.45; margin-top: -4px; }
 
-/* ---- Lists with a reading pane (Client and Dev): rows, the pane, rendered Markdown ------------------- */
+/* ---- Lists with a reading pane (Client and Internal): rows, the pane, rendered Markdown ------------------- */
 
 .tl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; align-items: start; }
 .tl-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1410,7 +1411,7 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
 .td-note p { margin: 0; font-size: 14px; line-height: 1.6; }
 .td-note .lead { font-size: 15px; font-weight: 600; }
 
-/* The list (Client and Dev, then folds) beside the selected issue, in Client's columns (.tl-grid). */
+/* The list (Client and Internal, then folds) beside the selected issue, in Client's columns (.tl-grid). */
 .td-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); grid-template-rows: minmax(0, 1fr);
   gap: 16px; margin-top: 14px; }
 .td-q { display: flex; flex-direction: column; min-height: 0; }
@@ -1734,6 +1735,14 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .pick-empty { padding: 6px 10px; font-size: 13px; color: var(--muted); }
 .pick-foot { border-top: 1px solid var(--border); padding: 6px 10px; display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
 
+/* ---- The command palette (palette.ts): the pickers' box and rows in a dialog that keeps its top while it filters ---- */
+.dialog.palette { align-self: flex-start; margin-top: 8vh; width: min(560px, 100%); max-height: 70vh; padding: 0; }
+.palette > .dialog-head { display: none; }
+.palette-body { display: flex; flex-direction: column; min-height: 0; }
+.palette-body .pick-filter { margin: 8px 8px 4px; padding: 8px 10px; font-size: 14px; }
+.palette-body .pick-row .v { font-weight: 400; }
+.palette-note { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+
 /* ---- Insights: details folded under a panel; the sweep history in a wide dialog ---------------- */
 details.more { margin-top: 10px; }
 details.more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px;
@@ -1794,7 +1803,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .comment-hint { display: flex; justify-content: space-between; gap: 8px; }
 
 /* ---- Inbox: list on the left, the selected candidate in full on the right ---------------------- */
-/* Same grid, row columns and pane as Today, Client and Dev (.tl-grid, .tl-item, .tl-pane). */
+/* Same grid, row columns and pane as Today, Client and Internal (.tl-grid, .tl-item, .tl-pane). */
 .ib { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; align-items: start; }
 .ib-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ib-item { display: grid; grid-template-columns: 20px 22px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px;
@@ -1802,7 +1811,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ib-item:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .ib-item.sel { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); box-shadow: var(--shadow); }
 .ib-item.busy { opacity: .5; }
-/* The bulk checkbox sits where Client and Dev have the star; it shows on hover, so nothing moves. */
+/* The bulk checkbox sits where Client and Internal have the star; it shows on hover, so nothing moves. */
 .ib-item .select { margin: 2px 0 0 2px; opacity: 0; }
 .ib-item:hover .select, .ib-list.selecting .ib-item .select { opacity: 1; }
 .ib-item.picked { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
@@ -1834,7 +1843,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ib-meta .pill { font-size: 11px; padding: 1px 7px; }
 .ib-pane .card .card-meta .select { display: none; }
 
-/* ---- Client and Dev: grouped list on the left, the selected issue in the reading pane ------------ */
+/* ---- Client and Internal: grouped list on the left, the selected issue in the reading pane ------------ */
 .ll-list { gap: 2px; }
 .ll-group { display: flex; flex-direction: column; gap: 2px; }
 /* The group heading: logo (or project initial, or status dot), name in bold, a short summary,
@@ -1851,6 +1860,8 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ll-rule { flex: 1; min-width: 16px; height: 1px; background: var(--border); }
 .ll-group > h2 .group-action { font-size: 12px; white-space: nowrap; }
 .ll-item .star { margin-top: 1px; }
+.ll-check { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; color: var(--s-done-ink); }
+.ll-item.done .tl-title { color: var(--muted); }
 .ll-item.child, .td-row.child { margin-left: calc(var(--depth, 1) * 24px); }
 .td-row.child { width: calc(100% - var(--depth, 1) * 24px); }
 /* The count of a row's open sub-issues, at the title line's end: the meta line keeps the row's width. */
@@ -1940,11 +1951,11 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .cal-picks .small-btn { font-variant-numeric: tabular-nums; }
 .cal-keys { margin-left: auto; }
 
-/* List: one cell per working day, with a dot per issue (Client in the accent, Dev in the Dev fill). */
+/* List: one cell per working day, with a dot per issue (Client in the accent, Internal in the Internal fill). */
 .cal-strip { display: flex; align-items: stretch; gap: 3px; flex: none; }
 .cal-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; flex: none; margin: 6px 0 12px; }
 .cal-sw { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--accent); }
-.cal-sw.dev { background: var(--dev-dot); }
+.cal-sw.internal { background: var(--internal-dot); }
 .cal-sw.ring { box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px var(--accent); margin-left: 3px; }
 .cal-week { flex: 0 0 9px; }
 .cal-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 66px;
@@ -1958,14 +1969,14 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .cal-n { min-height: 16px; font-size: 16px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .cal-dots { display: flex; flex-wrap: wrap; gap: 3px; }
 .cal-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.cal-dots i.dev { background: var(--dev-dot); }
+.cal-dots i.internal { background: var(--internal-dot); }
 .cal-dots i:is(.sel, .lit) { box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px var(--accent); }
 .cal-cell.today { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .cal-cell.today .cal-dn { padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); }
 .cal-cell.late { background: var(--bad-bg); border-color: color-mix(in srgb, var(--bad) 28%, var(--border)); }
 .cal-cell.late :is(b, .cal-n) { color: var(--bad); }
 .cal-cell.late .cal-dots i { background: var(--bad); }
-.cal-cell.late .cal-dots i.dev { background: color-mix(in srgb, var(--bad) 70%, var(--bad-bg)); }
+.cal-cell.late .cal-dots i.internal { background: color-mix(in srgb, var(--bad) 70%, var(--bad-bg)); }
 .cal-cell.later { background: var(--bg); box-shadow: none; }
 
 /* List: the groups and the pane fill the rest of the window and scroll on their own. */
@@ -2323,7 +2334,7 @@ button.seg-n:not([aria-pressed="true"]):hover { text-decoration: underline; text
 .pr-table td.grp .gi.none > span:last-child { color: var(--muted); }
 .pr-table td.grp .avatar.sm, .pr-table td.grp .ll-initial { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; }
 .pr-table td.grp .avatar.sm .mark { border-radius: 5px; }
-/* the sections: one for each client or project, headed as in Client and Dev */
+/* the sections: one for each client or project, headed as in Client and Internal */
 .pr-table tr.sec-h > th { padding: 22px 0 6px; }
 .pr-table tbody:first-of-type tr.sec-h > th { padding-top: 10px; }
 .pr-table tr.sec-h .sec-b { display: flex; width: 100%; align-items: center; gap: 10px; padding: 0 10px 0 2px; font-weight: 400; }
@@ -2344,7 +2355,7 @@ tr.pr-row { cursor: pointer; }
 tr.pr-row:hover > td:not(.rail) { background: color-mix(in srgb, var(--surface) 60%, transparent); }
 tr.pr-row.sel > td:not(.rail) { background: var(--surface); }
 tr.pr-row.open > td:not(.rail), .pr-table tr.detail > td:not(.rail) { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
-/* the selected row: a ring like Client and Dev, drawn round the open detail too */
+/* the selected row: a ring like Client and Internal, drawn round the open detail too */
 .pr-table { --sel: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 .pr-table tr.sel > td:not(.rail) { box-shadow: inset 0 1px var(--sel), inset 0 -1px var(--sel); }
 .pr-table tr.sel > td.x { box-shadow: inset 1px 0 var(--sel), inset 0 1px var(--sel), inset 0 -1px var(--sel); }

@@ -172,6 +172,12 @@ async function save(key: string, ctx: SettingsCtx, call: () => Promise<AppSettin
   }
 }
 
+/** The page's sections, in order: the id and the name. */
+export const SETTINGS_SECTIONS = [["you", "You"], ["appearance", "Appearance"], ["agent", "Sweep agent"], ["sources", "Sources"],
+  ["linear", "Linear"], ["schedule", "Schedule"], ["notifications", "Notifications"], ["tools", "Agent tools"],
+  ["start", "Repos and prompts"], ["updates", "Updates"]] as const;
+type SectionId = (typeof SETTINGS_SECTIONS)[number][0];
+
 export function settingsView(ctx: SettingsCtx): HTMLElement {
   if (!data && !loading && !loadError) void loadSettings().then(ctx.rerender);
   const head = pageHead("Settings", { sub: "Saved as you change them. Nothing here can send anything." });
@@ -185,27 +191,20 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
         }, "Try again"))
         : h("p", { class: "muted" }, "Loading…"));
   }
-  const sections: [string, string, () => HTMLElement][] = [
-    ["you", "You", () => youSection(ctx)],
-    ["appearance", "Appearance", () => appearance(ctx)],
-    ["agent", "Sweep agent", () => agentSection(ctx)],
-    ["sources", "Sources", () => sources(data!, ctx)],
-    ["linear", "Linear", () => linearSection(ctx)],
-    ["schedule", "Schedule", () => scheduleSection(data!.schedule, ctx)],
-    ["notifications", "Notifications", () => notificationsSection(ctx)],
-    ["tools", "Agent tools", () => toolsSection(ctx)],
-    ["start", "Repos and prompts", () => startSection(ctx)],
-    ["updates", "Updates", () => updatesSection(ctx)],
-  ];
+  const build: Record<SectionId, () => HTMLElement> = {
+    you: () => youSection(ctx), appearance: () => appearance(ctx), agent: () => agentSection(ctx), sources: () => sources(data!, ctx),
+    linear: () => linearSection(ctx), schedule: () => scheduleSection(data!.schedule, ctx), notifications: () => notificationsSection(ctx),
+    tools: () => toolsSection(ctx), start: () => startSection(ctx), updates: () => updatesSection(ctx),
+  };
   const toc = h("nav", { class: "set-toc", "aria-label": "Settings sections" },
-    ...sections.map(([id, label]) => h("button", {
+    ...SETTINGS_SECTIONS.map(([id, label]) => h("button", {
       type: "button", class: section === id ? "on" : "", "data-section": id, "data-focus": `section-${id}`,
       "aria-current": section === id ? "location" : null,
       onclick: () => scrollToSection(id),
     }, sectionIcon(id), label)));
   return h("div", { class: "settings" }, head,
     h("div", { class: "set-wrap" }, toc,
-      h("div", { class: "set-body" }, ...sections.map(([, , build]) => build()))));
+      h("div", { class: "set-body" }, ...SETTINGS_SECTIONS.map(([id]) => build[id]()))));
 }
 
 function sectionIcon(id: string): Node {
@@ -225,7 +224,8 @@ function sectionIcon(id: string): Node {
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
   return h("section", { class: "set-card", id: `set-${id}` },
     h("div", { class: "set-card-head" },
-      h("div", {}, h("h2", {}, sectionIcon(id), title), h("p", { class: "set-hint" }, hint)), right),
+      h("div", {}, h("h2", { tabindex: "-1", "data-focus": `section-head-${id}` }, sectionIcon(id), title),
+        h("p", { class: "set-hint" }, hint)), right),
     ...body);
 }
 
@@ -503,14 +503,18 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
   const d = data!.daylight;
   const loc = daylightLocation();
   const sun = sunTimes(new Date(), loc.lat, loc.lon);
-  const place = h("input", { type: "text", class: "set-input", value: d.place, placeholder: "Springfield, IL", "aria-label": "Place name" });
+  const typed = textDrafts.daylight;
+  // A new place gets its own coordinates at Save, so the old ones go.
+  const place = h("input", { type: "text", class: "set-input", value: typed ?? d.place, placeholder: "Springfield, IL", "aria-label": "Place name",
+    "data-edit": "daylight", oninput: () => { textDrafts.daylight = place.value; lat.value = lon.value = ""; } });
   const lat = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-90", max: "90",
-    value: d.latitude ?? "", placeholder: "39.78", "aria-label": "Latitude" });
+    value: (typed === undefined ? d.latitude : null) ?? "", placeholder: "39.78", "aria-label": "Latitude" });
   const lon = h("input", { type: "number", class: "set-input num", step: "0.01", min: "-180", max: "180",
-    value: d.longitude ?? "", placeholder: "-89.65", "aria-label": "Longitude" });
+    value: (typed === undefined ? d.longitude : null) ?? "", placeholder: "-89.65", "aria-label": "Longitude" });
   const num = (el: HTMLInputElement) => (el.value.trim() === "" ? null : Number(el.value));
   const apply = (s: AppSettings) => {
     const { latitude: la, longitude: lo, place: p } = s.daylight;
+    delete textDrafts.daylight;
     setDaylightLocation(la != null && lo != null ? { lat: la, lon: lo, place: p || `${la.toFixed(2)}, ${lo.toFixed(2)}` } : null);
     if (currentTheme() === "daylight") { applyTheme(); ctx.themeChanged(); }
   };
@@ -539,24 +543,24 @@ function daylightPlace(ctx: SettingsCtx): HTMLElement {
     h("div", { class: "set-row-inline" }, place, lat, lon, saveBtn, clear),
     h("div", { class: "set-sub" },
       loc.fromTimeZone ? `Now: ${loc.place}, from your Mac's time zone. ` : `Now: ${loc.place}. `,
-      sun ? `Sunrise ${clockText(sun.rise)} · sunset ${clockText(sun.set)} today.` : ""));
+      sun ? `Sunrise ${clockText(sun.rise)} · sunset ${clockText(sun.set)} today.` : ""),
+    h("div", { class: "set-sub" }, "Type a city and its state or country. For a smaller town, type its latitude and longitude too. "
+      + "The city list is from GeoNames (CC BY 4.0)."));
 }
 
 // ---- sweep agent --------------------------------------------------------------------------------
-function scrollToSection(id: string, focusHeading = false) {
+/** ``behavior``: "auto" when the page just opened, as its loads draw it again and that stops a smooth scroll. */
+export function scrollToSection(id: string, focusHeading = false, behavior: ScrollBehavior = "smooth") {
   section = id;
   const el = document.getElementById(`set-${id}`);
-  el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  el?.scrollIntoView({ behavior, block: "start" });
   document.querySelectorAll<HTMLElement>(".set-toc button").forEach((b) => {
     const on = b.dataset.section === id;
     b.classList.toggle("on", on);
     if (on) b.setAttribute("aria-current", "location");
     else b.removeAttribute("aria-current");
   });
-  if (focusHeading) {
-    const heading = el?.querySelector<HTMLElement>("h2");
-    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
-  }
+  if (focusHeading) el?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
 }
 
 const AGY_RECOMMENDED: [string, string][] = [

@@ -11,6 +11,13 @@ test("a name that starts with the text comes first, then a word that does, then 
   assert.deepEqual(filterGroups(groups, "lift", same), [["Open work", ["Lift v2", "Air lift", "Uplift", "Shoplift ops"]]]);
 });
 
+test("an ID typed in full comes before the longer IDs that start with it", () => {
+  const issues = [{ text: "ENG-10 Load the file" }, { text: "ENG-1 Rebin the grades" }, { text: "ENG-2 Follow up on ENG-1" }];
+  const found = (typed: string) => filterGroups([["Issues", issues]], typed, (i) => i.text).flatMap(([, items]) => items.map((i) => i.text.split(" ")[0]));
+  assert.deepEqual(found("eng-1"), ["ENG-1", "ENG-10", "ENG-2"]);
+  assert.deepEqual(found("rebin the"), ["ENG-1"]);
+});
+
 test("case and outer spaces do not count", () => {
   assert.deepEqual(filterGroups(groups, "  LIFT ", same), filterGroups(groups, "lift", same));
 });

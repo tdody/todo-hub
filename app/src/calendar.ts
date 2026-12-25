@@ -36,7 +36,7 @@ export interface CalendarCtx {
 let ctx: CalendarCtx;
 export function setupCalendar(c: CalendarCtx) { ctx = c; }
 
-type Side = "all" | "client" | "dev";
+type Side = "all" | "client" | "internal";
 const VIEW = "todohub.calendarView";     // "list" or "month", remembered on this Mac
 const WEEKS = 3;
 const st = {
@@ -203,7 +203,7 @@ function row(i: Issue, withDue: boolean): HTMLElement {
 }
 
 // ---- the page ---------------------------------------------------------------------------------
-/** "Calendar" with "31 due · 12 late"; All, Client and Dev; then the List / Month toggle and the filter. */
+/** "Calendar" with "31 due · 12 late"; All, Client and Internal; then the List / Month toggle and the filter. */
 export function calendarHead(filter: HTMLElement): HTMLElement {
   const all = ctx.issues();
   const late = (all ?? []).filter(isLate).length;
@@ -215,7 +215,7 @@ export function calendarHead(filter: HTMLElement): HTMLElement {
   const right = document.createDocumentFragment();
   right.append(h("span", { class: "segmented", role: "group", "aria-label": "View" }, seg(false, "List"), seg(true, "Month")), filter);
   const head = pageHead("Calendar", { label: "Show", right,
-    tabs: currentSides().client_side ? [tab("all", "All"), tab("client", "Client"), tab("dev", "Internal")] : undefined,
+    tabs: currentSides().client_side ? [tab("all", "All"), tab("client", "Client"), tab("internal", "Internal")] : undefined,
     sub: all ? `${all.length} due` : "" });
   if (late) head.querySelector(".page-sub")?.append(" · ", h("span", { class: "late" }, `${late} late`));
   return head;
@@ -233,7 +233,7 @@ export function calendarView(): HTMLElement {
   const ids = order().map((i) => i.id);
   const sel = ctx.selected();
   if (!ids.includes(sel ?? "")) {
-    // The selected issue left (closed, filtered out): the one after it, as Client and Dev do. Month
+    // The selected issue left (closed, filtered out): the one after it, as Client and Internal do. Month
     // selects nothing until you pick a chip.
     const at = lastOrder.indexOf(sel ?? "");
     const next = at < 0 ? undefined : [...lastOrder.slice(at + 1), ...lastOrder.slice(0, at).reverse()].find((id) => ids.includes(id));
@@ -340,7 +340,7 @@ function listView(): HTMLElement {
     strip(),
     h("div", { class: "cal-key muted small" },
       currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw" }), "Client") : "",
-      currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw dev" }), "Internal") : "",
+      currentSides().client_side ? h("span", {}, h("i", { class: "cal-sw internal" }), "Internal") : "",
       h("span", {}, h("i", { class: "cal-sw ring" }), "Selected or just moved"),
       h("span", {}, "Drag rows onto a day above or press ", h("kbd", {}, "["), " ", h("kbd", {}, "]"))),
     h("div", { class: "tl-grid ll-grid cal-cols" },
@@ -593,7 +593,7 @@ export function calendarKey(e: KeyboardEvent): boolean {
     case "1": case "2": case "3":
       if (menu || !currentSides().client_side) return false;
       api.count("key_calendar_side");
-      setSide((["all", "client", "dev"] as const)[Number(e.key) - 1]);
+      setSide((["all", "client", "internal"] as const)[Number(e.key) - 1]);
       break;
     case "Enter":
     case " ": {      // Month: the focused chip, else the selected one (Enter/Space on another control is the control's own)

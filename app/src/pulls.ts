@@ -26,8 +26,8 @@ export interface PullsCtx {
   /** Your open Linear issues: the one a branch or title names shows with its status and due date. */
   issues: () => Issue[];
   meta: () => Meta | null;
-  /** Open Client or Dev with the ``highlight`` issue selected in the reading pane. */
-  goTab: (tab: Issue["list"], highlight: string[]) => void;
+  /** Open Client or Internal with the ``highlight`` issue selected in the reading pane, or this tab. */
+  goTab: (tab: Issue["list"] | "pulls", highlight?: string[]) => void;
 }
 let ctx: PullsCtx;
 export function setupPulls(c: PullsCtx) {
@@ -323,8 +323,8 @@ function prRow(p: PullRequest, u: Unit, grp?: HTMLElement): HTMLElement[] {
     h("td", { class: "cm" }, commentsCell(p.comments, p.open_threads)),
     h("td", { class: "sz r c-size" }, `+${num(p.additions)} −${num(p.deletions)}`),
     h("td", { class: "up r", title: when(p.updated_at) }, ago(since(p.updated_at)),
-      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: st.sel === key ? "0" : "-1", "aria-keyshortcuts": "x",
-        "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (x). Nothing changes on GitHub.` },
+      showsHide() && h("button", { type: "button", class: "pr-hide", "data-act": "hide", tabindex: st.sel === key ? "0" : "-1", "aria-keyshortcuts": "h",
+        "aria-label": `Hide #${p.number} from ${SIDE_NAME[st.side]}`, title: `Hide from ${SIDE_NAME[st.side]} (h). Nothing changes on GitHub.` },
         icon("no"))));
   return open ? [row, detailRow(p, u)] : [row];
 }
@@ -521,7 +521,7 @@ function sections(us: Unit[]): Section[] {
   return [...byKey.values()].sort((a, b) => Number(!a.group) - Number(!b.group));
 }
 
-/** A section's heading, as in Client and Dev: the logo or initial, the name, what the section shows
+/** A section's heading, as in Client and Internal: the logo or initial, the name, what the section shows
  *  (not the grey rows that are there only for their stack), and a rule. A click folds the section. */
 function sectionHead(s: Section, span: number): HTMLElement {
   const ps = s.units.flatMap((u) => u.all.filter((p) => u.shown.has(p)));
@@ -595,7 +595,7 @@ function panel(): HTMLElement {
       : h("div", { class: "empty pr-empty" }, ...empty),
     hiddenList(),
     rows && h("p", { class: "pr-hint" }, kbd("j"), kbd("k"), " move · ", kbd("Space"), " opens or closes · ",
-      showsReview() && kbd("p"), showsReview() && " review · ", showsHide() && kbd("x"), showsHide() && " hide · ", kbd("o"), " GitHub · ",
+      showsReview() && kbd("p"), showsReview() && " review · ", showsHide() && kbd("h"), showsHide() && " hide · ", kbd("o"), " GitHub · ",
       showsPeriscope() && kbd("p"), showsPeriscope() && " periscope · ",
       kbd("l"), " Linear · ", side === "mine" && kbd("g"), side === "mine" && " groups · ",
       kbd("1"), "–", kbd(String(VIEWS[side].length)), " pick a view · ", kbd("?"), " all keys"));
@@ -885,6 +885,26 @@ function act(kind: string, p: PullRequest | undefined) {
   }
 }
 
+// For the command palette: the pull requests as last read, without the ones you hid; the selected row's, while the tab
+// shows; and the row's Copy branch name.
+export const listedPulls = (): PullRequest[] => (st.data ? [...st.data.mine, ...st.data.review, ...st.data.reviewed] : []);
+export const selectedPull = () => (root?.isConnected ? prOf(st.sel) : undefined);
+export const copyBranch = (p: PullRequest) => act("copy", p);
+
+/** Open the tab with ``p`` selected and opened, in a view that lists it, with no filter or fold that hides it. */
+export function showPull(p: PullRequest) {
+  const key = keyOf(p), base = rootOf(p), on = (list?: PullRequest[]) => !!list?.some((x) => keyOf(x) === key);
+  ctx.goTab("pulls");
+  filterInput.value = st.filter = "";
+  switchSide(on(st.data?.mine) ? "mine" : "review");
+  st.foldedStacks.delete(keyOf(base));
+  st.foldedSections.delete(groupKey(groupOf(base)));
+  if (p.stage === "draft") st.fold = true;
+  pickView(on(st.data?.reviewed) ? "reviewed" : "all");
+  if (st.open.has(key)) { st.sel = key; paint(); } else toggle(key);
+  queueMicrotask(() => focusSel());            // after the refocus that the page's new draw queued
+}
+
 /** Select the Claude on the PR's branch in periscope, or open the start popover under the opened row. It reads the
  *  Claudes first: one may have closed, or started, since the last read. */
 async function openInPeriscope(p: PullRequest) {
@@ -998,7 +1018,7 @@ export function pullsKey(e: KeyboardEvent): boolean {
       if (!showsReview()) return false;
       act("review", prOf(st.sel));
       return true;
-    case "x":
+    case "h":
       if (!showsHide()) return false;
       if (!e.repeat) act("hide", prOf(st.sel));      // holding the key must not hide the next rows too
       return true;

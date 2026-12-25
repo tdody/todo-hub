@@ -65,8 +65,8 @@ def _rate(approved: int, dropped: int) -> float | None:
 
 
 def by_list(items: list[dict], count) -> dict:
-    """``count`` of all ``items``, and of the ones of each list ("client" | "dev")."""
-    return {"all": count(items), **{name: count([i for i in items if i["list"] == name]) for name in ("client", "dev")}}
+    """``count`` of all ``items``, and of the ones of each list ("client" | "internal")."""
+    return {"all": count(items), **{name: count([i for i in items if i["list"] == name]) for name in ("client", "internal")}}
 
 
 def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = None) -> dict:
@@ -162,10 +162,10 @@ def last_touched(data: dict, before: datetime, me: str) -> list[dict]:
 
 
 def balance(completed: list[dict], weeks: int = 8, today: date | None = None, *, target: float | None) -> dict:
-    """``completed`` holds shaped issues with ``completed_at`` and ``list`` ("client" | "dev"). ``target``: the client
+    """``completed`` holds shaped issues with ``completed_at`` and ``list`` ("client" | "internal"). ``target``: the client
     share to aim for, or None for no target."""
     starts = week_starts(weeks, today)
-    counts: dict = defaultdict(lambda: {"client": 0, "dev": 0})
+    counts: dict = defaultdict(lambda: {"client": 0, "internal": 0})
     for i in completed:
         if not i.get("completed_at"):
             continue
@@ -175,7 +175,7 @@ def balance(completed: list[dict], weeks: int = 8, today: date | None = None, *,
     rows = []
     for wk in starts:
         c = counts[wk]
-        total = c["client"] + c["dev"]
+        total = c["client"] + c["internal"]
         rows.append({"week": wk.isoformat(), **c, "client_share": round(c["client"] / total, 3) if total else None})
     return {"weeks": rows, "target": target}
 
