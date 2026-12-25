@@ -72,6 +72,9 @@ export function stripIdentPrefix(title: string): string {
   return title.replace(IDENT_PREFIX_RE, "").trim();
 }
 
+/** The person in a "Waiting on Jordan: lead export" title, or null. */
+export const waitingOn = (title: string): string | null => title.trim().match(WAITING_RE)?.[1].trim() ?? null;
+
 /** Polite follow-up message for a Waiting-on or plain issue title. Copied, never sent. */
 export function nudgeForTitle(title: string): string {
   const clean = title.trim();

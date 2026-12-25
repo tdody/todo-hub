@@ -16,7 +16,7 @@ import {
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { countInsightsView, insightsKey, insightsView, invalidateInsights, showLog, showSweepHistory } from "./insights";
 import { SIGNAL_NAME } from "./insights-signals";
-import { copyBranch, countPullsView, listedPulls, loadPulls, pullsCount, pullsKey, pullsView, selectedPull, setupPulls, showPull } from "./pulls";
+import { copyBranch, countPullsView, listedPulls, loadPulls, pullsAwaitingReview, pullsCount, pullsKey, pullsView, selectedPull, setupPulls, showPull } from "./pulls";
 import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
@@ -32,6 +32,8 @@ import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
 import { lockIcon, membersText } from "./teams";
+import { byPerson, waitedDays, waitingRows } from "./waiting";
+import type { WaitingRow } from "./waiting";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, resetMissingLogos, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
 import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
@@ -51,7 +53,7 @@ import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
+import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "internal" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -139,6 +141,10 @@ const state = {
   wrapMoved: 0,                       // how many issues Wrap my day moved (⌘Z puts them back)
   nightAt: 0,                         // when Wrap my day opened the night cover (ms); 0 when it is closed
   nightFrom: 0,                       // the dusk's height then (px), which the cover opens from
+  waiting: null as Waiting | null,    // Today's Waiting view: what Linear knows about it
+  waitingOpen: false,
+  waitingByPerson: false,
+  waitingSel: null as string | null,
   todaySel: null as string | null,    // Today: the issue in the reading pane
   /** How Today orders the rows in each side, remembered on this Mac. */
   todaySort: todaySortPref(),
@@ -311,6 +317,7 @@ async function loadIssues() {
   state.issuesLoaded = true;
   void loadBlockers();
   void loadDoneThisWeek();
+  if (state.tab === "today") void loadWaiting();
 }
 
 /** After the lists, which do not wait for it. A failed read keeps the last ones. */
@@ -320,6 +327,15 @@ async function loadDoneThisWeek() {
   const changed = JSON.stringify(done) !== JSON.stringify(state.doneThisWeek);
   state.doneThisWeek = done;
   if (changed && !editing()) render();
+}
+
+/** For the Waiting view, when Today shows. A failed read keeps the last one. */
+async function loadWaiting() {
+  const read = await api.waiting().catch(() => null);
+  if (!read) return;
+  const changed = JSON.stringify(read) !== JSON.stringify(state.waiting);
+  state.waiting = read;
+  if (changed && state.tab === "today" && !editing()) render();
 }
 
 const isYours = (id: string) => [...state.issues, ...state.doneThisWeek].some((i) => i.id === id);
@@ -3860,7 +3876,7 @@ function fitFor(minutes: number, agenda: AgendaEvent[] | null, day?: string) {
 }
 
 function actButton(label: string, key: string, run: (btn: HTMLButtonElement) => void, primary = false): HTMLElement {
-  return h("button", { class: primary ? "primary td-btn" : "td-btn", "data-focus": `act-${state.todaySel}-${key}`,
+  return h("button", { class: primary ? "primary td-btn" : "td-btn", "data-focus": `act-${state.waitingOpen ? state.waitingSel : state.todaySel}-${key}`,
     onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) },
     label, h("kbd", {}, key));
 }
@@ -3924,7 +3940,7 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
     fit ? h("div", { class: `td-fit n${fit.over ? " over" : ""}` }, fit.text,
       h("span", { class: "bar", role: "img", "aria-label": `${pick!.minutes} of the free minutes` }, h("i", { style: `width: ${fit.pct}%` }))) : "",
     h("div", { class: "td-acts" },
-      waiting ? actButton("Copy nudge", "n", () => void copyDraft(i, nudgeText(i), false), true) : "",
+      waiting ? actButton("Copy nudge", "n", () => void copyNudge(nudgeText(i)), true) : "",
       actButton("Mark done", "⌘↵", () => void markDone(i, ctx), !waiting),
       block,
       actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", () => void moveToTomorrow(i, false))),
@@ -3949,7 +3965,7 @@ function wrapStage(i: Issue, ctx: TodayCtx): Child[] {
     close: (p) => actButton("Mark done", "⌘↵", () => void markDone(i, ctx), p),
     carry: (p) => actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", () => void moveToTomorrow(i, true), p),
     move: (p) => actButton(`Set due ${shortDay(a!.move_to!)}`, "⇧D", () => void setClaudeDate(i, a!.move_to!), p),
-    ask: (p) => actButton("Copy message", "n", () => void copyDraft(i, a!.message ?? "", true), p),
+    ask: (p) => actButton("Copy message", "n", () => void copyMessage(i, a!.message ?? ""), p),
   };
   return [
     stageTop(i, ""),
@@ -3972,7 +3988,7 @@ function offStage(i: Issue, ctx: TodayCtx): Child[] {
   const step = !a || decided ? ""
     : a.action === "move" ? actButton(`Set due ${shortDay(a.move_to!)}`, "⇧D", () => void setClaudeDate(i, a.move_to!), true)
     : a.action === "clear_date" ? actButton("Clear the date", "⇧D", () => void setClaudeDate(i, null), true)
-    : actButton("Copy message", "n", () => void copyDraft(i, a.message ?? "", true), true);
+    : actButton("Copy message", "n", () => void copyMessage(i, a.message ?? ""), true);
   const fit = pick?.minutes ? fitFor(pick.minutes, b.agenda, b.day) : null;
   return [
     stageTop(i, a ? h("span", { class: "late" }, "not on Today") : `${agentName()}'s pick, not on Today`),
@@ -3986,6 +4002,13 @@ function offStage(i: Issue, ctx: TodayCtx): Child[] {
   ];
 }
 
+/** The sub-issue of ``i`` that is open in its place, if one is. */
+function subStage(i: Issue): HTMLElement | null {
+  const { issue: sub, back } = paneView(i);
+  return back && h("article", { class: "td-st", "aria-label": sub.identifier },
+    backLine(back), stageTop(sub, ""), titleField(sub, "h2"), ...stageBody(sub, state.today.some((t) => t.issue_id === sub.id)));
+}
+
 function todayStage(ctx: TodayCtx): HTMLElement {
   const i = ctx.sel;
   if (!i) {
@@ -3996,11 +4019,8 @@ function todayStage(ctx: TodayCtx): HTMLElement {
             currentSides().weekly_checkin && ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
         : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`} The wrap-up comes in with ${wrapupSweepLabel()}.`)])));
   }
-  const { issue: sub, back } = paneView(i);
-  if (back) {
-    return h("article", { class: "td-st", "aria-label": sub.identifier },
-      backLine(back), stageTop(sub, ""), titleField(sub, "h2"), ...stageBody(sub, state.today.some((t) => t.issue_id === sub.id)));
-  }
+  const sub = subStage(i);
+  if (sub) return sub;
   const body = ctx.off.includes(i) ? offStage(i, ctx) : ctx.moment === "wrapup" ? wrapStage(i, ctx) : focusStage(i, ctx);
   return h("article", { class: "td-st", "aria-label": i.identifier }, ...body);
 }
@@ -4075,14 +4095,21 @@ async function setClaudeDate(i: Issue, due: string | null) {
   await editIssue(i, { due_date: due }, true, "set_claude_date");
 }
 
-async function copyDraft(i: Issue, text: string, decides: boolean) {
+async function copyNudge(text: string) {
   if (!(await copyText(text))) { toast("Couldn't copy the message", undefined, true); return; }
-  api.count(decides ? "copy_message" : "copy_nudge");
-  if (decides && state.brief) {
+  api.count("copy_nudge");
+  toast("Nudge copied. Paste it where you talk to them.");
+}
+
+/** The wrap-up's message: the copy is the issue's step, so the next issue shows. */
+async function copyMessage(i: Issue, text: string) {
+  if (!(await copyText(text))) { toast("Couldn't copy the message", undefined, true); return; }
+  api.count("copy_message");
+  if (state.brief) {
     savePref(COPIED, [state.brief.day, ...copiedIds(state.brief), i.id].join(" "));
     selectAfter(i, todayCtx(state.brief));
   }
-  toast(decides ? "Message copied. Paste it where you talk to them." : "Nudge copied. Paste it where you talk to them.");
+  toast("Message copied. Paste it where you talk to them.");
   render();
 }
 
@@ -4105,10 +4132,11 @@ async function addToToday(i: Issue) {
 }
 
 /** Today's keys: j / k (↑ ↓) select, ⌘↵ done, m move to tomorrow, b block time, n copy the nudge or
- *  message, d Claude's date, a add to Today, o open in Linear; on the cover, x checks and ↵ starts. */
+ *  message (Waiting has its own: waitingKey), d Claude's date, a add to Today, o open in Linear; on the cover, x checks and ↵ starts. */
 function todayKey(e: KeyboardEvent): boolean {
   const b = state.brief;
   if (!b || !state.issuesLoaded) return false;
+  if (state.waitingOpen) return waitingKey(e, b);
   if (todayMoment(b) === "cover") {
     const pk = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>(".pk");
     const free = !document.activeElement || document.activeElement === document.body;
@@ -4134,6 +4162,11 @@ function todayKey(e: KeyboardEvent): boolean {
   if (e.key === "w" && todayMoment(b) === "wrapup" && !wrapTime(b)) { e.preventDefault(); wrapMyDay(b); return true; }
   if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); stepTodaySel(1); return true; }
   if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); stepTodaySel(-1); return true; }
+  return stageKey(e);
+}
+
+/** A key that a button of the selected item shows. */
+function stageKey(e: KeyboardEvent): boolean {
   const key = e.shiftKey ? `⇧${e.key.toUpperCase()}` : e.key.toLowerCase();      // as the buttons write it
   if (!["⇧M", "b", "n", "⇧D", "a", "o"].includes(key)) return false;
   const button = [...document.querySelectorAll<HTMLButtonElement>(".td-st .td-btn, .td-st .td-open")]
@@ -4147,11 +4180,122 @@ function todayKey(e: KeyboardEvent): boolean {
 const countTodaySort = () => api.count(state.todaySort === "clientOrProject" ? "today_client_or_project" : `today_${state.todaySort}`);
 
 function setTodaySort(sort: TodaySort) {
+  state.waitingOpen = false;
   state.todaySort = sort;
   countTodaySort();
   savePref(TODAY_SORT, sort);
   render();
   document.querySelector(".td-row.sel")?.scrollIntoView({ block: "nearest" });    // the order changed
+}
+
+// ---- the Waiting view ------------------------------------------------------------------------------
+function showWaiting() {
+  state.waitingOpen = true;
+  api.count("today_waiting");
+  render();
+}
+
+function groupWaiting(byPerson: boolean) {
+  state.waitingByPerson = byPerson;
+  render();
+  focusSelectedRow();
+}
+
+const waitingList = (b: Brief) =>
+  waitingRows(state.issues.filter((i) => isOpen(i) && isWaiting(i, b)), state.waiting, tabShown("pulls") ? pullsAwaitingReview() : []);
+
+/** The groups that show, their rows in order, and the selected one. */
+function waitingCtx(b: Brief) {
+  const rows = waitingList(b);
+  const groups = state.waitingByPerson ? byPerson(rows) : [[null, rows] as [null, WaitingRow[]]];
+  const order = groups.flatMap(([, rs]) => rs);
+  return { groups, order, sel: order.find((r) => r.id === state.waitingSel) ?? order[0] };
+}
+
+function selectWaiting(r: WaitingRow) {
+  state.waitingSel = r.id;
+  if (r.issue) markOpened(r.id);
+  render();
+  focusSelectedRow();
+}
+
+async function markWaitingDone(r: WaitingRow, b: Brief) {
+  const { order } = waitingCtx(b), at = order.findIndex((x) => x.id === r.id);
+  state.waitingSel = (order[at + 1] ?? order[at - 1])?.id ?? null;
+  await completeIssue(r.issue!);
+  focusSelectedRow();
+}
+
+function waitingKey(e: KeyboardEvent, b: Brief): boolean {
+  const { order, sel } = waitingCtx(b);
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    if (!sel?.issue || isSubOpen()) return false;
+    e.preventDefault();
+    void markWaitingDone(sel, b);
+    return true;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  const by = ["j", "ArrowDown"].includes(e.key) ? 1 : ["k", "ArrowUp"].includes(e.key) ? -1 : 0;
+  if (!by) return stageKey(e);
+  e.preventDefault();
+  if (sel) selectWaiting(order[Math.max(0, Math.min(order.length - 1, order.indexOf(sel) + by))]);
+  return true;
+}
+
+function waitingRow(r: WaitingRow, on: boolean): HTMLElement {
+  const days = waitedDays(r), today = localToday();
+  const bits: Child[] = [
+    state.waitingByPerson ? "" : r.person ?? "Nobody named",
+    r.ref,
+    days === null ? "" : h("span", { class: days >= 2 ? "soon" : "" }, days ? plural(days, "day") : "under a day"),
+    !r.due ? "" : r.due > today ? `follow up ${dateText(r.due)}`
+      : h("span", { class: "soon" }, r.due === today ? "follow up today" : `follow-up was ${dateText(r.due)}`),
+  ].filter((x) => x !== "");
+  return h("button", { class: `tl-item td-row${on ? " sel" : ""}`, "aria-current": String(on), "data-focus": `td-row-${r.id}`, onclick: () => selectWaiting(r) },
+    taskAvatar(r.client, r.category, "sm"),
+    h("span", { class: "tl-body" }, h("span", { class: "tl-title" }, r.title),
+      h("span", { class: "tl-meta" }, ...bits.flatMap((x, n) => (n ? [" · ", x] : [x])))));
+}
+
+function waitingStage(r: WaitingRow, b: Brief): HTMLElement {
+  const i = r.issue, days = waitedDays(r);
+  const from = r.since && isoDay(new Date(r.since));
+  const since = from ? ` since ${from === localToday() ? "today" : dateText(from)}${days ? ` (${plural(days, "day")})` : ""}` : "";
+  return (i && subStage(i)) || h("article", { class: "td-st", "aria-label": r.ref },
+    i ? stageTop(i, "") : h("div", { class: "td-top" }, link(r.ref, r.url, "ident"),
+      h("button", { class: "td-open", "data-focus": `open-${r.id}`, onclick: () => void openUrl(r.url) }, `Open in ${r.on}`, h("kbd", {}, "o"))),
+    i ? titleField(i, "h2") : h("h2", {}, r.title),
+    h("p", { class: "td-why" }, r.person ? `Waiting on ${r.person}${since}.` : `Waiting${since}. To name the person, start the title with "Waiting on Sam:".`),
+    draftBox(r.nudge, "A nudge to send"),
+    h("div", { class: "td-acts" },
+      actButton("Copy nudge", "n", () => void copyNudge(r.nudge), true),
+      i ? actButton("Mark done", "⌘↵", () => void markWaitingDone(r, b)) : ""),
+    ...(i ? stageBody(i, state.today.some((t) => t.issue_id === i.id)) : []));
+}
+
+/** The work that waits on another person: a view of Today, in place of the day's list. */
+function waitingView(b: Brief): HTMLElement {
+  const { groups, sel } = waitingCtx(b);
+  if (!sel) {
+    return h("div", { class: "td-empty" }, h("div", { class: "td-clear" }, h("h2", {}, "Nothing waits on another person."),
+      h("p", {}, `Your issues in ${b.waiting_state}, the issues that you delegate${tabShown("pulls") ? " and your pull requests that wait on a review" : ""} show here.`)));
+  }
+  state.waitingSel = sel.id;
+  return h("div", { class: "td-cols" },
+    h("div", { class: "td-q" }, h("div", { class: "td-qp", "aria-label": "Waiting" }, ...groups.map(([person, rows]) =>
+      h("section", { class: "ll-group" },
+        state.waitingByPerson ? h("h2", {}, h("span", { class: "ll-name" }, person ?? "Nobody named"), headSummary([String(rows.length)]),
+          h("span", { class: "ll-rule", "aria-hidden": "true" })) : "",
+        ...rows.map((r) => waitingRow(r, r === sel)))))),
+    waitingStage(sel, b));
+}
+
+/** "Group: None | Person"; v does the same. */
+function waitingGroupControl(): HTMLElement {
+  const seg = (on: boolean, label: string) => h("button", { type: "button", class: `seg${state.waitingByPerson === on ? " on" : ""}`,
+    "data-focus": `waiting-group-${on}`, "aria-pressed": String(state.waitingByPerson === on), "aria-keyshortcuts": "v", onclick: () => groupWaiting(on) }, label);
+  return h("span", { class: "pr-group" }, h("span", { class: "pr-group-l", "aria-hidden": "true" }, "Group"),
+    h("span", { class: "segmented", role: "group", "aria-label": "Group by" }, seg(false, "None"), seg(true, "Person")));
 }
 
 function todayView(): HTMLElement {
@@ -4165,13 +4309,16 @@ function todayView(): HTMLElement {
       ? h("div", { class: "banner error", role: "alert" }, `Couldn't load Today: ${state.briefError} `, tryAgain())
       : loading());
   }
+  const head = pageHead("Today", { sub, label: "Today view",
+    tabs: [...TODAY_SORTS.map(([id, label]) => ({ id, label, on: !state.waitingOpen && state.todaySort === id, select: () => setTodaySort(id) })),
+      { id: "waiting", label: "Waiting", on: state.waitingOpen, count: waitingList(b).length || undefined, select: showWaiting }],
+    right: state.waitingOpen ? waitingGroupControl() : "" });
+  if (state.waitingOpen) return h("div", { class: "td" }, head, waitingView(b));
   const ctx = todayCtx(b);
   if (ctx.moment === "cover") {
     return h("div", { class: "td" }, plainHead, coverView(b, false));
   }
   if (nightOpen(b)) return h("div", { class: "td" }, plainHead, nightView(ctx));
-  const head = pageHead("Today", { sub, label: "Sort by",
-    tabs: TODAY_SORTS.map(([id, label]) => ({ id, label, on: state.todaySort === id, select: () => setTodaySort(id) })) });
   const rising = !!state.planRiseAt && Date.now() - state.planRiseAt < RISE_MS;
   const sun = sunState();
   const sky = ctx.moment === "wrapup" ? duskView(ctx)
@@ -4764,6 +4911,8 @@ function goTab(id: Tab, highlight: string[] = []) {
   state.displayOpen = false;
   forgetStart();
   state.tab = id;
+  if (changed) state.waitingOpen = false;
+  if (changed && id === "today") void loadWaiting();
   if (changed) countPage();
   state.highlight = new Set(highlight);
   state.highlightAt = Date.now();
@@ -5192,7 +5341,7 @@ setupCalendar({
   },
 });
 setupPulls({
-  rerender: () => { if (state.tab === "pulls" && !editing()) render(); else { renderHeader(); refreshPalette(); } },
+  rerender: () => { if ((state.tab === "pulls" || state.tab === "today") && !editing()) render(); else { renderHeader(); refreshPalette(); } },
   toast: (m) => void toast(m),
   offerUndo,
   issues: () => state.issues,
@@ -5415,7 +5564,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["n · ⇧D · a · o", () => `Copy message · ${agentName()}'s due date · add to Today · open in Linear`],
       ["x · ↵", "Morning cover: check suggestion · start day"],
       ["w", "Evening wrap-up: move open items to next day"],
-      ["v", "Cycle sort (urgency → status → client/project)"],
+      ["v", "Cycle sort (urgency → status → client/project) · in Waiting, group by person"],
     ],
   },
   {
@@ -5555,6 +5704,7 @@ function paletteGroups(): Groups<PaletteItem> {
     ]],
     ["Pages", [
       ...TAB_ORDER.filter(tabShown).map((id) => ({ text: TAB_NAME[id], key: tabKey(id), run: go(() => goTab(id)) })),
+      { text: "Waiting", note: "Today", run: go(() => { goTab("today"); showWaiting(); }) },
       ...SETTINGS_SECTIONS.map(([id, name]) => ({ text: `Settings → ${name}`, run: () => { goTab("settings"); scrollToSection(id, true, "auto"); } })),
     ]],
     ["Clients", clients.map((c) => ({ text: c.name, note: `${c.open} open`, run: go(() => pickClient(c.name)) }))],
@@ -5775,6 +5925,8 @@ function pressKey(e: KeyboardEvent): true | void {
         if (cfg.subGroup === cfg.group) cfg.subGroup = "none";
         saveDisplay(sec);
         render();
+      } else if (state.tab === "today" && state.waitingOpen) {
+        groupWaiting(!state.waitingByPerson);
       } else if (state.tab === "today") {
         const at = TODAY_SORTS.findIndex(([id]) => id === state.todaySort);
         setTodaySort(TODAY_SORTS[(at + 1) % TODAY_SORTS.length][0]);

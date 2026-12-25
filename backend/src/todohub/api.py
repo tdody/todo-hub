@@ -1909,6 +1909,25 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise
         return sorted(done, key=lambda i: i["completed_at"] or "", reverse=True)
 
+    @app.get("/api/waiting", dependencies=auth)
+    def waiting() -> dict:
+        """What the Waiting view needs beside your open issues: since when each of yours waits, by its id, and the open
+        issues that you delegated, each with the teammate and the date you delegated it."""
+        given = db.delegated()
+        numbers: dict[str, list[int]] = {}
+        for identifier in given:
+            team_key, number = identifier.rsplit("-", 1)
+            numbers.setdefault(team_key, []).append(int(number))
+        try:
+            since, found = linear_call(lambda l: (l.waiting_since(settings.waiting_state), [
+                i for team_key, wanted in numbers.items() for i in l.issues_numbered(team_key, wanted)]))
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No waiting issues from Linear: %s", exc.detail)
+            raise
+        return {"since": since, "delegated": [
+            {**i, "delegate": given[i["identifier"]]["delegate"], "delegated_at": given[i["identifier"]]["decided_at"]}
+            for i in shape_issues(found) if i["state"]["type"] not in ("completed", "canceled", "duplicate")]}
+
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 
     @app.get("/api/linear-image", dependencies=auth)

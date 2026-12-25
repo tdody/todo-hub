@@ -13,7 +13,8 @@ export const USAGE_EVENTS = [
   "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied", "key_inbox_select", "key_inbox_copy",
   "key_inbox_title", "key_inbox_client", "key_inbox_project",
   // Today
-  "today_urgency", "today_status", "today_client_or_project", "start_day", "wrap_day", "replan", "renote", "rewrap",
+  "today_urgency", "today_status", "today_client_or_project", "today_waiting", "start_day", "wrap_day", "replan", "renote",
+  "rewrap",
   "add_to_today", "remove_from_today", "mark_done", "block_time", "block_free_slots", "move_to_tomorrow", "set_claude_date",
   "copy_nudge", "copy_message", "balance", "weekly_checkin", "copy_weekly_checkin", "save_hours", "key_today_move",
   "key_today_check", "key_today_start", "key_today_done", "key_today_tomorrow", "key_today_block", "key_today_copy",

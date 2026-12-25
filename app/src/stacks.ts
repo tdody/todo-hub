@@ -82,6 +82,8 @@ export function stepOf(p: PullRequest): Step {
   const who = asked.map((r) => r.login).join(", "), days = waitDays(p);
   return days >= 2 ? STEP(`Waiting on ${who} · ${days} days`, "amb", 5, true) : STEP(`Waiting on ${who}`, "mute", 9, false);
 }
+/** Its next step waits on a reviewer. */
+export const awaitsReview = (p: PullRequest) => stepOf(p).label.startsWith("Waiting on ");
 export const needsYou = (p: PullRequest) => stepOf(p).needs;
 export const isReady = (p: PullRequest) => p.stage === "approved" && p.ci.state === "passing" && !p.conflicts && !under(p);
 

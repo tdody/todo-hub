@@ -51,6 +51,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - **Undo** (**⌘Z**) reverses the last actions.
 - **Today:** your list for the day.
   - The tabs under the title (or **v**), as in Client and Internal, sort each side **By urgency**, **By status**, or **By client or project**. Each row shows its status, and **High** or **Urgent**.
+  - The **Waiting** tab lists the work that waits on another person, the oldest first: your issues in the waiting status, the issues that you delegated, and your pull requests that wait on a review. **Copy nudge** (**n**) copies a message for that person. TodoHub does not send it.
   - Add an issue, and your open sub-issues of it come too. Take it off, or move it to the next day, and they go with it. A sub-issue sits under its parent when both are on Today.
   - In the morning, Claude suggests a plan. Tick what you take on, then click **Start my day**.
   - During the day, the list shows what is late and due. Claude writes a short note at midday.

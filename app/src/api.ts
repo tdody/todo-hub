@@ -666,6 +666,11 @@ export interface SignalRate {
   drop_reasons: Record<string, number>;
 }
 
+export interface Waiting {
+  since: Record<string, string>;                                      // your issues in the waiting status, by id
+  delegated: (Issue & { delegate: string; delegated_at: string })[];  // the open issues you gave to a teammate
+}
+
 export interface ApprovalStats {
   weeks: { week: string; sources: Record<string, RateCell>; missed: Record<string, number> }[];
   drop_reasons: Record<string, number>;
@@ -1031,6 +1036,7 @@ export const api = {
   undo: (id: number) =>
     call<{ candidate: Candidate; warnings: string[]; kept_label: string | null }>("POST", `/api/candidates/${id}/undo`),
   issues: () => call<Issue[]>("GET", "/api/issues"),
+  waiting: () => call<Waiting>("GET", "/api/waiting"),
   doneThisWeek: () => call<Issue[]>("GET", "/api/issues/done-this-week"),
   /** By the id of your issue; one with no open blocker is not in it. */
   blockers: () => call<Record<string, Blocker[]>>("GET", "/api/blockers"),

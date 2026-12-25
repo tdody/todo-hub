@@ -787,6 +787,13 @@ class DB:
                 (*sources, since_iso, limit)).fetchall()
         return [dict(r) for r in rows]
 
+    def delegated(self) -> dict[str, dict]:
+        """The issues that you gave to a teammate from a card, by identifier: {delegate, decided_at}."""
+        with self.connect() as c:
+            rows = c.execute("SELECT linear_identifier, delegate, decided_at FROM candidates WHERE status = 'approved' "
+                             "AND delegate IS NOT NULL AND linear_identifier IS NOT NULL").fetchall()
+        return {r["linear_identifier"]: {"delegate": r["delegate"], "decided_at": r["decided_at"]} for r in rows}
+
     def categories_by_identifier(self) -> dict[str, str]:
         """Task type of each Linear issue with an approved card, so lists show the same icon. A merge gives an issue
         another card: the latest approval wins. Action cards (close, comment, stale, followup) never overwrite it."""
