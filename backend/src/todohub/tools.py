@@ -740,7 +740,7 @@ def report_wrapup(db: DB, run_id: int | None, *, day: str, summary: str, items: 
             "week": week, "through": when.isoformat(), "made_at": made, "run_id": run_id, "work": work,
             "next_week": next_week, "review": review, "health": health,
         }
-        db.set_meta("checkins", {w: checkins[w] for w in sorted(checkins)[-4:]})
+        db.set_meta("checkins", {w: checkins[w] for w in sorted(checkins)[-14:]})     # a quarter, for its wrap-up
     return {"status": "recorded", "items": len(rows), "work_groups": len(work)}
 
 

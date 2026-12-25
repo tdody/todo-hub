@@ -215,6 +215,8 @@ export interface Brief {
   next_today: string[];
   /** This week's weekly check-in draft, rebuilt by each wrap-up when enabled; null otherwise. */
   checkin: Checkin | null;
+  /** In the last 2 weeks of a quarter, with Weekly check-in on. */
+  mission_wrapup: MissionWrapup | null;
 }
 
 /** GET /api/yesterday: the morning cover's moons, oldest touch first. */
@@ -243,6 +245,19 @@ export interface Checkin {
   next_week: string[];
   review: string[];
   health: { mission: string; status: "on_track" | "at_risk" | "off_track"; why: string }[];
+}
+
+export interface MissionDraft {
+  quarter: string;
+  made_at: string;
+  missions: { mission: string; items: string[] }[];
+  /** The link of each closed issue that the draft names. */
+  links: Record<string, string>;
+}
+
+export interface MissionWrapup {
+  quarter: string;
+  draft: MissionDraft | null;
 }
 
 /** Claude's text marks each issue it names as `[label](ENG-123)`; the app shows those as chips. */
@@ -979,6 +994,8 @@ export interface PresetValue {
 }
 
 export const api = {
+  /** The deliverables of the quarter, from one run of under a minute. */
+  draftMissionWrapup: () => call<MissionDraft>("POST", "/api/mission-wrapup"),
   exportPreset: () => call<{ path: string; values: PresetValue[] }>("POST", "/api/settings/preset/export"),
   /** What the preset changes; ``apply`` saves the changes. */
   importPreset: (preset: unknown, apply: boolean) =>

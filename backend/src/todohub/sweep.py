@@ -716,6 +716,13 @@ def one_off_command(settings: Settings, prompt: str, allowed: list[str], max_tur
     ])
 
 
+def text_command(settings: Settings, prompt: str, model: str) -> list[str]:
+    """A one-off run that only writes text: one turn, with no tools."""
+    # --strict-mcp-config with no --mcp-config loads no MCP server, and --tools "" removes the built-in tools.
+    return [settings.claude_path, "-p", prompt, *hardening_flags(settings), "--strict-mcp-config",
+            "--output-format", "json", "--model", model, "--max-turns", "1", "--tools", ""]
+
+
 def deny_tools_not_allowed(settings: Settings, cmd: list[str]) -> list[str]:
     """With restricted off, an allow rule in ~/.claude/settings.json can let any tool through. So a
     start-up check (a few seconds, no model call) lists the run's MCP tools, and ``cmd`` also denies each

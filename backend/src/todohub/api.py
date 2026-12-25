@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import agents, calendar_block, digest, handled, hours
+from . import agents, calendar_block, digest, handled, hours, mission_wrapup
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, places, preset, pulls, report, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
@@ -2679,7 +2679,29 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "wrapup_run": todays_run("wrapup"),
             "checkin": ((db.get_meta("checkins", {}) or {}).get(stats.week_start(date.fromisoformat(day)).isoformat())
                         if settings.weekly_checkin else None),
+            "mission_wrapup": mission_wrapup_state(date.fromisoformat(day)),
         }
+
+    def mission_wrapup_state(today: date) -> dict | None:
+        """The quarter to wrap up and its draft, in the last 2 weeks of the quarter with Weekly check-in on."""
+        if not settings.weekly_checkin or not mission_wrapup.is_quarter_end(today):
+            return None
+        quarter = mission_wrapup.quarter_name(mission_wrapup.quarter_start(today))
+        saved = db.get_meta("mission_wrapup") or {}
+        return {"quarter": quarter, "draft": saved if saved.get("quarter") == quarter else None}
+
+    @app.post("/api/mission-wrapup", dependencies=auth)
+    def draft_mission_wrapup() -> dict:
+        """Ask Claude for the deliverables of the quarter (a run of its own, under a minute), and return the draft."""
+        clear_stale()
+        run = db.latest_run("mission_wrapup")
+        if run and run["status"] == "running":
+            raise HTTPException(409, f"{settings.agent_short_name} is already writing it. Open this again in a minute.")
+        ctx = linear_call(lambda l: mission_wrapup.gather(l, settings, db, date.fromisoformat(today_str())))
+        try:
+            return mission_wrapup.draft(settings, db, ctx, User.saved(settings, db).first_name)
+        except agents.AgentError as exc:
+            raise HTTPException(502, str(exc))
 
     @app.get("/api/yesterday", dependencies=auth)
     def yesterday() -> dict:
