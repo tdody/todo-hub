@@ -27,7 +27,8 @@ import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
 import { nudgeForTitle, recommendedStaleAction, STALE_ACTIONS, staleActionLabel, staleChipText, staleNudge, staleOutcomeText, stripIdentPrefix, suggestedLowerPriority } from "./stale";
 import type { StaleAction } from "./stale";
-import { byMeeting, meetingName } from "./meetings";
+import { byMeeting, inboxGroups, meetingId, meetingName } from "./meetings";
+import type { InboxGroup } from "./meetings";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
@@ -54,7 +55,7 @@ import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
+import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Recap, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "internal" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -105,6 +106,9 @@ const state = {
   showDecided: false,
   decided: null as { days: number; more: boolean; items: DecidedItem[] } | null,
   decidedShown: DECIDED_PAGE,
+  recaps: [] as Recap[],
+  recapOpen: null as string | null,   // the meeting whose recap the Inbox pane shows
+  recapEdits: new Map<string, string>(),
   mutes: [] as MuteRule[],
   showMutes: false,
   selected: new Set<number>(),
@@ -299,8 +303,9 @@ function fail(e: unknown) {
 
 // ---- data -----------------------------------------------------------------------------------
 async function loadCandidates() {
-  const [pending, mutes, decided] = await Promise.all([api.candidates(),
-    api.mutes().catch(() => state.mutes), api.decided().catch(() => state.decided)]);
+  const [pending, mutes, decided, recaps] = await Promise.all([api.candidates(),
+    api.mutes().catch(() => state.mutes), api.decided().catch(() => state.decided), api.recaps().catch(() => state.recaps)]);
+  state.recaps = recaps;
   state.decided = decided;
   state.candidates = byMeeting(pending).flat();
   state.mutes = mutes;
@@ -1357,6 +1362,7 @@ async function restoreDecided(i: DecidedItem) {
     await loadCandidates();
     goTab("inbox");
     state.focus = i.id;
+    state.recapOpen = null;
     render();
     offerUndo(`"${i.title}" is back in the Inbox`, `"${i.title}" ${i.replied ? "marked as replied" : "dropped"} again`, async () => {
       await (i.replied ? api.replied(i.id) : api.drop(i.id, i.drop_reason ?? "other", i.drop_note));
@@ -2275,9 +2281,23 @@ function candidateCardBody(c: Candidate): HTMLElement {
   );
 }
 
-function inboxView(): HTMLElement {
+/** The Inbox list: the cards that the filter shows, each meeting with its recap. */
+function inboxList(): InboxGroup<Candidate>[] {
   const items = state.candidates.filter(matches);
-  if (!items.length) {
+  const has = (cards: Candidate[], r: Recap) => cards.some((c) => meetingId(c) === r.meeting_id);
+  return inboxGroups(items, state.recaps.filter((r) => has(items, r) || (!has(state.candidates, r) && matches(r))));
+}
+
+/** The recap in the pane: the one you opened, or the first one when the list has no cards. */
+function shownRecap(groups: InboxGroup<Candidate>[]): Recap | undefined {
+  const recaps = groups.flatMap((g) => g.recap ?? []);
+  return recaps.find((r) => r.meeting_id === state.recapOpen) ?? (groups.some((g) => g.cards.length) ? undefined : recaps[0]);
+}
+
+function inboxView(): HTMLElement {
+  const groups = inboxList();
+  const items = groups.flatMap((g) => g.cards);
+  if (!groups.length) {
     if (!state.run.week_cost) return loading("Loading…");      // each reply about the latest sweep has it
     const next = nextSweep();
     return h("div", {},
@@ -2289,32 +2309,104 @@ function inboxView(): HTMLElement {
   // List on the left, the selected candidate in full on the right (like the Today list). After a
   // decision the next one in the list is selected.
   let at = items.findIndex((c) => c.id === state.focus);
-  if (at < 0) {
+  if (at < 0 && items.length) {
     at = Math.min(inboxLastIdx, items.length - 1);
     state.focus = items[at].id;
   }
-  inboxLastIdx = at;
-  const sel = items[at];
+  inboxLastIdx = Math.max(at, 0);
+  const recap = shownRecap(groups);
+  const sel = recap ? null : items[at].id;
   return h("div", {}, handledBanner(), closeAllBanner(), bulkBar(),
     h("div", { class: "ib" },
       h("div", { class: `ib-list${state.selected.size ? " selecting" : ""}`, role: "listbox", "aria-label": "Inbox" },
-        ...byMeeting(items).map((g) => g.length > 1 ? inboxMeeting(g, sel.id) : inboxItem(g[0], g[0].id === sel.id))),
-      h("div", { class: "ib-pane" }, candidateCard(sel))),
+        ...groups.map((g) => g.recap || g.cards.length > 1 ? inboxMeeting(g, sel, recap) : inboxItem(g.cards[0], g.cards[0].id === sel))),
+      h("div", { class: "ib-pane" }, recap ? recapPane(recap) : candidateCard(items[at]))),
     mutedList(), decidedList());
 }
 
 let inboxLastIdx = 0;
 
-/** Two or more cards of one Grain meeting: its name, Select all, then the cards. */
-function inboxMeeting(cards: Candidate[], sel: number): HTMLElement {
-  const name = meetingName(cards);
-  return h("div", { class: "ib-meeting", role: "group", "aria-label": `${name}: ${cards.length} cards` },
+/** A Grain meeting with a draft recap, or with two or more cards: its name, Draft recap, Select all, then the cards. */
+function inboxMeeting({ cards, recap }: InboxGroup<Candidate>, sel: number | null, shown: Recap | undefined): HTMLElement {
+  const name = recap?.title ?? meetingName(cards);
+  const count = !cards.length ? "no tasks" : cards.length === 1 ? "1 card" : `${cards.length} cards`;
+  return h("div", { class: "ib-meeting", role: "group", "aria-label": `${name}: ${count}` },
     h("div", { class: "ib-meeting-h" },
       h("span", { class: "ib-meeting-name", title: name }, name),
-      h("span", { class: "n" }, `${cards.length} cards`),
-      h("button", { type: "button", class: "link-btn", "data-focus": `meeting-${cards[0].id}`, onclick: () => toggleMeeting(cards[0].id) },
-        cards.every((c) => state.selected.has(c.id)) ? "Unselect all" : "Select all", " ", h("kbd", {}, "⇧X"))),
+      h("span", { class: "n" }, count),
+      recap && h("button", { type: "button", class: "link-btn", "aria-pressed": String(recap === shown), "data-focus": `recap-${recap.meeting_id}`,
+        title: "Read the draft recap, then copy it (⇧N)", onclick: () => openRecap(recap) }, "Draft recap"),
+      cards.length > 1 && h("button", { type: "button", class: "link-btn", "data-focus": `meeting-${cards[0].id}`, onclick: () => toggleMeeting(cards[0].id) },
+        cards.every((c) => state.selected.has(c.id)) ? "Unselect all" : "Select all", " ", h("kbd", {}, "⇧X")),
+      recap && !cards.length && h("button", { type: "button", class: "link-btn", "aria-label": `Dismiss the recap of ${name}`,
+        onclick: () => void dismissRecap(recap) }, "Dismiss")),
     ...cards.map((c) => inboxItem(c, c.id === sel)));
+}
+
+/** The draft recap of a call: edit it, then copy it. */
+function recapPane(r: Recap): HTMLElement {
+  return h("article", { class: "card ib-recap", "aria-label": `Recap of ${r.title}` },
+    h("div", { class: "card-meta" }, h("span", { class: "chip src-grain" }, SOURCE_NAME.grain), r.who && h("span", { class: "muted small" }, r.who)),
+    h("h3", {}, `Recap of ${r.title}`),
+    h("textarea", { class: "reply-input", rows: 16, value: recapText(r), "aria-label": "Draft recap", "data-edit": `recap-${r.meeting_id}`,
+      oninput: (e: Event) => { state.recapEdits.set(r.meeting_id, (e.target as HTMLTextAreaElement).value); } }),
+    h("div", { class: "reply-actions" },
+      h("button", { class: "ghost-btn", "data-copy": "recap", onclick: () => void copyRecap(r) }, "Copy", h("kbd", {}, "n")),
+      link("Open in Grain ↗", r.source_url),
+      h("span", { class: "muted small" }, "You send it yourself.")));
+}
+
+function recapText(r: Recap): string {
+  return state.recapEdits.get(r.meeting_id) ?? r.text;
+}
+
+function openRecap(r: Recap) {
+  state.recapOpen = r.meeting_id;
+  render();
+  document.querySelector<HTMLElement>(`[data-focus="recap-${r.meeting_id}"]`)?.focus();
+  document.querySelector(".ib-recap")?.scrollIntoView({ block: "nearest" });      // on a narrow page, it is under the list
+}
+
+/** ⇧N: the recap of the selected card's meeting, else the next one in the list. */
+function nextRecap(): boolean {
+  const groups = inboxList(), recaps = groups.flatMap((g) => g.recap ?? []);
+  if (!recaps.length) return false;
+  const c = focusedCandidate(), at = recaps.findIndex((r) => r === shownRecap(groups));
+  openRecap((at < 0 && c && recaps.find((r) => r.meeting_id === meetingId(c))) || recaps[(at + 1) % recaps.length]);
+  return true;
+}
+
+async function copyRecap(r: Recap) {
+  if (!await copyText(recapText(r).trim())) return void toast("Couldn't copy the recap", undefined, true);
+  if (await finishRecap(r, `Copied the recap of ${r.title}`)) api.count("copy_recap");
+}
+
+async function dismissRecap(r: Recap) {
+  if (await finishRecap(r, `Dismissed the recap of ${r.title}`)) api.count("dismiss_recap");
+}
+
+/** Take a recap off the Inbox, with Undo. */
+async function finishRecap(r: Recap, message: string): Promise<boolean> {
+  const key = `r${r.meeting_id}`;
+  if (state.busy.has(key)) return false;
+  state.busy.add(key);
+  try {
+    await api.setRecapDone(r.meeting_id, true);
+    await loadCandidates();
+    state.recapOpen = null;
+    offerUndo(message, `The recap of ${r.title} is back in the Inbox`, async () => {
+      await api.setRecapDone(r.meeting_id, false);
+      await loadCandidates();
+    });
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  } finally {
+    state.busy.delete(key);
+    render();
+    focusSelectedRow();
+  }
 }
 
 /** One candidate in the Inbox list: avatar, title, then source · who and chips for what's set. */
@@ -2346,11 +2438,12 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
       if ((e.target as HTMLElement).closest("input")) return;
       if (e.shiftKey) return tickRange(c.id);
       state.focus = c.id;
+      state.recapOpen = null;
       render();
     },
     onkeydown: (e: KeyboardEvent) => {
       if (e.target !== e.currentTarget) return;
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.focus = c.id; render(); }
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.focus = c.id; state.recapOpen = null; render(); }
     },
   },
     h("input", { type: "checkbox", class: "select", tabindex: "-1", "aria-hidden": "true", checked: state.selected.has(c.id),
@@ -4863,11 +4956,12 @@ function listHead(kind: "client" | "internal", filter: HTMLElement): HTMLElement
   });
 }
 
-function matches(x: Candidate | Issue): boolean {
+function matches(x: Candidate | Issue | Recap): boolean {
   if (!state.filter) return true;
   const q = state.filter.toLowerCase();
   const hay = "identifier" in x
     ? [x.identifier, x.title, x.client, x.project, x.milestone, ...(x.labels?.map((l) => l.name) ?? [])]
+    : "meeting_id" in x ? [x.title, x.who]
     : [x.title, x.client_label, x.new_client_label, x.who, x.excerpt];
   return hay.some((s) => s?.toLowerCase().includes(q));
 }
@@ -5571,7 +5665,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["d, then 1–6", "Drop with a reason"],
       ["m", "Linked card: pick Merge, then merge"],
       ["⇧R", "Replied (close without Linear issue)"],
-      ["n", "Copy the draft reply or follow-up"],
+      ["n · ⇧N", "Copy the draft · open the next draft recap"],
       ["x / ⇧Click", "Select / range-select for bulk actions"],
       ["⇧X", "Select every card of the meeting"],
       ["e · ⇧L · ⇧P", "Edit title · pick client · pick project"],
@@ -5671,6 +5765,7 @@ function moveFocus(delta: number) {
   if (!ids.length) return;
   const at = state.focus === null ? -1 : ids.indexOf(state.focus);
   state.focus = ids[Math.min(ids.length - 1, Math.max(0, at + delta))];
+  state.recapOpen = null;
   render();
   focusSelectedRow();
 }
@@ -5733,7 +5828,7 @@ function paletteGroups(): Groups<PaletteItem> {
       run: go(() => goTab(i.list, [i.identifier])) }))],
     ["Pull requests", (tabShown("pulls") ? listedPulls() : []).map((p) => ({ text: `#${p.number} ${p.title}`, note: p.repo, run: () => showPull(p) }))],
     ["Inbox", state.candidates.map((c) => ({ text: state.drafts.get(c.id)?.title || c.title, note: SOURCE_NAME[c.source],
-      run: go(() => { state.filter = ""; state.focus = c.id; goTab("inbox"); }) }))],
+      run: go(() => { state.filter = ""; state.focus = c.id; state.recapOpen = null; goTab("inbox"); }) }))],
   ];
 }
 
@@ -5917,6 +6012,7 @@ function pressKey(e: KeyboardEvent): true | void {
   }
   if (e.key === "Escape" && state.sourcesOpen) { toggleSources(); return; }
   if (e.key === "Escape" && document.querySelector("details.drop-menu[open]")) { closeMenus(); return; }
+  if (e.key === "Escape" && state.tab === "inbox" && state.recapOpen) { state.recapOpen = null; render(); focusSelectedRow(); return; }
   if (e.key === "Escape" && backFromSub()) { e.preventDefault(); api.count("key_pane_back"); return; }
 
   // Only act on a card you can see (a filter may have hidden the focused one).
@@ -5927,8 +6023,8 @@ function pressKey(e: KeyboardEvent): true | void {
     render();
     return;
   }
-  if (e.repeat && (e.key === "a" || e.key === "m" || e.key === "R" || (e.key === "d" && c?.kind === "stale"))) return;     // holding the key must not decide the next card too
-  if (!c && state.tab === "inbox" && /^[adenxXmRLP]$/.test(e.key)) return;      // these act on a card
+  if (e.repeat && (e.key === "a" || e.key === "m" || e.key === "n" || e.key === "R" || (e.key === "d" && c?.kind === "stale"))) return;     // holding the key must not decide the next card too
+  if (!c && state.tab === "inbox" && /^[adexXmRLP]$/.test(e.key)) return;      // these act on a card
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
@@ -5964,7 +6060,13 @@ function pressKey(e: KeyboardEvent): true | void {
       break;
     case "x": if (c) toggleSelect(c.id); break;
     case "X": if (e.shiftKey && c) toggleMeeting(c.id); break;      // Caps Lock alone gives "X" too
-    case "n": if (c) focusedCard()?.querySelector<HTMLElement>('[data-copy="reply"]')?.click(); break;
+    case "n": {
+      const copy = document.querySelector<HTMLElement>(".ib-pane [data-copy]");
+      if (!copy) return;
+      copy.click();
+      break;
+    }
+    case "N": if (!e.shiftKey || state.tab !== "inbox" || !nextRecap()) return; break;      // Caps Lock alone gives "N" too
     case "R": if (!e.shiftKey || !c || !makesNewIssue(c)) return; void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
     case "g":

@@ -127,6 +127,10 @@ class ScheduleIn(BaseModel):
     days: Literal["weekdays", "every day"] = "weekdays"
 
 
+class RecapIn(BaseModel):
+    done: bool
+
+
 class DayOffIn(BaseModel):
     start: date
     end: date
@@ -1581,6 +1585,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 "warnings": warnings}
 
     # ---- mute rules ---------------------------------------------------------------------
+    @app.get("/api/recaps", dependencies=auth)
+    def list_recaps() -> list[dict]:
+        return db.list_recaps()
+
+    @app.put("/api/recaps/{meeting_id}", dependencies=auth)
+    def set_recap(meeting_id: str, body: RecapIn) -> dict:
+        """You copied or dismissed the draft (done), or took that back."""
+        if not db.set_recap_done(meeting_id, body.done):
+            raise HTTPException(404, "No recap for this meeting")
+        return {"done": body.done}
+
     @app.get("/api/mutes", dependencies=auth)
     def list_mutes() -> list[dict]:
         return db.list_mutes()

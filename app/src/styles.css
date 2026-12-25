@@ -1820,7 +1820,13 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ib-meeting-h { display: flex; align-items: baseline; gap: 8px; padding: 4px 12px; font-size: 12px; color: var(--muted); }
 .ib-meeting-name { font-size: 13px; font-weight: 700; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-meeting-h > :not(.ib-meeting-name) { flex: none; }
-.ib-meeting-h .link-btn { margin-left: auto; }
+.ib-meeting-h .n { margin-right: auto; }
+.ib-meeting-h .link-btn { margin-left: 8px; }
+.ib-meeting-h [aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.ib-pane .ib-recap { display: block; }
+.ib-recap h3 { margin: 6px 0 10px; font-size: 15px; }
+.ib-recap .reply-input { width: 100%; margin: 0; }
+.ib-recap .reply-actions { padding: 10px 0 0; }
 .ib-meeting-h + .ib-item { scroll-margin-top: 40px; }
 .ib-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ib-title { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }

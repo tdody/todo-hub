@@ -253,6 +253,21 @@ class AgendaEvent(BaseModel):
 
 
 @server.tool()
+def report_recap(meeting_id: str, title: str, source_url: str, text: str, who: str | None = None) -> dict:
+    """Save the draft recap email of a Grain meeting that had people from outside the user's company. Call once per
+    meeting. The user copies it and sends it by hand.
+
+    meeting_id: the Grain meeting id, as in the source_id of its candidates.
+    title: the meeting's title.
+    source_url: the meeting link from `resolve_urls`.
+    text: the email, plain text, from the user to the people from outside.
+    who: the meeting's other participants.
+    """
+    return _call(tools.report_recap, _get_db(), _run_id(), meeting_id=meeting_id, title=title, source_url=source_url,
+                 text=text, who=who)
+
+
+@server.tool()
 def report_agenda(day: str, events: list[AgendaEvent]) -> dict:
     """Save one day's calendar: today's for the user's morning brief, the next working day's for
     the wrap-up. Call once per day, with every timed event the user hasn't declined on that day (skip
