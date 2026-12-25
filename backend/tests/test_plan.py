@@ -386,7 +386,7 @@ def test_plan_asks_once_for_the_estimates_of_the_week(monkeypatch, db):
     run = db.start_run("plan", "2026-11-04T13:00:00+00:00")
     save = {"day": "2026-11-04", "headline": "h", "recap": "r", "summary": "s", "picks": [{"identifier": "ENG-1", "why": "w", "minutes": 30}]}
     tools.report_plan(db, run, **save, estimates=[{"identifier": "ENG-2", "minutes": 9999}, {"identifier": "eng-1", "minutes": 60}])
-    assert db.get_meta("estimates") == {"ENG-6": 90, "ENG-2": 2400, "ENG-1": 60}          # ENG-77 is not open any more
+    assert db.get_meta("estimates") == {"ENG-6": 90, "ENG-77": 30, "ENG-2": 2400, "ENG-1": 60}      # ENG-77 is closed: kept
     text = plan.section(plan.gather(load_settings(), db, wednesday), "Ada", agenda_from_this_run=False)
     assert "estimates" not in text and "To estimate" not in text
     tools.report_plan(db, run, **save)                                                    # a Re-plan keeps them

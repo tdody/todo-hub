@@ -622,8 +622,7 @@ def report_plan(db: DB, run_id: int | None, *, day: str, headline: str, recap: s
         aside.append(row)
 
     minutes_left = {ident(e.get("identifier")): max(5, min(int(e.get("minutes") or 30), 2400)) for e in estimates or []}
-    kept = {i: m for i, m in (db.get_meta("estimates", {}) or {}).items() if i in known or not known}
-    db.set_meta("estimates", kept | minutes_left)
+    db.set_meta("estimates", (db.get_meta("estimates", {}) or {}) | minutes_left)      # closed issues too, to compare with the hours
 
     plans = dict(db.get_meta("plans", {}) or {})
     plans[when.isoformat()] = {
