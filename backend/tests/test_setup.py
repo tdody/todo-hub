@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from keyring.errors import KeyringLocked, PasswordSetError
 
-from todohub import agents, api, claude_code
+from todohub import agents, api, claude_code, connectors
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
@@ -186,3 +186,37 @@ def test_claude_login_failure_is_shown(monkeypatch):
     monkeypatch.setattr(claude_code, "open_script", fail)
     r = client().post("/api/setup/claude-login")
     assert r.status_code == 502 and r.json()["error"] == "Could not open the start script: no app for .command files"
+
+
+def test_the_source_check_says_which_connectors_claude_can_open(monkeypatch):
+    c = client()
+    settings = load_settings()
+    monkeypatch.setattr(connectors, "init_event", lambda s, **kw: {
+        "tools": [*settings.slack_tools, *settings.calendar_tools, "mcp__claude_ai_Gmail__search_emails_v2"],
+        "mcp_servers": [{"name": "claude.ai HubSpot", "status": "needs-auth"}]})
+    c.put("/api/settings/sources/calendar", json={"state": "removed"})
+    found = c.get("/api/setup/sources").json()
+    assert {k: v["ready"] for k, v in found.items()} == {
+        "slack": True, "gmail": False, "grain": False, "calendar": True, "hubspot": False}   # a source that is off too
+    assert "Update TodoHub" in found["gmail"]["detail"] and found["grain"]["detail"] is found["hubspot"]["detail"] is None
+
+
+@pytest.mark.parametrize("debug, error", [
+    (None, "Can't find Claude Code"), ("[claudeai-mcp] Fetch failed (503) after 3 attempt(s)", "didn't respond (HTTP 503)")])
+def test_a_source_check_that_fails_is_no_answer(monkeypatch, debug, error):
+    def init_event(s, cmd=(), **kw):
+        if debug is None:
+            raise connectors.DiscoveryError("Can't find Claude Code at 'claude'.")
+        Path(cmd[cmd.index("--debug-file") + 1]).write_text(debug)
+        return {"tools": []}
+    monkeypatch.setattr(connectors, "init_event", init_event)
+    r = client().get("/api/setup/sources")
+    assert r.status_code == 502 and error in r.json()["error"]
+
+
+def test_the_source_check_reads_the_antigravity_sources(monkeypatch, tmp_path):
+    monkeypatch.setattr(agents, "gemini_config_dir", lambda: tmp_path)
+    c = client()
+    assert c.put("/api/settings/agent", json={"provider": "antigravity"}).status_code == 200
+    found = c.get("/api/setup/sources").json()
+    assert not found["slack"]["ready"] and found["slack"]["detail"]

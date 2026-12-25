@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import agents, calendar_block, digest, handled, hours, mission_wrapup
+from . import agents, calendar_block, connectors, digest, handled, hours, mission_wrapup
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, places, preset, pulls, report, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
@@ -1019,6 +1019,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "claude_desktop": desktop.result(),
             "gh": {"needed": settings.dev_tools, "state": gh.result() if gh else None},
         }
+
+    @app.get("/api/setup/sources", dependencies=auth)
+    def setup_sources() -> dict[str, dict]:
+        """Whether the sweep agent can open each source. A few seconds with Claude Code, and no model call."""
+        try:
+            return agents.source_status(settings)
+        except connectors.DiscoveryError as exc:
+            raise HTTPException(502, str(exc)) from None
 
     @app.put("/api/setup/linear-key", dependencies=auth)
     def save_linear_key(body: LinearKeyIn) -> dict:

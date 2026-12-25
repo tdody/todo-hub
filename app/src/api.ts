@@ -1074,6 +1074,7 @@ export const api = {
   /** Active and planned Linear initiatives, for Settings → You → Weekly check-in. */
   initiatives: () => call<Initiative[]>("GET", "/api/initiatives"),
   setup: () => call<SetupState>("GET", "/api/setup"),
+  setupSources: () => call<Record<string, AgentSourceStatus>>("GET", "/api/setup/sources"),
   saveLinearKey: (key: string) => call<SetupState>("PUT", "/api/setup/linear-key", { key }),
   claudeLogin: () => call<{ ok: boolean }>("POST", "/api/setup/claude-login"),
   agyLogin: () => call<{ ok: boolean }>("POST", "/api/setup/agy-login"),

@@ -36,9 +36,11 @@ You need:
    - **Linear key:** paste your Linear personal API key, then click **Check and save**. TodoHub keeps it in your Mac's Keychain.
    - **Your team:** pick the Linear team where approved tasks go.
    - **Claude Code:** TodoHub checks that it is installed and signed in. **Sign in…** opens Terminal with Claude Code's sign-in.
-   - **Claude Desktop**, **GitHub CLI** and **Schedule** can wait. The **GitHub CLI** step shows only when Dev tools are on. **Set it up** runs the sweep every 2 hours from 8 am to 4 pm on weekdays.
+   - **You:** tick **Client** if you do work for clients, and **Dev tools** if you write code. Say in a few words what you do, and add the Slack groups that include you.
+   - **Sources:** untick the apps that you do not use. TodoHub checks that your sweep agent can open the others. If one says **not connected**, connect it in claude.ai, then click **Check again**.
+   - **Claude Desktop**, **GitHub CLI**, **Repos** and **Schedule** can wait. The **GitHub CLI** and **Repos** steps show only when Dev tools are on. **Set it up** runs the sweep every 2 hours from 8 am to 4 pm on weekdays.
 2. On the last step, click **Open TodoHub**.
-3. In **Settings → Sources**, untick the sources that you do not want. To capture from your phone, tick the boxes under Slack and Email: the messages that you save for Later and the emails that you star then become cards. Click **Run now** for a first read. If a teammate sent you a preset, import it in the setup or in **Settings → Linear → Team preset**: it sets the team, the schedule and the prompts for you.
+3. To capture from your phone, tick the boxes under Slack and Email in **Settings → Sources**: the messages that you save for Later and the emails that you star then become cards. Click **Run now** for a first read. If a teammate sent you a preset, import it in the setup or in **Settings → Linear → Team preset**: it sets the team, the schedule and the prompts for you.
 
 After an update, macOS can ask whether `todohub-backend` can use the Linear key in your Keychain. Choose **Always Allow**.
 

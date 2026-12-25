@@ -899,6 +899,16 @@ def run_one_off(
         )
 
 
+def source_status(settings: Settings) -> dict[str, dict]:
+    """Whether the active agent can open each source it reads, on or off. Raises connectors.DiscoveryError when
+    Claude Code's check fails."""
+    if settings.agent == "antigravity":
+        return check_antigravity_status(settings, include_models=False)["sources"]
+    return {source: {"ready": state == "ok", "via": source_via("claude", source),
+                     "detail": "TodoHub does not know its tools. Update TodoHub." if state == "no_tools" else None}
+            for source, state in connectors.connector_states(settings).items()}
+
+
 def skip_missing_sources(
     settings: Settings,
     db: DB,

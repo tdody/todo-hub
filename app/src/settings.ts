@@ -151,7 +151,7 @@ function setSelect(key: string, label: string, value: string | number, options: 
     ...options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(value) }, text)));
 }
 
-const CONNECTORS_URL = "https://claude.ai/settings/connectors";
+export const CONNECTORS_URL = "https://claude.ai/settings/connectors";
 
 /** The section of a saved setting, by its ``save`` key. */
 function sectionEvent(key: string): UsageEvent {
@@ -268,6 +268,12 @@ function textField(ctx: SettingsCtx, key: string, label: string, sub: Node, valu
     }, busy === key ? "Saving…" : "Save")));
 }
 
+/** The choices of Client target; a config.toml target joins them. */
+export function clientTargets(current: number): [number, string][] {
+  return [[0, "No target"], ...[...new Set([25, 33, 40, 50, 60, 67, 75, current])].filter(Boolean).sort((a, b) => a - b)
+    .map((p): [number, string] => [p, `${p}% of what you close`])];
+}
+
 function youSection(ctx: SettingsCtx): HTMLElement {
   const name = ctx.meta()?.viewer_name;
   const slackPrompt = data!.sources.find((s) => s.key === "slack")?.prompt;
@@ -323,9 +329,7 @@ function youSection(ctx: SettingsCtx): HTMLElement {
       side("client_side", "Client", "the Client tab, the client balance and meeting prep. Off: every issue is in Internal"),
       sides.client_side ? h("div", { class: "set-row-inline set-target" },
         h("span", { class: "set-sub" }, "Client target"),
-        setSelect("sides", "Client target", sides.client_target,       // a config.toml target joins the choices
-          [[0, "No target"], ...[...new Set([25, 33, 40, 50, 60, 67, 75, sides.client_target])].filter(Boolean).sort((a, b) => a - b)
-            .map((p): [number, string] => [p, `${p}% of what you close`])],
+        setSelect("sides", "Client target", sides.client_target, clientTargets(sides.client_target),
           (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
       side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor"),
       side("hours", "Hours", "an estimate of your hours by client, and a question in Wrap my day. TodoHub reads the prompts you typed "
@@ -811,7 +815,7 @@ function agentSection(ctx: SettingsCtx): HTMLElement {
 }
 
 // ---- sources ------------------------------------------------------------------------------------
-function badge(s: SettingsSource): HTMLElement {
+export function badge(s: SettingsSource): HTMLElement {
   return h("span", { class: `set-badge sb-${s.key}`, "aria-hidden": "true" }, s.name.slice(0, 1));
 }
 

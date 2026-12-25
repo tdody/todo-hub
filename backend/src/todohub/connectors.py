@@ -221,46 +221,61 @@ def probe(settings: Settings, **kw) -> list[tuple[str, dict | str]]:
     return out
 
 
-def missing(settings: Settings, timeout: float = 30) -> dict[str, str]:
-    """The sweep's claude.ai sources that Claude Code can't read, each with what to do. A start-up check
-    (a few seconds, no model call) lists the tools a sweep would get. Without it, such a source gets no tools,
-    and shows only "Not reported by the sweep." Empty when no claude.ai source is on, when Anthropic's connector
-    service failed (the sweep reports that itself), or when the check fails: the sweep then reads every source,
-    and the check's failure goes to the log only."""
-    wanted = {source: getattr(settings, SOURCE_FIELDS[source][0]) for source in BUILTIN.values()}
-    if not any(wanted.values()):
-        return {}
+def connector_states(settings: Settings, timeout: float = 30) -> dict[str, str]:
+    """How Claude Code sees the connector of each claude.ai source, on or off: "ok", "no_tools" (loaded, with none
+    of the tools TodoHub may use), "not_loaded", or Claude Code's own status when it didn't connect ("needs-auth").
+    A start-up check (a few seconds, no model call) lists the tools. Raises DiscoveryError when the check fails or
+    Anthropic's connector service didn't respond."""
     with tempfile.TemporaryDirectory() as tmp:
         debug = Path(tmp) / "claudeai.log"
-        try:
-            event = init_event(settings, timeout=timeout, cmd=[
-                *sweep_check_command(settings), "--debug=claudeai-mcp", "--debug-file", str(debug)])
-        except DiscoveryError as exc:
-            log.warning("The connector check failed, so the sweep reads every source: %s", exc)
-            return {}
+        event = init_event(settings, timeout=timeout, cmd=[
+            *sweep_check_command(settings), "--debug=claudeai-mcp", "--debug-file", str(debug)])
         lines = debug.read_text(errors="replace").splitlines() if debug.exists() else []
-    if outage.connector_failure(lines) is not None:
-        return {}
+    failure = outage.connector_failure(lines)
+    if failure is not None:
+        raise DiscoveryError(f"Anthropic's connector service didn't respond{f' ({failure})' if failure else ''}.")
     loaded = set(event.get("tools") or [])
     servers = {s.get("name"): s.get("status") for s in event.get("mcp_servers") or []}
     out = {}
     for server, source in BUILTIN.items():
-        if not wanted[source] or loaded & set(wanted[source]):
-            continue
-        name = CONNECTOR_NAMES[source]
-        status = servers.get(f"claude.ai {name}")
-        if any(t.startswith(f"{CONNECTOR_PREFIX}{server}__") for t in loaded):
+        field, default = SOURCE_FIELDS[source]
+        status = servers.get(f"claude.ai {CONNECTOR_NAMES[source]}")
+        if loaded & set(getattr(settings, field) or default):
+            out[source] = "ok"
+        elif any(t.startswith(f"{CONNECTOR_PREFIX}{server}__") for t in loaded):
+            out[source] = "no_tools"
+        else:
+            out[source] = "not_loaded" if status in (None, "connected") else status
+    return out
+
+
+def missing(settings: Settings, timeout: float = 30) -> dict[str, str]:
+    """The sweep's claude.ai sources that Claude Code can't read, each with what to do. Without it, such a source gets
+    no tools, and shows only "Not reported by the sweep." Empty when no claude.ai source is on, or when the check
+    fails: the sweep then reads every source (and reports an outage itself), and the failure goes to the log only."""
+    wanted = [source for source in BUILTIN.values() if getattr(settings, SOURCE_FIELDS[source][0])]
+    if not wanted:
+        return {}
+    try:
+        states = connector_states(settings, timeout)
+    except DiscoveryError as exc:
+        log.warning("The connector check failed, so the sweep reads every source: %s", exc)
+        return {}
+    out = {}
+    for source in wanted:
+        name, state = CONNECTOR_NAMES[source], states[source]
+        if state == "no_tools":
             out[source] = (f"The {name} connector is connected, but none of the tools TodoHub may use are among its "
                            "tools, so it wasn't read. Its tool names may have changed: update TodoHub, or set "
                            f"`{SOURCE_FIELDS[source][0]}` in config.toml.")
-        elif status not in (None, "connected"):
-            out[source] = (f"The claude.ai {name} connector didn't connect ({status}), so it wasn't read. Reconnect "
-                           f"{name} in claude.ai → Settings → Connectors, or turn this source off.")
-        else:
+        elif state == "not_loaded":
             out[source] = (f"Claude Code didn't load the claude.ai {name} connector, so it wasn't read. In Terminal, "
                            f"run `claude`, then `/mcp`, and check that {name} is connected. If it isn't listed, run "
                            f"`/logout` and `/login` with the claude.ai account where {name} is connected, "
                            "or turn this source off.")
+        elif state != "ok":
+            out[source] = (f"The claude.ai {name} connector didn't connect ({state}), so it wasn't read. Reconnect "
+                           f"{name} in claude.ai → Settings → Connectors, or turn this source off.")
     return out
 
 
