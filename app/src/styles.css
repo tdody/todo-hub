@@ -2688,6 +2688,8 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .su-pane .set-side { font-size: 13px; }
 .su-src { align-items: center; }
 .su-src input { margin-top: 0; }
+.su-open { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); }
+.su-open.no { color: var(--warn-ink); font-weight: 600; }
 .su-agent-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--ink); font-weight: 600; }
 .su-hint { font-size: 12px; color: var(--muted); max-width: 62ch; overflow-wrap: anywhere; }
 .su-hint code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; color: var(--ink); }

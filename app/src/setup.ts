@@ -1,7 +1,7 @@
 // The first-run setup (layout A): the steps in a rail, one step in the pane. It shows when needsSetup (api.ts) says so;
 // Open TodoHub waits for the Linear key, your team and a sweep agent. Nothing here sends a message.
 import { api, ApiError } from "./api";
-import type { AppSettings, SetupState, Sides, Team } from "./api";
+import type { AgentSourceStatus, AppSettings, SettingsSource, SetupState, Sides, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
 import { hourLabel } from "./locale";
 import { importPreset } from "./preset";
@@ -38,6 +38,9 @@ let keyDraft = "";        // the key as typed: a redraw keeps it
 let changingKey = false;
 const drafts: { about?: string; groups?: string; repo?: string } = {};   // typed, not saved yet; a redraw keeps them
 let imported = "";        // what the last preset import said, with Undo beside it
+let opens: Record<string, AgentSourceStatus> | null = null;   // whether the sweep agent can open each source; null before the check
+let checking = false;
+let checkError = "";
 let focusHead = false;    // the next render puts the focus on the step's heading
 let focusTarget: string | null = null;
 
@@ -79,8 +82,33 @@ async function act(key: string, call: () => Promise<void>, focusSelector?: strin
 }
 
 async function reload() {
+  forgetCheck();
   [s, settings] = await Promise.all([api.setup(), api.settings()]);
   if (s.linear.state === "ok" && !teams.length) teams = await api.teams();
+}
+
+function forgetCheck() {
+  opens = null;
+  checkError = "";
+}
+
+/** Ask the sweep agent which sources it can open. A few seconds with Claude Code, so the step stays usable. */
+async function checkSources() {
+  const provider = settings.agent.provider;
+  checking = true;
+  checkError = "";
+  const [found, failed] = await api.setupSources().then((r) => [r, ""] as const, (e) => [null, message(e)] as const);
+  checking = false;
+  if (provider === settings.agent.provider) [opens, checkError] = [found, failed];
+  if (cur !== "sources" && cur !== "ready") return;      // a redraw would move the caret of a field in another step
+  const at = (document.activeElement as HTMLElement | null)?.dataset.focus;
+  if (at) focusTarget = `[data-focus="${at}"]`;
+  else focusHead = true;
+  render();
+}
+
+function agentName(): string {
+  return settings.agent.provider === "antigravity" ? "Antigravity" : "Claude Code";
 }
 
 function scheduleText(): string {
@@ -120,9 +148,7 @@ function steps(): Step[] {
       body: youBody, save: saveYou,
     },
     {
-      id: "agent", name: "Sweep agent", short: "Sweep agent", need: true,
-      mark: provider === "antigravity" ? (agy?.ready ? "ok" : agy?.installed ? "fix" : "todo")
-        : !cc.path ? "todo" : cc.signed_in ? "ok" : "fix",
+      id: "agent", name: "Sweep agent", short: "Sweep agent", need: true, mark: agentMark(),
       why: provider === "antigravity"
         ? "The sweep, the morning plan and capture run in Antigravity (agy)."
         : "The sweep, the morning plan and capture run in Claude Code, signed in with your Claude account.",
@@ -134,9 +160,10 @@ function steps(): Step[] {
       body: agentBody,
     },
     {
-      id: "sources", name: "Sources", short: "Sources", need: false, mark: sourcesOn().length ? "ok" : "fix",
-      why: "What the sweep reads to find your tasks. TodoHub does not check here if your agent can open them.",
-      status: sourcesOn().length ? `The sweep reads ${listWords(sourcesOn())}.` : "No source is on, so the sweep has nothing to read.",
+      id: "sources", name: "Sources", short: "Sources", need: false,
+      mark: !sourcesOn().length || closed().length ? "fix" : unchecked() ? "later" : "ok",
+      why: `What the sweep reads to find your tasks. TodoHub asks ${agentName()} which of them it can open, and reads no message.`,
+      status: sourcesText(),
       body: sourcesBody,
     },
     {
@@ -223,6 +250,12 @@ function teamBody(): (Node | string)[] {
         onclick: () => importPreset((done) => void act("preset", async () => { imported = done; await reload(); })) }, busy === "preset" ? "Importing…" : "Import a preset…"))];
 }
 
+function agentMark(): Mark {
+  const { claude_code: cc, antigravity: agy } = s;
+  if (settings.agent.provider === "antigravity") return agy?.ready ? "ok" : agy?.installed ? "fix" : "todo";
+  return !cc.path ? "todo" : cc.signed_in ? "ok" : "fix";
+}
+
 function sidesText(): string {
   const on = [settings.sides.client_side ? "Client" : "", settings.sides.dev_tools ? "Dev tools" : ""].filter(Boolean);
   return on.length ? `${listWords(on)} ${on.length > 1 ? "are" : "is"} on.` : "Client and Dev tools are off.";
@@ -269,21 +302,55 @@ async function saveYou() {
   delete drafts.groups;
 }
 
-function sourcesOn(): string[] {
-  return settings.sources.filter((x) => x.state === "on").map((x) => x.name);
+function sourcesOn(): SettingsSource[] {
+  return settings.sources.filter((x) => x.state === "on");
+}
+
+/** The sources that are on and that the sweep agent cannot open. */
+function closed(): SettingsSource[] {
+  return sourcesOn().filter((x) => opens?.[x.key]?.ready === false);
+}
+
+/** No answer yet, for a source that the agent opens. TodoHub reads Linear and GitHub itself. */
+function unchecked(): boolean {
+  return !opens && sourcesOn().some((x) => x.key !== "linear" && x.key !== "github");
+}
+
+function sourcesText(): string {
+  const names = (list: SettingsSource[]) => listWords(list.map((x) => x.name));
+  if (!sourcesOn().length) return "No source is on, so the sweep has nothing to read.";
+  const shut = closed(), open = sourcesOn().filter((x) => !shut.includes(x));
+  const reads = open.length ? `The sweep reads ${names(open)}.` : "";
+  const more = shut.length ? `It cannot open ${names(shut)} yet.`
+    : !unchecked() ? ""
+    : checking ? `Checking what ${agentName()} can open…`
+    : checkError ? `The check did not work: ${checkError}`
+    : agentMark() !== "ok" ? "The check needs the Sweep agent step first." : "";
+  return `${reads} ${more}`.trim();
 }
 
 function sourcesBody(): (Node | string)[] {
-  const connectors = settings.sources.filter((x) => x.state === "on" && x.via.includes("claude.ai")).map((x) => x.name);
+  const connect = closed().filter((x) => x.via.includes("claude.ai") && !opens![x.key].detail).map((x) => x.name);
+  const account = s.claude_code.email ? ` as ${s.claude_code.email}` : "";
+  const state = (x: SettingsSource) => {
+    const found = x.state === "on" ? opens?.[x.key] : undefined;
+    return found ? h("span", { class: `su-open${found.ready ? "" : " no"}` },
+      found.ready ? "connected" : found.detail ? "not ready" : "not connected") : "";
+  };
+  const reads = (x: SettingsSource) => (x.state === "on" && opens?.[x.key]?.detail) || x.reads;
   return [
     h("div", { role: "group", "aria-label": "Sources" }, ...settings.sources.map((x) => h("label", { class: "set-side su-src" },
       h("input", { type: "checkbox", class: "set-check", checked: x.state === "on", disabled: !!busy, "data-focus": `su-src-${x.key}`,
         onchange: () => void act("source", async () => { settings = await api.setSource(x.key, x.state === "on" ? "removed" : "on"); },
           `[data-focus="su-src-${x.key}"]`) }),
-      badge(x), h("span", {}, h("b", {}, x.name), h("span", { class: "su-hint" }, ` · ${x.reads}`))))),
-    h("div", { class: "su-hint" }, "Untick what you do not use. You can add it again in Settings → Sources. ",
-      connectors.length ? `Your Claude account needs a connector for ${listWords(connectors)}.` : ""),
-    connectors.length ? h("div", { class: "su-field" }, link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "su-link")) : "",
+      badge(x), h("span", {}, h("b", {}, x.name), h("span", { class: "su-hint" }, ` · ${reads(x)}`)), state(x)))),
+    h("div", { class: "su-hint" },
+      connect.length ? `Connect ${listWords(connect)} in claude.ai${account}, then click Check again. ` : "",
+      "Untick what you do not use. You can add it again in Settings → Sources."),
+    agentMark() === "ok" ? h("div", { class: "su-field" },
+      connect.length ? link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "su-link") : "",
+      h("button", { type: "button", class: "link-btn", "aria-disabled": String(checking), "data-focus": "su-check",
+        onclick: () => { if (checking) return; forgetCheck(); focusTarget = '[data-focus="su-check"]'; render(); } }, checking ? "Checking…" : "Check again")) : "",
   ];
 }
 
@@ -315,7 +382,7 @@ function agentBody(): (Node | string)[] {
       disabled: !!busy,
       onclick: () => {
         if (provider === key) return;
-        void act("agent", async () => { settings = await api.setAgent({ provider: key }); s = await api.setup(); }, `[data-focus="su-agent-${key}"]`);
+        void act("agent", async () => { settings = await api.setAgent({ provider: key }); forgetCheck(); s = await api.setup(); }, `[data-focus="su-agent-${key}"]`);
       },
     }, label)));
   const again = h("button", { type: "button", class: "link-btn", disabled: !!busy,
@@ -379,6 +446,7 @@ function icon(mark: Mark): SVGElement {
 }
 
 function render() {
+  if (cur === "sources" && agentMark() === "ok" && unchecked() && !checking && !checkError) void checkSources();
   const list = steps();
   const order: (StepId | "ready")[] = [...list.map((x) => x.id), "ready"];
   if (!order.includes(cur)) cur = "ready";
@@ -407,7 +475,7 @@ function render() {
       h("span", {}, back,
         !x.need && x.mark !== "ok" ? h("button", { type: "button", class: "link-btn", onclick: () => go(order[i + 1]) }, "Skip for now") : "",
         h("button", {
-          type: "button", class: "primary", disabled: x.need && x.mark !== "ok",
+          type: "button", class: "primary", disabled: x.need && x.mark !== "ok", "data-focus": "su-next",
           title: x.need && x.mark !== "ok" ? "Finish this step first" : null, onclick: () => leave(order[i + 1]),
         }, busy === "save" ? "Saving…" : "Continue"))),
   ] : [
