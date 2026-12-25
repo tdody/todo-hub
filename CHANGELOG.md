@@ -2,6 +2,20 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.28.0
+
+- **Command palette:** press **⌘K** on any page to find an open issue, a client, a project, a pull request, an Inbox card, a page or a Settings section. It also runs the actions of the selected issue, and **Run now**, **Re-plan** and **Capture a task**. It searches what the app holds in memory, so it sends no request while you type.
+- **Done this week:** Client, Internal and each project page end with a folded line, such as "3 done this week". It holds the issues that you completed since Monday. Open one again with its status menu. The counts still use open issues only.
+- **Looks done already:** before the sweep adds a card, it looks for a later message that shows the work is done. If it finds one, the card says so, with a link to the message. You choose **Drop as already done** or **Keep**.
+- **New keys:** each key that changes something now has one meaning on every page.
+  - Today: **⇧M** moves a task to the next day (was **m**), and **⇧D** sets the due date (was **d**).
+  - Client and Internal: **g** opens Display (was **d**).
+  - Pull requests: **h** hides one (was **x**).
+  - Insights: **,** and **.** step the date range (were **[** and **]**).
+- **Copy a draft reply:** press **n** on an Inbox card.
+- **Daylight theme:** type a city in Settings → Appearance, such as "Burlington, VT", and TodoHub finds its latitude and longitude. The city list is in the app, from GeoNames (CC BY 4.0).
+- **Client and project pickers:** a whole word comes first, so ENG-1 is above ENG-10.
+
 ## v0.27.0
 
 - **Close all:** when 2 or more issues look done, a line at the top of the Inbox lists them, and **Close all** closes them in one step. One **Undo** (**⌘Z**) reopens them and puts the cards back. Read the list first: a proposed close can be wrong.
