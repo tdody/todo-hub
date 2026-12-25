@@ -1770,6 +1770,11 @@ details.more > summary::-webkit-details-marker { display: none; }
 details.more > summary::before { content: "▸"; font-size: 11px; color: var(--muted); }
 details.more[open] > summary::before { content: "▾"; }
 details.more[open] > summary { margin-bottom: 10px; }
+.preset { overflow: auto; font-size: 13px; }
+.preset p { margin: 0 0 8px; }
+.preset-row { padding: 8px 0; border-top: 1px solid var(--border); }
+.preset-row > b { font-weight: 600; }
+.preset-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog.wide { width: min(980px, 100%); }
 .dialog .history { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .dialog .history .lead { margin: 0; }

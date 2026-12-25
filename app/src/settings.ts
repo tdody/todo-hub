@@ -11,6 +11,7 @@ import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { localToday } from "./issues";
 import { clock, hourLabel, num, usd } from "./locale";
 import { agentTools } from "./start";
+import { exportPreset, importPreset } from "./preset";
 import { reportButton } from "./report";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
@@ -26,6 +27,7 @@ export interface SettingsCtx {
   runNow: (source?: Source) => void;
   running: () => boolean;
   toast: (message: string) => void;
+  offerUndo: (message: string, done: string, run: () => Promise<void>) => void;
   meta: () => Meta | null;
   metaChanged: () => Promise<void>;  // the sides, the teams or the repos changed: reread the meta, the issues and the caches
   weeklyCapChanged: () => void;      // the sidebar's "Sweeps paused" and the Insights cost tile read it again
@@ -464,7 +466,21 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
         h("div", { class: "set-row-inline" },
           h("input", { type: "text", class: "set-input", value: newLabel, placeholder: "data quality", maxLength: 80,
             "aria-label": "A Linear label", "data-edit": "new-label", oninput: (e: Event) => { newLabel = (e.target as HTMLInputElement).value; } }),
-          setSelect("linear", "Type of the new label", "", [["", "Add with a type…"], ...typeOptions], addType)))));
+          setSelect("linear", "Type of the new label", "", [["", "Add with a type…"], ...typeOptions], addType)))),
+    part("Team preset", "One file with what a team shares: the team, its statuses and label types, the Team rule, the schedule and the prompts. "
+      + "It has no keys and nothing about you.",
+      h("div", { class: "set-row-inline" },
+        h("button", { type: "button", class: "ghost small-btn", "data-focus": "export-preset", onclick: () => void exportPreset().catch(ctx.fail) }, "Export…"),
+        h("button", { type: "button", class: "ghost small-btn", "data-focus": "import-preset", onclick: () => importPreset(async (done) => {
+          await presetChanged(ctx);
+          ctx.offerUndo(done, "your settings are as before the import", async () => { await api.undoPreset(); await presetChanged(ctx); });
+        }) }, "Import…"))));
+}
+
+async function presetChanged(ctx: SettingsCtx) {
+  await loadSettings();
+  await ctx.metaChanged();
+  ctx.rerender();
 }
 
 // ---- appearance ---------------------------------------------------------------------------------

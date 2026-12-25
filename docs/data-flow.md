@@ -51,6 +51,7 @@ Everything is in `~/Library/Application Support/TodoHub`:
 - `logs/`: one log for each run. A log holds the prompt and Claude's final answer. The prompt has the titles of your open issues, and the text of your Linear mentions. The log does not hold the Slack, email, meeting, calendar or HubSpot content that Claude read, except what Claude's final answer repeats.
 - `logos/`: the client logos.
 - `config.toml`, `settings.json` and `client_domains.json`: your settings.
+- `todohub-team-preset.json`: the settings that you exported for your team. TodoHub does not send it: you share it yourself.
 
 With **Hours** on (Settings → You), TodoHub also reads Claude Code's session files in `~/.claude/projects`. It takes the time, the folder and the branch of each prompt you typed, and the issue IDs in the text. Matched Linear issue IDs (for your configured teams) are sent to Linear to look up each ticket's client, project and title. It stores hours for each ticket and folder in `todohub.db`; prompt text, folders, branch names, timestamps and hours stay on your Mac.
 

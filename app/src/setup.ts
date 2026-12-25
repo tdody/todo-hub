@@ -4,6 +4,7 @@ import { api, ApiError } from "./api";
 import type { AppSettings, SetupState, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
 import { hourLabel } from "./locale";
+import { importPreset } from "./preset";
 import { reportButton } from "./report";
 
 type StepId = "key" | "team" | "agent" | "desktop" | "gh" | "schedule";
@@ -33,6 +34,7 @@ let busy = "";            // the action that runs: its control is off until it e
 let error = "";           // the last action's error, shown in the step
 let keyDraft = "";        // the key as typed: a redraw keeps it
 let changingKey = false;
+let imported = "";        // what the last preset import said, with Undo beside it
 let focusHead = false;    // the next render puts the focus on the step's heading
 let focusTarget: string | null = null;
 
@@ -191,7 +193,13 @@ function teamBody(): (Node | string)[] {
       void act("team", async () => { settings = await api.setLinear({ team_key: key }); s.team_key = key; });
     },
   }, s.team_key ? "" : h("option", { value: "", selected: true, disabled: true }, "Pick a team"),
-  ...teams.map((t) => h("option", { value: t.key, selected: t.key === s.team_key }, `${t.name} (${t.key})`))))];
+  ...teams.map((t) => h("option", { value: t.key, selected: t.key === s.team_key }, `${t.name} (${t.key})`)))),
+  h("div", { class: "su-hint" }, imported || "Did a teammate send you a preset? It has the team, the schedule and the prompts. ",
+    imported ? " " : "",
+    imported ? h("button", { type: "button", class: "link-btn", disabled: !!busy,
+      onclick: () => void act("preset", async () => { await api.undoPreset(); imported = ""; await reload(); }) }, "Undo")
+      : h("button", { type: "button", class: "link-btn", disabled: !!busy, "data-focus": "import-preset",
+        onclick: () => importPreset((done) => void act("preset", async () => { imported = done; await reload(); })) }, busy === "preset" ? "Importing…" : "Import a preset…"))];
 }
 
 function agentBody(): (Node | string)[] {
