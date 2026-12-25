@@ -33,6 +33,7 @@ import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
+import { reportButton } from "./report";
 import { tenths } from "./hours-rows";
 import { monday } from "./insights-range";
 import { lockIcon, membersText } from "./teams";
@@ -5291,7 +5292,7 @@ function sweepStatus(): HTMLElement {
           state.sourcesOpen = false;
           renderHeader();
           void showSweepHistory();
-        } }, "Sweep history →"))));
+        } }, "Sweep history →"), reportButton())));
   return h("div", { class: "sweep" },
     h("div", { class: "sweep-actions" },
       menu,
@@ -5617,7 +5618,7 @@ function render({ ifChanged = false } = {}) {
   rebuildKeepingPane(() => {
     const page = [
       head,
-      state.error ? h("div", { class: "banner error", role: "alert" }, `${state.error} `, tryAgain()) : "",
+      state.error ? h("div", { class: "banner error", role: "alert" }, `${state.error} `, tryAgain(), reportButton(state.error)) : "",
       state.tab === "inbox" && state.run.status !== "running" && problems.length
         ? h("div", { class: "banner warn", role: "alert" },
             ...problems.map((p) => h("div", {}, `${SOURCE_NAME[p.source]}: ${p.detail ?? "problem during the last sweep"}`)))

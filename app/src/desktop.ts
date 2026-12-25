@@ -20,6 +20,11 @@ export async function macLocale(): Promise<string | null> {
   return inTauri() ? invoke<string | null>("mac_locale").catch(() => null) : null;
 }
 
+/** The backend's log since it started, for a report while it does not answer. */
+export async function backendLog(): Promise<string> {
+  return inTauri() ? invoke<string>("backend_log").catch(() => "") : "";
+}
+
 export function onDesktopEvent(name: "capture" | "run-now", handler: () => void) {
   if (inTauri()) void listen(name, handler).catch(() => undefined);
 }

@@ -80,11 +80,8 @@ To limit the cost, set a **Cap** in **Settings → Schedule**. The week starts o
 
 **Settings → Sources** shows the last result of each source. A failed claude.ai source has **Open claude.ai ↗**, to connect the app again.
 
-If you cannot fix it, send these 4 things to the person who set you up, or open a [GitHub issue](https://github.com/tdody/todo-hub/issues):
+If you cannot fix it, click **Report a problem**: in the sources popover (**r**), in **Settings → Updates**, on the setup page, or next to the error. It writes a text with your version, the result of `todohub check`, and the last status and error of each source. Your name, your clients' names, keys and email addresses are taken out. Read the text, then **Copy** it and send it to the person who set you up, or open a [GitHub issue](https://github.com/tdody/todo-hub/issues). TodoHub does not send it. The issues are public: read the errors of your sources first.
 
-1. The exact error text, or a screenshot of where it shows.
-2. A screenshot of **Settings → Sources**.
-3. The lines after `--- claude.ai connectors ---` at the end of your newest `sweep-….log`, in `~/Library/Application Support/TodoHub/logs/`. These lines show only how the connectors loaded.
-4. Your version, from **Settings → Updates**.
+When a claude.ai source fails, also send the lines after `--- claude.ai connectors ---` at the end of your newest `sweep-….log`, in `~/Library/Application Support/TodoHub/logs/`. These lines show only how the connectors loaded.
 
 Do not send a whole log. It holds the prompt, with the titles of your Linear issues.

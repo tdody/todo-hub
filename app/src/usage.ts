@@ -51,7 +51,7 @@ export const USAGE_EVENTS = [
   "settings_you", "settings_appearance", "settings_agent", "settings_sources", "settings_linear", "settings_schedule",
   "settings_notifications", "settings_tools", "settings_start",
   // Every page
-  "undo", "filter", "sources", "run_log", "sidebar", "shortcuts", "key_tab", "key_palette", "key_filter", "key_undo",
+  "undo", "filter", "sources", "run_log", "report_problem", "sidebar", "shortcuts", "key_tab", "key_palette", "key_filter", "key_undo",
   "key_reload", "key_sidebar", "key_sources", "key_zoom", "key_shortcuts",
 ] as const;
 export type UsageEvent = (typeof USAGE_EVENTS)[number];

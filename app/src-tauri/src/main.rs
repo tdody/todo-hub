@@ -49,6 +49,12 @@ fn backend_info(state: tauri::State<Backend>) -> BackendInfo {
     }
 }
 
+/// The log of the backend since it started, for a report while it does not answer.
+#[tauri::command]
+fn backend_log() -> String {
+    fs::read(todohub_home().join("logs/api.log")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+}
+
 /// Same folder the Python side uses: $TODOHUB_HOME, else ~/Library/Application Support/TodoHub.
 fn todohub_home() -> PathBuf {
     if let Ok(dir) = std::env::var("TODOHUB_HOME") {
@@ -399,7 +405,7 @@ fn main() {
                 .build(),
         )
         .manage(start_backend())
-        .invoke_handler(tauri::generate_handler![backend_info, set_tray_count, start_tab, mac_locale, restart_shown])
+        .invoke_handler(tauri::generate_handler![backend_info, backend_log, set_tray_count, start_tab, mac_locale, restart_shown])
         .setup(|app| {
             #[cfg(desktop)]
             first_run_login_item(app.handle());

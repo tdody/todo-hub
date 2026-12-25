@@ -4,6 +4,7 @@ import { api, ApiError } from "./api";
 import type { AppSettings, SetupState, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
 import { hourLabel } from "./locale";
+import { reportButton } from "./report";
 
 type StepId = "key" | "team" | "agent" | "desktop" | "gh" | "schedule";
 type Mark = "ok" | "todo" | "off" | "later" | "fix" | "bad";
@@ -305,7 +306,7 @@ function render() {
   ];
   root.replaceChildren(h("div", { class: "su-page" },
     h("div", { class: "su-top" }, h("img", { src: "logo.svg", alt: "" }),
-      h("div", {}, h("h1", {}, "Set up TodoHub"), h("p", {}, "About 5 minutes. TodoHub only reads your sources: it never sends a message."))),
+      h("div", {}, h("h1", {}, "Set up TodoHub"), h("p", {}, "About 5 minutes. TodoHub only reads your sources: it never sends a message. ", reportButton()))),
     h("div", { class: "su-wiz" }, rail, h("section", { class: "su-pane", "aria-label": x?.name ?? "Ready" }, ...pane))));
   const focus = (focusTarget ? root.querySelector<HTMLElement>(focusTarget) : null)
     ?? root.querySelector<HTMLElement>("[data-autofocus]")
