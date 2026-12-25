@@ -40,6 +40,7 @@ TODO_DB_TOOLS = [
     "mcp__todo-db__propose_followup",
     "mcp__todo-db__report_source_status",
     "mcp__todo-db__report_agenda",
+    "mcp__todo-db__report_recap",
     "mcp__todo-db__report_plan",
     "mcp__todo-db__report_wrapup",
     "mcp__todo-db__report_note",
@@ -321,6 +322,13 @@ PREP_OFF = ("Meeting prep is off in Settings: propose no prep tasks. Still call 
             "`report_source_status`.")
 
 
+# For each Grain meeting with people from outside, unless Client is off in Settings.
+RECAP = ("**Recap:** for each meeting with people from outside {first_name}'s company, also call `report_recap` with a "
+         "draft recap from {first_name} to them, even when the meeting holds no task. Give the decisions, their action items, "
+         "{first_name}'s action items and the next meeting, in short lines. Use only what the notes and action items "
+         "say, and leave out a part that has nothing. Write plain text, friendly and direct, with a greeting and a short sign-off.")
+
+
 def default_source_prompt(settings: Settings, source: str) -> str:
     """The built-in prompt for ``source`` for the active agent."""
     prompts = SOURCE_PROMPTS | (AGY_SOURCE_PROMPTS if settings.agent == "antigravity" else {})
@@ -329,10 +337,11 @@ def default_source_prompt(settings: Settings, source: str) -> str:
 
 def source_prompt(settings: Settings, user: User, source: str, since: datetime, mentions: str | None = None) -> dict:
     """What the sweep sends for ``source``: its prompt (yours, else the default), the values of its placeholders, and
-    ``after``, which no prompt can leave out: the data that TodoHub read for it (the Linear mentions), or that meeting
-    prep is off."""
+    ``after``, which no prompt can leave out: the data that TodoHub read for it (the Linear mentions), that meeting
+    prep is off, or the recaps of Grain's meetings."""
     after = ((mentions or "(no new mentions)") if source == "linear"
-             else PREP_OFF if source == "calendar" and not settings.meeting_prep else "")
+             else PREP_OFF if source == "calendar" and not settings.meeting_prep
+             else RECAP.format(first_name=user.first_name) if source == "grain" and settings.client_side else "")
     return {"text": settings.source_prompts.get(source, default_source_prompt(settings, source)),
             "values": prompt_values(user, source, since, settings), "after": after}
 

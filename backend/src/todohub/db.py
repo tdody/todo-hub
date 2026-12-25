@@ -102,6 +102,16 @@ CREATE TABLE IF NOT EXISTS hidden_pulls (        -- pull requests that Mine and 
     PRIMARY KEY (repo, number)
 );
 
+CREATE TABLE IF NOT EXISTS recaps (              -- the draft recap email of a call with people from outside
+    meeting_id  TEXT PRIMARY KEY,                -- the Grain meeting id
+    title       TEXT NOT NULL,
+    who         TEXT,
+    source_url  TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    done_at     TEXT                             -- when you copied or dismissed it
+);
+
 CREATE TABLE IF NOT EXISTS work_hours (           -- a day's estimate of your hours: a row for each ticket or folder
     day        TEXT NOT NULL,                    -- YYYY-MM-DD, the Mac's time zone
     identifier TEXT NOT NULL,                    -- issue identifier; '' for prompts on no ticket
@@ -627,6 +637,24 @@ class DB:
     def restore_pull(self, repo: str, number: int) -> None:
         with self.connect() as c:
             c.execute("DELETE FROM hidden_pulls WHERE repo = ? AND number = ?", (repo, number))
+
+    # ---- recaps ---------------------------------------------------------------------------
+    def add_recap(self, meeting_id: str, title: str, who: str | None, source_url: str, text: str) -> bool:
+        """False when the meeting has one already, also one that you copied or dismissed."""
+        with self.connect() as c:
+            return c.execute("INSERT OR IGNORE INTO recaps (meeting_id, title, who, source_url, text, created_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?)", (meeting_id, title, who, source_url, text, now_iso())).rowcount > 0
+
+    def list_recaps(self) -> list[dict]:
+        """The drafts that you did not copy or dismiss yet, newest first."""
+        with self.connect() as c:
+            return [dict(r) for r in c.execute("SELECT meeting_id, title, who, source_url, text, created_at FROM recaps "
+                                               "WHERE done_at IS NULL ORDER BY created_at DESC")]
+
+    def set_recap_done(self, meeting_id: str, done: bool) -> bool:
+        with self.connect() as c:
+            return c.execute("UPDATE recaps SET done_at = ? WHERE meeting_id = ?",
+                             (now_iso() if done else None, meeting_id)).rowcount > 0
 
     # ---- usage counts -----------------------------------------------------------------
     def count_usage(self, day: str, event: str) -> None:

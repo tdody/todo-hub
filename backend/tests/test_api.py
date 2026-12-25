@@ -1351,6 +1351,28 @@ def test_agenda_brief_and_carry_over(env, monkeypatch):
     assert [i["issue_id"] for i in r["items"]] == ["id-ENG-1", "id-ENG-2", "id-ENG-3"]  # merged, no repeats
 
 
+# ---- recaps -------------------------------------------------------------------------------------
+def test_recap_waits_until_it_is_done(env):
+    client, db, _, _ = env
+    meeting = "0b8f7a52-1111-4c3d-9e2f-000000000001"
+    recap = dict(title=" Globex weekly ", who="Jordan, Kim", source_url="https://grain.example.com/share/1", text=" Hi Jordan,\n\nThank you.\n")
+    assert tools.report_recap(db, 1, meeting_id=f"{meeting}#recap", **recap) == {"status": "recorded"}
+    assert tools.report_recap(db, 2, meeting_id=meeting, **recap | {"text": "Again"}) == {"status": "already_recorded"}
+    [r] = client.get("/api/recaps").json()
+    assert (r["meeting_id"], r["title"], r["text"]) == (meeting, "Globex weekly", "Hi Jordan,\n\nThank you.")
+    assert client.put(f"/api/recaps/{meeting}", json={"done": True}).json() == {"done": True}
+    assert client.get("/api/recaps").json() == []
+    assert tools.report_recap(db, 3, meeting_id=meeting, **recap) == {"status": "already_recorded"}      # a copied one does not come back
+    client.put(f"/api/recaps/{meeting}", json={"done": False})
+    assert len(client.get("/api/recaps").json()) == 1
+    assert client.put("/api/recaps/other", json={"done": True}).status_code == 404
+    for bad in ({"text": " "}, {"title": ""}, {"source_url": "javascript:alert(1)"}):
+        with pytest.raises(tools.ToolError):
+            tools.report_recap(db, 1, meeting_id="other", **recap | bad)
+    with pytest.raises(tools.ToolError):
+        tools.report_recap(db, None, meeting_id="other", **recap)
+
+
 # ---- mute rules ---------------------------------------------------------------------------------
 def test_mute_suggestion_rule_and_enforcement(env):
     from todohub import mutes, sweep

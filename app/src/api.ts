@@ -12,6 +12,16 @@ export type Kind = "task" | "waiting" | "close" | "comment" | "stale" | "followu
 
 export type DropReason = "not_mine" | "already_done" | "noise" | "duplicate" | "delegated" | "other";
 
+/** The draft recap of a call, until you copy or dismiss it. */
+export interface Recap {
+  meeting_id: string;
+  title: string;
+  who: string | null;
+  source_url: string;
+  text: string;
+  created_at: string;
+}
+
 export interface MuteKey {
   kind: "sender" | "channel" | "repo";
   source: Source;
@@ -977,6 +987,9 @@ export const api = {
     call<CursorStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
   startInClaudeDesktop: (issueId: string) =>
     call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-desktop`),
+  recaps: () => call<Recap[]>("GET", "/api/recaps"),
+  setRecapDone: (meetingId: string, done: boolean) =>
+    call<{ done: boolean }>("PUT", `/api/recaps/${encodeURIComponent(meetingId)}`, { done }),
   mutes: () => call<MuteRule[]>("GET", "/api/mutes"),
   /** Mute a sender, channel or repo; with dropPending, cards already waiting from it are dropped too. */
   addMute: (key: MuteKey, dropPending = true) =>

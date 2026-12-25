@@ -27,6 +27,7 @@ def advise_duplicate(title: str, dup: str, dup_title: str | None) -> tuple[str, 
 
 MAX_TITLE = 200
 MAX_REPLY = 1500
+MAX_RECAP = 4000
 REPLY_SOURCES = ("slack", "gmail")          # where a drafted reply can be sent from
 REPLY_SIGNALS = ("ask", "mention")
 MAX_TEXT = 1000
@@ -479,6 +480,20 @@ def clean_refs(text: str, known: set[str]) -> str:
             return f"[{label}]({target})"
         return label
     return _LINK_RE.sub(keep, text)
+
+
+def report_recap(db: DB, run_id: int | None, *, meeting_id: str, title: str, source_url: str, text: str,
+                 who: str | None = None) -> dict:
+    """Save the draft recap email of a Grain meeting. A meeting gets one."""
+    if run_id is None:
+        raise ToolError("no active run")
+    meeting = (meeting_id or "").strip()[:36]           # as on the meeting's cards, without a suffix
+    name, body, url = _clip(title, 80), _clip(text, MAX_RECAP), (source_url or "").strip()
+    if not meeting or not name or not body:
+        raise ToolError("meeting_id, title and text are required")
+    if not _URL_RE.match(url):
+        raise ToolError(f"source_url must be an https link. {MISSING_URL_HELP['grain']}")
+    return {"status": "recorded" if db.add_recap(meeting, name, _clip(who, 200), url, body) else "already_recorded"}
 
 
 def report_agenda(db: DB, run_id: int | None, *, day: str, events: list) -> dict:

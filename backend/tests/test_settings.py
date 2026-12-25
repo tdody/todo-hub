@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -374,6 +374,10 @@ def test_settings_api_source_prompts():
     assert slack["text"] == slack["default"] == sweep.SOURCE_PROMPTS["slack"] and not slack["custom"]
     assert slack["values"]["first_name"] == "Ada" and slack["values"]["since"] and slack["after"] == ""
     assert sources["linear"]["prompt"]["after"] == "(the new mentions, read when the sweep runs)"
+    assert "`report_recap`" in sources["grain"]["prompt"]["after"] and "from Ada to them" in sources["grain"]["prompt"]["after"]
+    settings.client_side = False
+    assert sweep.source_prompt(settings, sweep.User("Ada Lovelace"), "grain", datetime.now(timezone.utc))["after"] == ""       # no clients, no recaps
+    settings.client_side = True
     custom = slack["default"].replace("@-mention {first_name};", "@-mention {first_name} or @data-team;")
     r = client.put("/api/settings/source-prompts/slack", json={"prompt": f" {custom}\n"})
     assert r.status_code == 200

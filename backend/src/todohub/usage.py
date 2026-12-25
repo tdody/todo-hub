@@ -15,9 +15,9 @@ EVENTS: dict[str, tuple[str, ...]] = {
         "approve_task", "approve_waiting", "approve_close", "approve_comment", "approve_followup", "approve_stale",
         "leave_stale", "merge", "for_today", "other_team", "delegate", "replied", "drop", "drop_delegated",
         "drop_handled", "keep_handled", "bulk_approve", "bulk_drop", "bulk_close", "mute", "unmute", "set_category",
-        "copy_reply", "copy_reply_open_slack", "restore_candidate",
+        "copy_reply", "copy_reply_open_slack", "copy_recap", "dismiss_recap", "restore_candidate",
         "key_inbox_move", "key_inbox_approve", "key_inbox_drop", "key_inbox_merge", "key_inbox_replied",
-        "key_inbox_select", "key_inbox_copy", "key_inbox_title", "key_inbox_client", "key_inbox_project"),
+        "key_inbox_select", "key_inbox_copy", "key_inbox_recap", "key_inbox_title", "key_inbox_client", "key_inbox_project"),
     "Today": (
         "today_urgency", "today_status", "today_client_or_project", "today_waiting",
         "start_day", "wrap_day", "replan", "renote", "rewrap", "add_to_today", "remove_from_today", "mark_done",

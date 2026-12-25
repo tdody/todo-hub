@@ -14,7 +14,7 @@ This page tells what TodoHub reads, what it keeps, and where each piece goes. It
 |---|---|---|---|
 | Slack | Messages to you, messages that @-mention you, your own messages, replies in the channel threads you started or joined, and their threads | The card: title, why, a short excerpt, the sender and a link | The title, why, the excerpt as a quote, the sender and the link |
 | Gmail | Emails that a person wrote to you, your sent emails, and Google Docs emails that assign you an action item or mention you | Same as Slack | Same as Slack |
-| Grain | The action items and notes of the meetings that you attended | Same as Slack | Same as Slack |
+| Grain | The action items and notes of the meetings that you attended | Same as Slack, and a draft recap of each call with people from outside your company | Same as Slack. A recap does not go to Linear |
 | Google Calendar | Your events today and on the next workday | Today's agenda, and a prep card for each meeting with people outside your company | The prep task and its steps |
 | HubSpot | Tickets assigned to you, notes that name you, open deals closing or renewing in the next 30 days, and open tasks you own | Same as Slack | Same as Slack |
 | Linear | Your open issues, the open issues that block them (ID and title), the client labels, projects, milestones and statuses, and the @-mentions on your issues | A copy of them | Your edits, status changes and decisions. **Start** adds a comment to the issue (**Settings → Repos and prompts → Session comment** turns it off) |
@@ -46,7 +46,7 @@ Each one runs only when you click it:
 
 Everything is in `~/Library/Application Support/TodoHub`:
 
-- `todohub.db`: the cards, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client. With the session comment off, it also has the newest Claude session of each issue you start. It has the usage counts too: for each day, how many times you used the pages, actions and keys of TodoHub. A count is a day, a name from a fixed list and a number, with no task text, person, client or channel. TodoHub sends the counts nowhere; `todohub usage` prints them.
+- `todohub.db`: the cards, the draft recaps, your decisions and their reasons, the runs and their cost, and copies of your Linear issues and today's agenda, and, with Hours on, your hours by ticket and by client. With the session comment off, it also has the newest Claude session of each issue you start. It has the usage counts too: for each day, how many times you used the pages, actions and keys of TodoHub. A count is a day, a name from a fixed list and a number, with no task text, person, client or channel. TodoHub sends the counts nowhere; `todohub usage` prints them.
 - `logs/`: one log for each run. A log holds the prompt and Claude's final answer. The prompt has the titles of your open issues, and the text of your Linear mentions. The log does not hold the Slack, email, meeting, calendar or HubSpot content that Claude read, except what Claude's final answer repeats.
 - `logos/`: the client logos.
 - `config.toml`, `settings.json` and `client_domains.json`: your settings.
