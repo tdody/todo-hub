@@ -214,7 +214,8 @@ function approvalTable(a: ApprovalStats): Node {
       h("tr", { class: s === "all" ? "total" : "" }, h("td", {}, SOURCES[s] ?? s), ...recent.map((w) => {
         const c = w.sources[s];
         return h("td", { title: c ? `${c.approved} kept, ${c.dropped} dropped` : "" },
-          pct(c?.rate), c && c.approved + c.dropped ? h("span", { class: "muted small" }, ` (${c.approved + c.dropped})`) : "");
+          pct(c?.rate), c && c.approved + c.dropped ? h("span", { class: "muted small" }, ` (${c.approved + c.dropped})`) : "",
+          w.missed[s] ? h("div", { class: "muted small" }, `${w.missed[s]} missed`) : "");
       })))),
   ));
 }
@@ -589,13 +590,14 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
     const kept = sum(x.weeks, (wk) => wk.sources.all.approved), all = kept + sum(x.weeks, (wk) => wk.sources.all.dropped);
     return { kept, all, rate: all ? kept / all : null };
   };
-  const now = decided(a), then = decided(before);
+  const now = decided(a), then = decided(before), missed = sum(a.weeks, (wk) => wk.missed.all ?? 0);
   return h("section", { class: "panel", id: "panel-approval" },
     panelHead("Approval rate", [sideTag()]),
     h("p", { class: "lead" }, now.all
       ? `${pct(now.rate)} of the ${sideWord()}cards you decided ${w.when} were kept (${now.kept} of ${now.all}).`
       : `No ${sideWord()}decisions ${w.when}.`,
-      then.all ? ` ${pct(then.rate)} in the ${w.weeks} weeks before.` : ""),
+      then.all ? ` ${pct(then.rate)} in the ${w.weeks} weeks before.` : "",
+      missed ? ` The sweep missed ${count(missed, "task")} that you captured.` : ""),
     rateChart("Weekly approval rate, all sources", a.weeks.map((wk) => ({ week: wk.week, rate: wk.sources.all.rate,
       tip: wk.sources.all.rate === null ? "no decisions" : `${pct(wk.sources.all.rate)} (${wk.sources.all.approved} kept, ${wk.sources.all.dropped} dropped)` }))),
     more("approval", "By source, signal, and why you dropped",
@@ -608,6 +610,7 @@ function approvalPanel(a: ApprovalStats, before: ApprovalStats, w: Weeks): HTMLE
         signalTable(a),
       )),
     h("p", { class: "muted small" }, "Approved ÷ (approved + dropped), for cards decided that week. Captured notes aren't counted. "
+      + "Missed: a sweep had read the message or the meeting, and you captured it later. "
       + "A card is client work when it has a client label."),
   );
 }

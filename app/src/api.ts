@@ -667,7 +667,7 @@ export interface SignalRate {
 }
 
 export interface ApprovalStats {
-  weeks: { week: string; sources: Record<string, RateCell> }[];
+  weeks: { week: string; sources: Record<string, RateCell>; missed: Record<string, number> }[];
   drop_reasons: Record<string, number>;
   signals: SignalRate[];
 }

@@ -197,6 +197,7 @@ KINDS = ("task", "waiting", "close", "comment", "stale", "followup")
 # next sweep reads it again from its last full read.
 CARD_LIMIT_DETAIL = "Stopped at the card limit: the next sweep reads on from here"
 
+MISSED_EXAMPLES = 10            # missed tasks in the sweep prompt
 DROP_REASONS = ("not_mine", "already_done", "noise", "duplicate", "delegated", "other")
 
 
@@ -212,6 +213,22 @@ def _row(row: sqlite3.Row) -> dict:
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _item(source_id: str) -> str:
+    """The message or the meeting of a card: a second task of the same one has its id with "#2"."""
+    return source_id.split("#", 1)[0]
+
+
+def sent_at(source: str, source_id: str) -> datetime | None:
+    """When a Slack message or an email was sent: its id holds the time. None for any other id."""
+    if source == "slack" and (ts := re.fullmatch(r"\w+:(\d{10})\.\d+", source_id)):
+        seconds = int(ts[1])
+    elif source == "gmail" and re.fullmatch(r"[0-9a-f]{16}", source_id):
+        seconds = (int(source_id, 16) >> 20) / 1000
+    else:
+        return None
+    return datetime.fromtimestamp(seconds, timezone.utc)
 
 
 def title_key(title: str) -> str:
@@ -679,8 +696,39 @@ class DB:
                 "AND status IN ('approved', 'dropped') AND decided_at >= ?", (source, since_iso)).fetchall()
         return [_row(r) for r in rows]
 
+    def missed(self) -> list[dict]:
+        """The messages and meetings that a sweep had already read when you captured them by hand, newest first.
+        Each counts once. A capture that you dropped was no task, so it is left out."""
+        swept = ("FROM runs w JOIN source_status s ON s.run_id = w.id WHERE s.source = c.source AND s.ok = 1 "
+                 "AND COALESCE(s.detail, '') != :card_limit AND w.status = 'ok' AND w.trigger IN ('schedule', 'manual') "
+                 "AND w.finished_at <= r.started_at")
+        with self.connect() as c:
+            captured = c.execute(
+                "SELECT c.run_id, c.source, c.source_id, c.signal, c.title, c.why, 'missed' AS status, "
+                "COALESCE(c.client_label, c.new_client_label) AS client, r.started_at AS decided_at, "
+                f"(SELECT MIN(w.since) {swept}) AS read_from, (SELECT MAX(w.started_at) {swept}) AS read_to "
+                "FROM candidates c JOIN runs r ON r.id = c.run_id WHERE r.trigger = 'capture' "
+                "AND (c.status != 'dropped' OR c.drop_reason = 'delegated') ORDER BY c.id DESC",
+                {"card_limit": CARD_LIMIT_DETAIL}).fetchall()
+            read_at: dict[tuple[str, str], str] = {}
+            for r in c.execute(
+                    "SELECT source, source_id, seen_at AS at FROM seen UNION ALL SELECT c.source, c.source_id, c.created_at "
+                    "FROM candidates c JOIN runs r ON r.id = c.run_id WHERE r.trigger IN ('schedule', 'manual') ORDER BY at DESC"):
+                read_at[r["source"], _item(r["source_id"])] = r["at"]
+        found = {}
+        for row in captured:
+            item = _item(row["source_id"])
+            if sent := sent_at(row["source"], item):
+                read = row["read_to"] and (
+                    datetime.fromisoformat(row["read_from"]) <= sent < datetime.fromisoformat(row["read_to"]))
+            else:
+                read = read_at.get((row["source"], item), row["decided_at"]) < row["decided_at"]
+            if read:
+                found[row["run_id"], row["source"], item] = dict(row)
+        return list(found.values())
+
     def recent_decisions(self, limit: int = 15) -> dict:
-        """The latest kept and dropped candidates, shown to the sweep as examples."""
+        """The latest kept, dropped and missed candidates, shown to the sweep as examples."""
         with self.connect() as c:
             kept = c.execute(
                 "SELECT title, source, signal FROM candidates WHERE status = 'approved' AND source != 'manual' "
@@ -688,7 +736,8 @@ class DB:
             dropped = c.execute(
                 "SELECT title, source, signal, drop_reason, drop_note FROM candidates WHERE status = 'dropped' "
                 "AND kind != 'stale' ORDER BY decided_at DESC LIMIT ?", (limit,)).fetchall()
-        return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped]}
+        return {"approved": [dict(r) for r in kept], "dropped": [dict(r) for r in dropped],
+                "missed": self.missed()[:MISSED_EXAMPLES]}
 
     def has_followup(self, target_issue: str, due_date: str) -> bool:
         """True when a follow-up card already exists (any status) for this issue and follow-up date."""

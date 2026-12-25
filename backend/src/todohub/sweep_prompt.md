@@ -96,9 +96,9 @@ $open_issues
 Already waiting in the review queue (don't add these again):
 $pending
 
-## What $first_name kept and dropped recently
+## What $first_name kept and dropped recently, and what a sweep missed
 
-Learn from these. Propose more like the kept ones. Avoid the patterns $first_name dropped, and mind the reason: "not mine" means the task belonged to someone else; "already done" means it was handled before you proposed it; "noise" means it wasn't a task; "duplicate" means an issue or candidate already covered it; "delegated" means it was a real task that $first_name handed to someone else, so keep proposing tasks like it.
+Learn from these. Propose more like the kept ones. Avoid the patterns $first_name dropped, and mind the reason: "not mine" means the task belonged to someone else; "already done" means it was handled before you proposed it; "noise" means it wasn't a task; "duplicate" means an issue or candidate already covered it; "delegated" means it was a real task that $first_name handed to someone else, so keep proposing tasks like it. A sweep read the missed ones and added no card, and $first_name then captured them by hand: when you find a message or an action item like one of them, add it.
 
 $feedback
 

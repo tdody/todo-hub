@@ -375,14 +375,16 @@ def _drop_label(d: dict) -> str:
 
 
 def feedback_section(decisions: dict | None) -> str:
-    if not decisions or not (decisions["approved"] or decisions["dropped"]):
+    if not decisions or not any(decisions.values()):
         return "(no decisions yet)"
     kept = "\n".join(f"  - [{d['source']}, {d['signal']}] {d['title']}" for d in decisions["approved"]) or "  (none)"
     dropped = "\n".join(
         f"  - [{d['source']}, {d['signal']}] {d['title']} (dropped: {_drop_label(d)})"
         for d in decisions["dropped"]
     ) or "  (none)"
-    return f"Kept:\n{kept}\n\nDropped:\n{dropped}"
+    missed = "\n".join(f"  - [{d['source']}, {d['signal']}] {d['title']} ({' '.join((d['why'] or '').split())[:200]})"
+                       for d in decisions["missed"]) or "  (none)"
+    return f"Kept:\n{kept}\n\nDropped:\n{dropped}\n\nMissed:\n{missed}"
 
 
 THREAD_SOURCES = ("slack", "gmail")       # the sources with a thread the sweep reads again for replies
