@@ -94,6 +94,8 @@ export interface Candidate {
   duplicate_reason: string | null;
   /** For a Slack or email ask: a reply the user could send, drafted by the sweep. */
   reply_draft: string | null;
+  /** For a meeting prep card: what to know before the meeting, by part ("Last call", "You owe"…). Empty until it is written. */
+  prep_brief: Record<string, string>;
   sender: string | null;
   channel: string | null;
   /** What seems to have handled this already: a Linear issue (closed, canceled, or opened by hand), or with "done" a

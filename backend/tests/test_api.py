@@ -2048,6 +2048,17 @@ def test_with_the_excerpt_off_an_issue_and_a_close_comment_only_link_to_the_sour
     assert "> it is live" not in fake.comments[-1][1] and "[Slack message](https://" in fake.comments[-1][1]
 
 
+@pytest.mark.parametrize("quote, team, shown", [(True, None, True), (False, None, False), (True, "ME", False)])
+def test_the_brief_of_a_prep_card_goes_to_the_issue_as_the_excerpt_does(env, quote, team, shown):
+    client, db, fake, _ = env
+    assert client.put("/api/settings/linear", json={"other_team_keys": ["ME"], "quote_excerpt": quote}).status_code == 200
+    cid = seed(db, signal="meeting_prep")
+    tools.report_prep_brief(db, 1, card=cid, last_call="They want the export by Friday.")
+    assert client.get("/api/candidates").json()[0]["prep_brief"] == {"Last call": "They want the export by Friday."}
+    assert client.post(f"/api/candidates/{cid}/approve", json={"team_key": team} if team else {}).status_code == 200
+    assert ("**Last call:** They want the export by Friday." in fake.created[0]["description"]) is shown
+
+
 def test_with_due_today_off_a_task_with_no_date_has_none(env):
     client, db, fake, _ = env
     client.put("/api/settings/linear", json={"due_today": False})

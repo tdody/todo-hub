@@ -483,6 +483,11 @@ def clean_refs(text: str, known: set[str]) -> str:
     return _LINK_RE.sub(keep, text)
 
 
+def plain_refs(text: str) -> str:
+    """The text with each issue ref ``[label](ENG-123)`` as "label (ENG-123)", which Linear links."""
+    return _LINK_RE.sub(r"\1 (\2)", text)
+
+
 def report_recap(db: DB, run_id: int | None, *, meeting_id: str, title: str, source_url: str, text: str,
                  who: str | None = None) -> dict:
     """Save the draft recap email of a Grain meeting. A meeting gets one."""
@@ -495,6 +500,25 @@ def report_recap(db: DB, run_id: int | None, *, meeting_id: str, title: str, sou
     if not _URL_RE.match(url):
         raise ToolError(f"source_url must be an https link. {MISSING_URL_HELP['grain']}")
     return {"status": "recorded" if db.add_recap(meeting, name, _clip(who, 200), url, body) else "already_recorded"}
+
+
+PREP_PARTS = {"last_call": "Last call", "you_owe": "You owe", "they_owe": "They owe", "renewal": "Renewal"}
+MAX_PREP_PART = 500
+
+
+def report_prep_brief(db: DB, run_id: int | None, *, card: int, **parts: str | None) -> dict:
+    """Save the brief of a prep card, by the name of each part (PREP_PARTS). A part with no text is left out."""
+    if run_id is None:
+        raise ToolError("no active run")
+    if (db.get_candidate(card) or {}).get("signal") != "meeting_prep":
+        raise ToolError("card must be the card number of one of the meetings in the prompt")
+    known = set(db.get_meta("open_issue_identifiers", []))
+    brief = {name: clean_refs(text, known) for key, name in PREP_PARTS.items()
+             if (text := _clip(" ".join((parts.get(key) or "").split()), MAX_PREP_PART))}
+    if not brief:
+        raise ToolError("give at least one part")
+    db.set_prep_brief(card, brief)
+    return {"status": "recorded"}
 
 
 def report_agenda(db: DB, run_id: int | None, *, day: str, events: list) -> dict:

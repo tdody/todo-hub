@@ -864,7 +864,7 @@ function sources(d: AppSettings, ctx: SettingsCtx): HTMLElement {
         "Star an email in Gmail, also on your phone. The next sweep makes its card, also when the sender is muted.")
       // The calendar also gives the agenda to the morning brief and the wrap-up: prep cards have their own box.
       : s.key === "calendar" && d.sides.client_side ? option("meeting-prep", "Meeting prep cards",
-        "A card to prepare each meeting with people from outside your company, the day before", d.meeting_prep,
+        "A card with a brief for each meeting with people from outside your company, the day before", d.meeting_prep,
         () => api.setMeetingPrep(!d.meeting_prep), d.meeting_prep ? "No more prep cards. The sweep still reads your agenda." : "Prep cards are on.")
       : "";
     return h("div", { class: `set-src${on ? "" : " paused"}` },

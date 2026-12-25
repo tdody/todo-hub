@@ -1772,6 +1772,7 @@ function mergeComment(c: Candidate, d: CandidateEdit): string {
     `**More from ${c.source === "manual" ? "a capture" : SOURCE_NAME[c.source]}${c.who ? ` · ${c.who}` : ""}:** ${title}`,
     c.why ?? "",
     c.excerpt && linearChoices().quote_excerpt ? c.excerpt.split("\n").map((line) => `> ${line}`).join("\n") : "",
+    linearChoices().quote_excerpt ? Object.entries(c.prep_brief).map(([part, text]) => `- **${part}:** ${text.replace(ISSUE_REF, "$1 ($2)")}`).join("\n") : "",
     steps.length ? ["**Steps**", ...steps.map((s) => `- [ ] ${s}`)].join("\n") : "",
     due ? `**Due:** ${due}` : "",
   ].filter(Boolean).join("\n\n");
@@ -2213,6 +2214,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
     titleEl,
     c.why && h("p", { class: "why" }, c.why),
     c.excerpt && h("blockquote", {}, c.excerpt),
+    prepBrief(c),
     !acting && c.handled?.how ? handledPanel(c, busy) : "",
     isStale && c.target_issue && staleBox(c, d, busy),
     linked && linkBox(c, busy),
@@ -3332,6 +3334,13 @@ function claudeText(text: string, go: (i: Issue) => void): Node[] {
   }
   out.push(document.createTextNode(text.slice(at)));
   return out;
+}
+
+/** What to know before the meeting of a prep card: one row for each part. */
+function prepBrief(c: Candidate): HTMLElement | "" {
+  const parts = Object.entries(c.prep_brief);
+  return parts.length ? h("dl", { class: "prep-brief" }, ...parts.flatMap(([part, text]) => [
+    h("dt", {}, part), h("dd", {}, ...claudeText(text, (i) => goTab(i.list, [i.identifier])))])) : "";
 }
 
 function redoIcon(): SVGElement {
