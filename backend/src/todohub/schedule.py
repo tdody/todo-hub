@@ -92,7 +92,7 @@ def describe(settings: Settings, is_installed: bool | None = None) -> dict:
     w = settings.workday_windows()
     return {
         "every": settings.schedule_every, "start": settings.schedule_start, "end": settings.schedule_end,
-        "days": settings.schedule_days, "hours": hours,
+        "days": settings.schedule_days, "hours": hours, "days_off": settings.days_off,
         "plan_hour": next((h for h in hours if w["plan_start_hour"] <= h < w["plan_end_hour"]), None),
         "note_hour": next((h for h in hours if w["note_hour"] <= h < w["wrapup_hour"]), None),
         "wrapup_hour": next((h for h in hours if h >= w["wrapup_hour"]), None),

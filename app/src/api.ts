@@ -455,12 +455,16 @@ export interface AgentStatusResponse {
   statuses: Record<AgentProvider, AgentStatus>;
 }
 
+/** Settings → Schedule → Days off: the first and the last day, as YYYY-MM-DD. */
+export interface DayOff { start: string; end: string }
+
 export interface Schedule {
   every: number;               // hours between sweeps
   start: number;               // first sweep (hour)
   end: number;                 // last possible sweep (hour)
   days: "weekdays" | "every day";
   hours: number[];             // the hours it runs at
+  days_off: DayOff[];
   plan_hour: number | null;    // the run that writes the morning plan
   note_hour: number | null;    // the run that writes the midday note
   wrapup_hour: number | null;  // the run that writes the wrap-up
@@ -989,6 +993,7 @@ export const api = {
   setSource: (key: string, state: SourceState) =>
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),
+  setDaysOff: (days_off: DayOff[]) => call<AppSettings>("PUT", "/api/settings/days-off", { days_off }),
   setWorkday: (change: Partial<Pick<WorkdaySettings, "start" | "end" | "lunch_start" | "lunch_minutes">>) =>
     call<AppSettings>("PUT", "/api/settings/workday", change),
   setWeeklyCap: (weekly_cap: number | null) => call<AppSettings>("PUT", "/api/settings/weekly-cap", { weekly_cap }),

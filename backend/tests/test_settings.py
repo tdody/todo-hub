@@ -1,3 +1,4 @@
+from datetime import date
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -184,6 +185,24 @@ def test_settings_api_schedule_reloads_launchd():
     assert client.put("/api/settings/schedule", json={"every": 5, "start": 9, "end": 17}).status_code == 400
     assert client.put("/api/settings/schedule", json={"every": 2, "start": 12, "end": 9}).status_code == 400
     assert client.put("/api/settings/schedule", json={"every": 2, "start": 2, "end": 9}).status_code == 422
+
+
+def test_settings_api_days_off():
+    client, settings, sched = client_for()
+    assert client.get("/api/settings").json()["schedule"]["days_off"] == []
+    year_end, one = {"start": "2026-12-24", "end": "2027-01-01"}, {"start": "2026-11-11", "end": "2026-11-11"}
+    r = client.put("/api/settings/days-off", json={"days_off": [year_end, one]})
+    assert r.json()["schedule"]["days_off"] == [one, year_end] and sched.installs == []
+    s = load_settings()
+    assert [s.is_day_off(date(2026, 12, d)) for d in (23, 24, 31)] == [False, True, True]
+    assert s.next_working_day(date(2026, 12, 23)) == date(2027, 1, 4)         # Jan 2 and 3 are a weekend
+    assert s.previous_working_day(date(2027, 1, 4)) == date(2026, 12, 23)
+    for start, end, status in (("2026-12-24", "2026-12-23", 400), ("2026-12-24", "2072-12-26", 400), ("soon", "later", 422)):
+        assert client.put("/api/settings/days-off", json={"days_off": [{"start": start, "end": end}]}).status_code == status
+    client.put("/api/settings/schedule", json={"every": 2, "start": 8, "end": 14})
+    assert load_settings().days_off == [one, year_end]                        # new hours keep the days off
+    config.write_overrides({"days_off": [one, {"start": "2026-12-24"}, "x"]})
+    assert load_settings().days_off == [one]
 
 
 def test_settings_api_workday_and_schedule_windows():

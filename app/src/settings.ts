@@ -3,11 +3,12 @@
 // Choices are saved by the backend in settings.json in the TodoHub folder and apply at once; nothing
 // here can send anything.
 import { api, ApiError, isOff } from "./api";
-import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, Initiative, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
+import type { AgentModelOption, AgentOption, AgentProvider, AgentStatus, AppSettings, DayOff, Initiative, LinearSettings, Meta, NotificationMode, NotificationSettings, Schedule, SettingsSource, Sides, Source, SourcePrompt, SourceState, Team, WorkdaySettings } from "./api";
 import { CATEGORIES, CATEGORY_NAME } from "./avatars";
 import type { Category } from "./avatars";
 import { clockText, daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
+import { localToday } from "./issues";
 import { clock, hourLabel, num, usd } from "./locale";
 import { agentTools } from "./start";
 import { lockIcon, membersText } from "./teams";
@@ -50,6 +51,12 @@ export function loadSettings(): Promise<void> {
 export function currentSchedule(): Schedule | null {
   return data?.schedule ?? null;
 }
+
+/** ``day`` is in Settings → Schedule → Days off. */
+export const isDayOff = (day: string) => !!data?.schedule.days_off.some((o) => o.start <= day && day <= o.end);
+
+/** Monday to Friday, and not a day off. */
+export const isWorkday = (day: string) => ![0, 6].includes(new Date(day + "T12:00:00").getDay()) && !isDayOff(day);
 
 /** Settings → Schedule → Working hours and lunch, once loaded; until then the defaults. */
 export function currentWorkday(): WorkdaySettings {
@@ -149,7 +156,7 @@ function sectionEvent(key: string): UsageEvent {
   if (/^(client-logos|daylight)$/.test(key)) return "settings_appearance";
   if (/^agent/.test(key)) return "settings_agent";
   if (/^(linear|prompt-team)$/.test(key)) return "settings_linear";
-  if (/^(schedule|workday|weekly-cap|install)$/.test(key)) return "settings_schedule";
+  if (/^(schedule|days-off|workday|weekly-cap|install)$/.test(key)) return "settings_schedule";
   if (key === "notifications") return "settings_notifications";
   if (key === "periscope-url") return "settings_tools";
   if (/^(repo-|session-comment$|prompt-(code|review|chat)$)/.test(key)) return "settings_start";
@@ -1085,6 +1092,33 @@ function halfHourOptions(fromHour: number, toHour: number, include?: string): [s
   return [...vals].sort().map((hm) => [hm, clock(hm)]);
 }
 
+let newDayOff: DayOff = { start: "", end: "" };      // the dates picked, kept when the page renders again
+
+function daysOffBlock(s: Schedule, ctx: SettingsCtx): HTMLElement {
+  const day = (d: string) => new Date(d + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const text = (o: DayOff) => o.start === o.end ? day(o.start) : `${day(o.start)} to ${day(o.end)}`;
+  const today = localToday();
+  const saveDays = (days: DayOff[], done: string) => save("days-off", ctx, () => api.setDaysOff(days), done);
+  const pick = (label: string, key: "start" | "end") => h("input", { type: "date", "aria-label": label, value: newDayOff[key], min: today,
+    "data-focus": `days-off-${key}`, onchange: (e: Event) => {
+      newDayOff = { ...newDayOff, [key]: (e.target as HTMLInputElement).value };
+      ctx.rerender();
+    } });
+  const added = { start: newDayOff.start, end: newDayOff.end || newDayOff.start };
+  return h("div", { class: "set-workday" },
+    h("div", { class: "set-label" }, "Days off"),
+    h("p", { class: "set-sub" }, "On these days there is no scheduled sweep, no morning plan and no reminder. Follow-up dates and Wrap my day skip them. Run now still works."),
+    ...s.days_off.filter((o) => o.end >= today).map((o) => h("div", { class: "set-f" }, h("span", {}, text(o)),
+      h("button", { type: "button", class: "link-btn", disabled: busy === "days-off", "aria-label": `Remove ${text(o)}`,
+        onclick: () => void saveDays(s.days_off.filter((x) => x !== o), `${text(o)}: not a day off now.`) }, "Remove"))),
+    h("div", { class: "set-f" }, pick("First day off", "start"), h("span", {}, "to"), pick("Last day off", "end"),
+      h("button", { type: "button", class: "ghost small-btn", disabled: busy === "days-off" || !added.start || added.end < added.start,
+        onclick: () => {
+          newDayOff = { start: "", end: "" };
+          void saveDays([...s.days_off, added], `Day${added.start === added.end ? "" : "s"} off: ${text(added)}.`);
+        } }, "Add")));
+}
+
 function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
   const cost = data!.cost;
   const w = data!.workday;
@@ -1205,7 +1239,7 @@ function scheduleSection(s: Schedule, ctx: SettingsCtx): HTMLElement {
           h("span", {}, h("i", { class: "set-cell on" }), "sweep"),
           s.wrapup_hour !== null ? h("span", {}, h("i", { class: "set-cell wrap" }), "with wrap-up") : ""))),
     ...notes.map((n) => h("p", { class: "set-sub set-note" }, n)),
-    workdayBlock);
+    workdayBlock, daysOffBlock(s, ctx));
 }
 
 // ---- agent tools --------------------------------------------------------------------------------

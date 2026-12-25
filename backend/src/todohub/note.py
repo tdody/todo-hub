@@ -15,7 +15,7 @@ from datetime import date, datetime, timezone
 
 import httpx
 
-from .config import Settings, get_linear_key, workday_windows
+from .config import Settings, get_linear_key
 from .db import DB
 from .linear import Linear, LinearError, shape_issue
 from . import plan, stats, wrapup
@@ -27,8 +27,9 @@ def note_due(db: DB, now: datetime | None = None, settings: Settings | None = No
     """A working day from the note hour until the wrap-up hour, with no note saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    w = settings.workday_windows() if settings else workday_windows()
-    if local.weekday() >= 5 or not (w["note_hour"] <= local.hour < w["wrapup_hour"]):
+    s = settings or Settings()
+    w = s.workday_windows()
+    if not s.is_working_day(local.date()) or not (w["note_hour"] <= local.hour < w["wrapup_hour"]):
         return False
     return local.date().isoformat() not in (db.get_meta("notes", {}) or {})
 

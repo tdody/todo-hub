@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from todohub import tools
 from todohub.api import PREVIEW_DESCRIPTION, create_app, issue_description
 from todohub.capture import named_project
-from todohub.config import load_settings
+from todohub.config import Settings, load_settings
 from todohub.db import DB
 from todohub.linear import LinearError
 from conftest import FakeLinear, make_issue
@@ -529,7 +529,7 @@ def test_followup_approve_bumps_due_date_and_undo_restores(tmp_home):
     db = DB(settings.db_path)
     today = dt.now(stats.local_tz()).date()
     overdue = (today - timedelta(days=2)).isoformat()
-    expected_next = tools.add_working_days(today, settings.followup_days).isoformat()
+    expected_next = settings.add_working_days(today, settings.followup_days).isoformat()
 
     # Original waiting-on card categorized as "analysis": approving a follow-up must NOT overwrite it to "email".
     orig = tools.add_candidate(
@@ -1860,8 +1860,7 @@ def _touched(ident, at):
 
 def _last_working_day(client):
     from datetime import date
-    from todohub.wrapup import previous_working_day
-    return previous_working_day(date.fromisoformat(client.get("/api/today").json()["day"])).isoformat()
+    return Settings().previous_working_day(date.fromisoformat(client.get("/api/today").json()["day"])).isoformat()
 
 
 def test_yesterday_orders_open_issues_by_my_last_touch(env):

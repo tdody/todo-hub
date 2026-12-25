@@ -1,7 +1,7 @@
 import pytest
 
 from todohub import tools
-from todohub.config import load_settings
+from todohub.config import Settings, load_settings
 from todohub.db import CARD_LIMIT_DETAIL, DB, KINDS
 
 
@@ -177,10 +177,13 @@ def test_old_database_is_upgraded(tmp_path):
 
 def test_waiting_on_gets_a_followup_date(db):
     from datetime import date
-    assert tools.add_working_days(date(2026, 11, 6), 3) == date(2026, 11, 11)     # Fri + 3 working days = Wed
-    r = add(db, title="Waiting on Sam: Q1 customer key", signal="waiting_on", asked_on="2026-11-05", followup_days=3)
+    assert Settings().add_working_days(date(2026, 11, 6), 3) == date(2026, 11, 11)     # Fri + 3 working days = Wed
+    r = add(db, title="Waiting on Sam: Q1 customer key", signal="waiting_on", asked_on="2026-11-05", settings=Settings())
     c = db.get_candidate(r["id"])
     assert c["kind"] == "waiting" and c["due_date"] == "2026-11-10"
+    off = Settings(days_off=[{"start": "2026-11-09", "end": "2026-11-13"}])
+    r = add(db, title="Waiting on Kim: the invoice", signal="waiting_on", asked_on="2026-11-05", settings=off)
+    assert db.get_candidate(r["id"])["due_date"] == "2026-11-17"                 # Fri, then Mon and Tue after a week off
     r = add(db, title="Waiting on Mona: review", signal="waiting_on", due_date="2026-11-20")
     assert db.get_candidate(r["id"])["due_date"] == "2026-11-20"                 # a stated date wins
 

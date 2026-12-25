@@ -1977,7 +1977,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .cal-cell.late :is(b, .cal-n) { color: var(--bad); }
 .cal-cell.late .cal-dots i { background: var(--bad); }
 .cal-cell.late .cal-dots i.internal { background: color-mix(in srgb, var(--bad) 70%, var(--bad-bg)); }
-.cal-cell.later { background: var(--bg); box-shadow: none; }
+.cal-cell.later, .cal-cell.off { background: var(--bg); box-shadow: none; }
 
 /* List: the groups and the pane fill the rest of the window and scroll on their own. */
 .cal-cols { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
@@ -2023,6 +2023,8 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .cm-wkn-btn { border: 0; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 11px; font-weight: 600;
   font-variant-numeric: tabular-nums; min-width: 22px; min-height: 22px; padding: 1px 6px; border-radius: 999px; cursor: pointer; }
 .cm-wkn-btn:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); color: var(--accent); }
+.cm-cell.off { background: var(--bg); }
+.cm-off { white-space: nowrap; }
 .cm-cell.past { background: color-mix(in srgb, var(--surface) 55%, var(--bg)); }
 .cm-date { display: flex; align-items: center; gap: 6px; flex: none; height: 24px; padding: 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cm-num.today { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-align: center; }

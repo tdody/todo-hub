@@ -10,7 +10,7 @@ import { taskAvatar } from "./avatars";
 import { h, loadPref, pageHead, savePref, svg } from "./dom";
 import { isoDay, localToday } from "./issues";
 import { focusSelectedRow, isSubOpen } from "./pane";
-import { currentSides } from "./settings";
+import { currentSides, isDayOff, isWorkday } from "./settings";
 
 export interface CalendarCtx {
   render: () => void;
@@ -55,7 +55,7 @@ const addDays = (s: string, n: number) => { const d = parse(s); d.setDate(d.getD
 const isWeekend = (s: string) => [0, 6].includes(parse(s).getDay());
 function addWorkdays(s: string, n: number): string {
   let d = s;
-  for (let k = Math.abs(n); k > 0;) { d = addDays(d, Math.sign(n)); if (!isWeekend(d)) k--; }
+  for (let k = Math.abs(n); k > 0;) { d = addDays(d, Math.sign(n)); if (isWorkday(d)) k--; }
   return d;
 }
 const monday = (s: string) => addDays(s, -((parse(s).getDay() + 6) % 7));
@@ -177,13 +177,14 @@ function picks(i: Issue): HTMLElement {
   const today = localToday();
   const next = addWorkdays(today, 1);
   const week = firstMonday();
-  const out: [string, string][] = [[next, `${wd(next)} · ${load(next)} due`]];
+  const nextWeek = addWorkdays(addDays(week, 6), 1);
+  const out: [string, string][] = [[next, `${next < addDays(today, 7) ? wd(next) : short(next)} · ${load(next)} due`]];
   let light: string | null = null;
   for (let d = today > week ? today : week; monday(d) === week; d = addDays(d, 1)) {
-    if (!isWeekend(d) && d !== next && (!light || load(d) < load(light))) light = d;
+    if (isWorkday(d) && d !== next && (!light || load(d) < load(light))) light = d;
   }
   if (light) out.push([light, `${wd(light)} · ${load(light)} due, lightest`]);
-  out.push([addDays(week, 7), `Next ${wd(week)} · ${load(addDays(week, 7))} due`]);
+  out.push([nextWeek, `${nextWeek === addDays(week, 7) ? `Next ${wd(nextWeek)}` : short(nextWeek)} · ${load(nextWeek)} due`]);
   return h("div", { class: "cal-picks" }, h("span", { class: "muted small" }, "Move to"),
     ...out.filter(([d], k) => d !== i.due_date && out.findIndex(([x]) => x === d) === k).map(([d, label]) =>
       h("button", { class: "ghost small-btn", title: full(d), onclick: () => moveTo(i, d) }, label)),
@@ -287,9 +288,10 @@ function strip(): HTMLElement {
   for (const d of workdays()) {
     const items = all.filter((i) => due(i) === d);
     if (monday(d) !== week) { cells.push(h("span", { class: "cal-week", "aria-hidden": "true" })); week = monday(d); }
-    const label = `${full(d)}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`;
+    const off = isDayOff(d);
+    const label = `${full(d)}${off ? ", day off" : ""}: ${[`${items.length} due`, split(items).replace(" · ", ", ")].filter(Boolean).join(", ")}`;
     cells.push(h("button", {
-      type: "button", class: `cal-cell${d === today ? " today" : ""}${d < today ? " past" : ""}`, "data-day": d,
+      type: "button", class: `cal-cell${d === today ? " today" : ""}${d < today ? " past" : ""}${off ? " off" : ""}`, "data-day": d,
       "aria-label": label, "aria-current": d === today ? "date" : null,
       title: items.length ? label : `${label}. Drag an issue here to move it.`,
       style: items.length ? undefined : "cursor:default",
@@ -396,12 +398,13 @@ function cell(d: string): HTMLElement {
       }, String(items.length)) : "");
   }
   const num = parse(d).getDate() === 1 ? short(d) : String(parse(d).getDate());
+  const off = isDayOff(d);
   return h("div", {
-    class: `cm-cell${d < today ? " past" : ""}${d === today ? " today" : ""}`, role: "gridcell",
+    class: `cm-cell${d < today ? " past" : ""}${d === today ? " today" : ""}${off ? " off" : ""}`, role: "gridcell",
     "data-day": d, "aria-label": `${full(d)}: ${items.length} due`, "aria-current": d === today ? "date" : null,
   },
     h("div", { class: "cm-date" }, h("span", { class: `cm-num${d === today ? " today" : ""}` }, num),
-      d === today ? h("span", { class: "cm-today" }, "Today") : "",
+      off ? h("span", { class: "cm-off" }, "Day off") : d === today ? h("span", { class: "cm-today" }, "Today") : "",
       items.length > 2 ? h("span", { class: "cm-load" }, String(items.length)) : ""),
     ...items.map(chip));
 }

@@ -62,11 +62,11 @@ def is_stale(updated_at: str | None, now: datetime | None = None) -> bool:
     return days is not None and days >= STALE_DAYS
 
 
-def stale_due(db: DB, now: datetime | None = None) -> bool:
-    """Once per ISO week on working days (Mon–Fri)."""
+def stale_due(db: DB, now: datetime | None = None, settings: Settings | None = None) -> bool:
+    """Once per ISO week, on a working day."""
     tz = stats.local_tz()
     today = (now or datetime.now(tz)).astimezone(tz).date()
-    if today.weekday() >= 5:
+    if not (settings or Settings()).is_working_day(today):
         return False
     return db.get_meta("stale_sweep_week") != stats.week_start(today).isoformat()
 
@@ -188,7 +188,7 @@ def sync_stale(
     ref = now or datetime.now(timezone.utc)
     if ref.tzinfo is None:
         ref = ref.replace(tzinfo=timezone.utc)
-    if not force and not stale_due(db, ref):
+    if not force and not stale_due(db, ref, settings):
         return 0
 
     if open_issues is None or slips is None:

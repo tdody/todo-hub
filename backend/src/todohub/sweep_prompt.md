@@ -16,7 +16,7 @@ Add a candidate when one of these is true:
 4. **deadline**: a date tied to something $first_name is involved in, even if no one asked $first_name directly.
 5. **waiting_on**: $first_name asked someone else (a client, a teammate) for something and is now waiting on it: data, access, an answer, a review. Title it "Waiting on <person>: <what>" and set `asked_on` to the date of the ask. Skip it if the reply is already in the thread.
 
-Skip: FYIs, thanks, finished or already-answered asks (check the thread for a later reply that shows it done), automated notifications, newsletters, meeting invites, and tasks that are clearly someone else's.
+Skip: FYIs, thanks, finished or already-answered asks (check the thread for a later reply that shows it done), automated notifications, newsletters, meeting invites, tasks that someone else in the thread took on, and tasks that are clearly someone else's.
 
 {slack|gmail:Before you add an ask, a commitment or an action item, look for a later message, outside its thread, that shows the work is done:
 

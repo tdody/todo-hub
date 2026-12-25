@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from todohub import mcp_server, plan, stats, sweep, tools, wrapup
-from todohub.config import load_settings
+from todohub.config import Settings, load_settings
 from todohub.db import DB
 from todohub.linear import Linear, shape_issue
 from conftest import FakeLinear, make_issue
@@ -109,8 +109,8 @@ def test_wrapup_due(db):
     assert not wrapup.wrapup_due(db, datetime(2026, 11, 7, 16, 0, tzinfo=ny))      # Saturday
     db.set_meta("wrapups", {"2026-11-06": {}})
     assert not wrapup.wrapup_due(db, datetime(2026, 11, 6, 16, 0, tzinfo=ny))      # already written
-    assert wrapup.previous_working_day(date(2026, 11, 9)) == date(2026, 11, 6)
-    assert wrapup.next_working_day(date(2026, 11, 6)) == date(2026, 11, 9)
+    assert Settings().previous_working_day(date(2026, 11, 9)) == date(2026, 11, 6)
+    assert Settings().next_working_day(date(2026, 11, 6)) == date(2026, 11, 9)
 
 
 def test_wrapup_due_follows_the_macs_time_zone(db, monkeypatch):
@@ -179,7 +179,9 @@ def test_section_lists_the_day_and_the_week():
     assert "Closed this week:" not in no_ck and "Notes from earlier wrap-ups" not in no_ck and "2027 Goals" not in no_ck
 
     # Missing initiative projects vs blank initiative
-    text_missing = wrapup.section({**ctx, "missions": [], "today": date(2026, 11, 5)}, "Ada")
+    off = wrapup.section({**ctx, "today": date(2026, 11, 5), "next_day": date(2026, 11, 16)}, "Ada")     # Fri to Fri off
+    assert "last working day of the week" in off and "how Monday, November 16 starts" in off
+    text_missing = wrapup.section({**ctx, "missions": [], "today": date(2026, 11, 5), "next_day": date(2026, 11, 6)}, "Ada")
     assert "couldn't be read from Linear" in text_missing and "the week so far" in text_missing
     text_blank = wrapup.section({**ctx, "missions": [], "initiative": ""}, "Ada")
     assert "No initiative is selected." in text_blank and "couldn't be read" not in text_blank

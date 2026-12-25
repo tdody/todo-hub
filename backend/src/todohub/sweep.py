@@ -129,13 +129,6 @@ def _fmt(dt: datetime) -> str:
     return dt.astimezone(stats.local_tz()).strftime("%a %Y-%m-%d %H:%M %Z")
 
 
-def next_working_day(d: date) -> date:
-    d += timedelta(days=1)
-    while d.weekday() >= 5:
-        d += timedelta(days=1)
-    return d
-
-
 # Each source's part of the sweep prompt. Settings → Sources → Prompt replaces one (Settings.source_prompts).
 # GitHub has none: TodoHub reads it with gh, and Claude never sees it.
 SOURCE_PROMPTS = {
@@ -304,7 +297,7 @@ def prompt_values(user: User, source: str, since: datetime, settings: Settings |
         start = min(start, datetime.now(timezone.utc) - MEETING_LOOKBACK)
     tz = stats.local_tz()
     today = datetime.now(tz).date()
-    prep_day = next_working_day(today)
+    prep_day = (settings or Settings()).next_working_day(today)
     grain_on = settings.grain_on if settings is not None else True
     values = {
         "first_name": user.first_name, "since": _fmt(start),
@@ -885,6 +878,8 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         if only not in settings.enabled_sources():
             raise ValueError(f"{only} isn't an enabled source")
         settings = settings.only(only)
+    if trigger == "schedule" and settings.is_day_off(plan.today_local()):
+        return {"status": "day off", "error": "Today is a day off in Settings → Schedule, so there is no scheduled sweep."}
     with _exclusive(settings, "sweep"):
         db = DB(settings.db_path)
         stale_run_cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.timeout_minutes + 5)
@@ -948,7 +943,7 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         out = agents.invoke_sweep(settings, run_id, prompt, log_path, f"sweep {run_id}, since {since.isoformat()}")
         # Run the weekly stale-issue check after the LLM sweep so housekeeping cards never pollute the
         # sweep prompt's pending list or consume max_cards.
-        if not only and linear_fresh and stale.stale_due(db):
+        if not only and linear_fresh and stale.stale_due(db, settings=settings):
             stale.sync_stale(settings, db, run_id, open_issues)
 
         statuses = {s["source"]: s for s in db.get_run(run_id, with_sources=True)["sources"]}

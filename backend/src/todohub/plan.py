@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 
 from .config import (LUNCH_MINUTES_DEFAULT, LUNCH_START_DEFAULT, WORK_END_DEFAULT, WORK_START_DEFAULT, Settings,
-                     get_linear_key, parse_hhmm, workday_windows)
+                     get_linear_key, parse_hhmm)
 from .db import DB
 from .linear import Linear, LinearError, milestone_of, shape_issue
 from . import stats
@@ -41,8 +41,9 @@ def plan_due(db: DB, now: datetime | None = None, settings: Settings | None = No
     """A working morning with no plan saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    w = settings.workday_windows() if settings else workday_windows()
-    if local.weekday() >= 5 or not (w["plan_start_hour"] <= local.hour < w["plan_end_hour"]):
+    s = settings or Settings()
+    w = s.workday_windows()
+    if not s.is_working_day(local.date()) or not (w["plan_start_hour"] <= local.hour < w["plan_end_hour"]):
         return False
     return local.date().isoformat() not in (db.get_meta("plans", {}) or {})
 
@@ -199,9 +200,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     """What the planning prompt needs, read from Linear. None when Linear can't be reached."""
     today = today_local(now)
     week = stats.week_start(today)
-    prev = today - timedelta(days=1)
-    while prev.weekday() >= 5:
-        prev -= timedelta(days=1)
+    prev = settings.previous_working_day(today)
     first = min(week, prev)                 # on a Monday, the last working day is in last week
     since = stats.midnight(first).astimezone(timezone.utc)
     try:
