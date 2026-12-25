@@ -18,9 +18,12 @@ import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Callable
+
+from keyring.errors import KeyringError
 
 from . import agents, claude_code, schedule, stats, usage
-from .config import ensure_home, get_linear_key, load_settings, set_linear_key
+from .config import Settings, ensure_home, get_linear_key, load_settings, set_linear_key
 from .db import DB
 from .linear import Linear, LinearError
 from .selfcmd import self_command
@@ -90,66 +93,73 @@ def cmd_set_linear_key(_: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_check(_: argparse.Namespace) -> int:
-    settings = load_settings()
-    ok = True
-    print(f"Settings folder: {settings.home}")
+def check(settings: Settings, connect: Callable[[], Linear] | None = None) -> tuple[list[str], bool, str]:
+    """What `todohub check` prints, whether all of it is OK, and the name of the Linear key's owner."""
+    ok, out, viewer_name = True, [], ""
+    out.append(f"Settings folder: {settings.home}")
     try:
-        client = Linear(get_linear_key())
+        client = connect() if connect else Linear(get_linear_key())
         try:
             meta = client.team_meta(settings.team_key, settings.client_label_group)
+            viewer_name = meta.viewer_name
             issues = client.my_open_issues()
         finally:
             client.close()
         statuses = {s["name"]: s["type"] for s in meta.states}
-        print(f"Linear: OK, as {meta.viewer_name}. {len(issues)} open issues, {len(meta.client_labels)} client labels.")
+        out.append(f"Linear: OK, as {meta.viewer_name}. {len(issues)} open issues, {len(meta.client_labels)} client labels.")
         for setting in ("todo_state", "waiting_state", "done_state"):
             name = getattr(settings, setting)
             if name not in statuses:
                 ok = False
-                print(f"  ! No status named {name!r} (linear.{setting}). Statuses: {', '.join(statuses)}")
+                out.append(f"  ! No status named {name!r} (linear.{setting}). Statuses: {', '.join(statuses)}")
         if statuses.get(settings.done_state, "completed") != "completed":
             ok = False
-            print(f"  ! {settings.done_state!r} (linear.done_state) isn't a completed status, so Mark done, ticks and "
+            out.append(f"  ! {settings.done_state!r} (linear.done_state) isn't a completed status, so Mark done, ticks and "
                   "closes use the team's first completed status.")
-    except (LinearError, RuntimeError) as exc:
+    except (LinearError, RuntimeError, KeyringError) as exc:
         ok = False
-        print(f"Linear: FAILED. {exc}")
+        out.append(f"Linear: FAILED. {exc}")
     if settings.agent == "antigravity":
         agy = agents.find_agy(settings)
         if agy:
-            print(f"Antigravity: {agy}")
+            out.append(f"Antigravity: {agy}")
         else:
             ok = False
-            print(f"Antigravity: not found as {settings.agy_path!r}. Set sweep.agy_path in config.toml.")
+            out.append(f"Antigravity: not found as {settings.agy_path!r}. Set sweep.agy_path in config.toml.")
     else:
         claude = claude_code.find_claude(settings)
         if claude:
-            print(f"Claude Code: {claude}")
+            out.append(f"Claude Code: {claude}")
         else:
             ok = False
-            print(f"Claude Code: not found as {settings.claude_path!r}. Set sweep.claude_path in config.toml.")
+            out.append(f"Claude Code: not found as {settings.claude_path!r}. Set sweep.claude_path in config.toml.")
         risky = broad_allow_rules(settings)
         if not settings.restricted and (risky or bypass_default()):
             ok = False
-            print("  ! restricted = false, and ~/.claude/settings.json pre-approves tools the sweep doesn't need"
+            out.append("  ! restricted = false, and ~/.claude/settings.json pre-approves tools the sweep doesn't need"
                   + (" (defaultMode is bypassPermissions)" if bypass_default() else "") + ":")
             for rule in risky:
-                print(f"      {rule}")
-            print("    Set restricted = true in config.toml so sweeps ignore those settings.")
+                out.append(f"      {rule}")
+            out.append("    Set restricted = true in config.toml so sweeps ignore those settings.")
         elif risky:
-            print(f"Claude Code settings: {len(risky)} broad allow rules, ignored by sweeps (restricted mode).")
-    print(f"Sources on: {', '.join(settings.enabled_sources()) or 'none'}")
+            out.append(f"Claude Code settings: {len(risky)} broad allow rules, ignored by sweeps (restricted mode).")
+    out.append(f"Sources on: {', '.join(settings.enabled_sources()) or 'none'}")
     if not settings.gmail_tools:
-        print("  Gmail is off (gmail_tools = [] in config.toml).")
+        out.append("  Gmail is off (gmail_tools = [] in config.toml).")
     if not settings.dev_tools:
-        print("GitHub (gh): not used, Dev tools are off (Settings → You).")
+        out.append("GitHub (gh): not used, Dev tools are off (Settings → You).")
     else:           # the Pull requests tab, and the review cards when github_reviews is on
         state = gh_state(settings)
-        print("GitHub (gh): signed in" if state == "ok" else
+        out.append("GitHub (gh): signed in" if state == "ok" else
               "GitHub (gh): not signed in. Run `gh auth login`." if state == "signed_out" else
               f"GitHub (gh): not found as {settings.gh_path!r}. The Pull requests tab and the review cards need it.")
-    print(f"Schedule: {schedule.summary(settings) if schedule.installed() else 'not installed'}")
+    out.append(f"Schedule: {schedule.summary(settings) if schedule.installed() else 'not installed'}")
+    return out, ok, viewer_name
+
+
+def cmd_check(_: argparse.Namespace) -> int:
+    lines, ok, _ = check(load_settings())
+    print("\n".join(lines))
     return 0 if ok else 1
 
 

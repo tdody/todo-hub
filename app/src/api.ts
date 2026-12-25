@@ -969,6 +969,7 @@ export async function waitForBackend(): Promise<void> {
 
 export const api = {
   /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored. */
+  problemReport: () => call<{ text: string; names: string[] }>("GET", "/api/problem-report"),
   count: (event: UsageEvent) => void call("POST", "/api/usage", { event }).catch(() => undefined),
   meta: (refresh = false) => call<Meta>("GET", `/api/meta${refresh ? "?refresh=true" : ""}`),
   /** The open project with this name, added to the team in Linear when there is none. */

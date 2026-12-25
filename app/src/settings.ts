@@ -11,6 +11,7 @@ import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { localToday } from "./issues";
 import { clock, hourLabel, num, usd } from "./locale";
 import { agentTools } from "./start";
+import { reportButton } from "./report";
 import { lockIcon, membersText } from "./teams";
 import { applyTheme, currentTheme, setTheme, themeIcon } from "./theme";
 import type { ThemeChoice } from "./theme";
@@ -1464,7 +1465,7 @@ async function checkForUpdatesNow(ctx: SettingsCtx) {
 function updatesSection(ctx: SettingsCtx): HTMLElement {
   const version = h("span", {}, update.version ? `TodoHub ${update.version}` : "TodoHub");
   if (!updatesOn) {
-    return card("updates", "Updates", "Updates are off outside the installed app.", "", h("div", { class: "set-row-inline" }, version));
+    return card("updates", "Updates", "Updates are off outside the installed app.", "", h("div", { class: "set-row-inline" }, version, reportButton()));
   }
   const result = update.ready ? `v${update.ready.version} is ready: see the bottom of the sidebar.`
     : checkError || (upToDate ? "You have the latest version." : "");
@@ -1474,6 +1475,6 @@ function updatesSection(ctx: SettingsCtx): HTMLElement {
       version,
       h("button", { type: "button", class: "ghost small-btn", disabled: busy === "updates", onclick: () => void checkForUpdatesNow(ctx) },
         busy === "updates" ? "Checking…" : "Check for updates"),
-      link("All releases", RELEASES_URL)),
+      link("All releases", RELEASES_URL), reportButton()),
     result ? h("p", { class: "set-hint" }, result) : "");
 }

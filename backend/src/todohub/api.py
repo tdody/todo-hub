@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, places, pulls, schedule, stats, summary, tools, usage
+from . import claude_code, claude_desktop, cursor, logos, mutes, places, pulls, report, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
                      LUNCH_MINUTES_MAX, DAYS_OFF_MAX, is_periscope_url,
@@ -617,6 +617,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.get("/api/health")
     def health() -> dict:
         return {"ok": True}
+
+    @app.get("/api/problem-report", dependencies=auth)
+    def problem_report() -> dict:
+        return report.problem_report(settings, db, linear_factory)
 
     @app.get("/api/meta", dependencies=auth)
     def meta(refresh: bool = False) -> dict:
