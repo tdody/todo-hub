@@ -102,6 +102,8 @@ def add_candidate(
     channel: str | None = None,
     team: str | None = None,
     team_reason: str | None = None,
+    done_proof: str | None = None,
+    done_url: str | None = None,
 ) -> dict:
     """Add one candidate task to the user's review queue. The user approves or drops it later.
 
@@ -146,6 +148,9 @@ def add_candidate(
     milestone: with project only: one of that project's open milestones from the prompt's list, by name.
     team: only when the prompt lists teams: the key of the team the issue belongs in, by the prompt's team rule.
     team_reason: with team: one short sentence saying why, e.g. "It names the people you review".
+    done_proof: only when a message shows that the work is done already: one short sentence that says who did
+        what, where and when, e.g. "You sent Sam the deck in #globex on Tue Dec 22".
+    done_url: with done_proof: the https link of that message.
     category: the kind of work: code (build, change or fix software, also its queries and metrics),
         analysis (find an answer in data, audit, compare), model (build or tune a statistical or machine
         learning model), review (code or document review), meeting (prep or follow-up for a call), email
@@ -161,7 +166,8 @@ def add_candidate(
         gmail_account=load_settings().gmail_account, asked_on=asked_on,
         followup_days=load_settings().followup_days, project=project, milestone=milestone, category=category,
         duplicate_advice=duplicate_advice, duplicate_reason=duplicate_reason, reply_draft=reply_draft,
-        sender=sender, channel=channel, team=team, team_reason=team_reason, max_cards=load_settings().max_cards,
+        sender=sender, channel=channel, team=team, team_reason=team_reason, done_proof=done_proof,
+        done_url=done_url, max_cards=load_settings().max_cards,
     )
 
 

@@ -700,7 +700,7 @@ async function drop(c: Candidate, reason: DropReason = "other", note?: string | 
   try {
     const cleanNote = reason === "other" ? (note ?? "").trim() || null : null;
     await api.drop(c.id, reason, cleanNote);
-    api.count(c.kind === "stale" ? "leave_stale" : reason === "delegated" ? "drop_delegated" : c.handled?.identifier ? "drop_handled" : "drop");
+    api.count(c.kind === "stale" ? "leave_stale" : reason === "delegated" ? "drop_delegated" : c.handled?.how ? "drop_handled" : "drop");
     await finishCandidateDecision(c, { way: "drop" });
     const label = c.kind === "stale" ? (c.target_issue ?? c.title) : `"${c.title}"`;
     const banner = c.kind === "stale" ? `Left ${label} as is` : `Dropped ${label}`;
@@ -1614,7 +1614,7 @@ function previewBody(ident: string): HTMLElement {
     link(`Open ${i.identifier} in Linear ↗`, i.url, "link small"));
 }
 
-// ---- suggestions handled in Linear by hand ----------------------------------------------------
+// ---- suggestions that look handled already ----------------------------------------------------
 function handledWhen(iso: string | null | undefined): string {
   if (!iso) return "";
   const days = Math.round((Date.parse(localToday() + "T12:00:00") - Date.parse(isoDay(new Date(iso)) + "T12:00:00")) / 864e5);
@@ -1644,15 +1644,18 @@ async function keepCandidate(c: Candidate) {
 
 function handledPanel(c: Candidate, busy: boolean): HTMLElement {
   const hd = c.handled!;
+  const done = hd.how === "done";
   return h("div", { class: "handled" },
-    h("div", { class: "handled-text" },
-      h("strong", {}, "Looks handled in Linear. "),
-      `${handledLine(hd)}: `, link(hd.title ?? "", hd.url ?? null, "link"),
-      hd.why && hd.why !== "similar title" ? h("span", { class: "muted small" }, ` (${hd.why})`) : ""),
+    done
+      ? h("div", { class: "handled-text" }, h("strong", {}, "Looks done already. "), `${hd.why} `, hd.url ? link("Open ↗", hd.url, "link") : "")
+      : h("div", { class: "handled-text" },
+        h("strong", {}, "Looks handled in Linear. "),
+        `${handledLine(hd)}: `, link(hd.title ?? "", hd.url ?? null, "link"),
+        hd.why && hd.why !== "similar title" ? h("span", { class: "muted small" }, ` (${hd.why})`) : ""),
     h("div", { class: "handled-actions" },
       h("button", { class: "ghost small-btn", disabled: busy, onclick: () => void drop(c, handledReason(hd)) },
         hd.how === "opened" ? "Drop as duplicate" : "Drop as already done"),
-      h("button", { class: "ghost-btn small-btn", disabled: busy, title: `${hd.identifier} doesn't cover this; don't suggest it again`,
+      h("button", { class: "ghost-btn small-btn", disabled: busy, title: done ? "It is not done: remove this note" : `${hd.identifier} doesn't cover this; don't suggest it again`,
         onclick: () => void keepCandidate(c) }, "Keep")));
 }
 
@@ -2178,7 +2181,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
     titleEl,
     c.why && h("p", { class: "why" }, c.why),
     c.excerpt && h("blockquote", {}, c.excerpt),
-    !acting && c.handled?.identifier ? handledPanel(c, busy) : "",
+    !acting && c.handled?.how ? handledPanel(c, busy) : "",
     isStale && c.target_issue && staleBox(c, d, busy),
     linked && linkBox(c, busy),
     pick === "merge" && mergePlan(c, d, busy),
@@ -2286,7 +2289,7 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
   const due = "due_date" in d ? d.due_date ?? null : c.due_date;
   const team = makesNewIssue(c) ? otherTeam(c, d) : null;
   const chips: (HTMLElement | "")[] = [];
-  if (c.handled?.identifier) chips.push(h("span", { class: "ib-chip ok" }, "Looks handled"));
+  if (c.handled?.how) chips.push(h("span", { class: "ib-chip ok" }, "Looks handled"));
   else if (c.kind === "stale") chips.push(h("span", { class: "ib-chip dup" }, staleChipText(c.signal)));
   else if (c.possible_duplicate) chips.push(h("span", { class: "ib-chip dup" },
     `${ADVICE_WORDS[c.duplicate_advice ?? "merge"]} ${c.possible_duplicate}`));

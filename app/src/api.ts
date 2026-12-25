@@ -86,8 +86,8 @@ export interface Candidate {
   reply_draft: string | null;
   sender: string | null;
   channel: string | null;
-  /** A Linear issue that seems to have handled this already: closed, canceled, or opened by hand.
-   *  Only "kept" (issues the user said do not cover it) when nothing matches now. */
+  /** What seems to have handled this already: a Linear issue (closed, canceled, or opened by hand), or with "done" a
+   *  message that the sweep found: "why" says what it shows. Only "kept" (issues the user said do not cover it) when nothing matches now. */
   handled: Handled | null;
   team_key: string | null;        // the team the sweep recommends for the issue; null: your team
   team_reason: string | null;     // why, in one sentence
@@ -150,7 +150,7 @@ export interface Handled {
   identifier?: string;
   title?: string;
   url?: string | null;
-  how?: "closed" | "canceled" | "opened" | "updated";
+  how?: "closed" | "canceled" | "opened" | "updated" | "done";
   at?: string | null;
   why?: string;
   kept?: string[];
