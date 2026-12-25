@@ -1801,6 +1801,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         db.set_meta("work_folders", folders)
         return {"folders": folders}
 
+    @app.get("/api/clients/{client}/dates", dependencies=auth)
+    def client_dates(client: str) -> dict:
+        """The meetings and the renewal in the header of a client: only what TodoHub stored, so no source is read."""
+        return summary.client_dates(db.client_cards(client), db.get_meta("agendas", {}) or {}, datetime.now(stats.local_tz()))
+
     @app.get("/api/clients/{client}/summary", dependencies=auth)
     def client_summary(client: str) -> dict:
         if client not in db.get_meta("client_labels", []):

@@ -566,7 +566,7 @@ function panel(): HTMLElement {
   const side = st.side, v = viewOf();
   const q = st.filter.trim().toLowerCase();
   const baseOf = (w: View) => (d?.[listOf(w)] ?? [])
-    .filter((p) => !q || [p.title, p.repo, `#${p.number}`, p.head, ...p.refs].some((s) => s.toLowerCase().includes(q)));
+    .filter((p) => !q || [p.title, p.repo, `#${p.number}`, p.head, ...p.refs, groupOf(p)?.name ?? ""].some((s) => s.toLowerCase().includes(q)));
   const base = baseOf(v);
   if (st.note && !base.filter(v.has).some((p) => v.note?.has(p))) st.note = false;
   const shown = base.filter((p) => v.has(p) && (!st.note || v.note!.has(p)));
@@ -892,6 +892,21 @@ export const listedPulls = (): PullRequest[] => (st.data ? [...st.data.mine, ...
 export const pullsAwaitingReview = (): PullRequest[] => mine().filter(awaitsReview);
 export const selectedPull = () => (root?.isConnected ? prOf(st.sel) : undefined);
 export const copyBranch = (p: PullRequest) => act("copy", p);
+
+/** Your open pull requests on an issue of a client. */
+export const clientPulls = (client: string): PullRequest[] => mine().filter((p) => {
+  const g = groupOf(p);
+  return g?.kind === "client" && g.name === client;
+});
+
+/** Open the tab with all your pull requests, filtered by the name of a client. */
+export function showClientPulls(client: string) {
+  ctx.goTab("pulls");
+  filterInput.value = st.filter = client;
+  st.fold = true;                              // its drafts too
+  switchSide("mine");
+  pickView("all");
+}
 
 /** Open the tab with ``p`` selected and opened, in a view that lists it, with no filter or fold that hides it. */
 export function showPull(p: PullRequest) {

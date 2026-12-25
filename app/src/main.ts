@@ -16,7 +16,7 @@ import {
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { countInsightsView, insightsKey, insightsView, invalidateInsights, showLog, showSweepHistory } from "./insights";
 import { SIGNAL_NAME } from "./insights-signals";
-import { copyBranch, countPullsView, listedPulls, loadPulls, pullsAwaitingReview, pullsCount, pullsKey, pullsView, selectedPull, setupPulls, showPull } from "./pulls";
+import { clientPulls, copyBranch, countPullsView, listedPulls, loadPulls, pullsAwaitingReview, pullsCount, pullsKey, pullsView, selectedPull, setupPulls, showClientPulls, showPull } from "./pulls";
 import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab } from "./desktop";
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
@@ -33,6 +33,8 @@ import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
+import { tenths } from "./hours-rows";
+import { monday } from "./insights-range";
 import { lockIcon, membersText } from "./teams";
 import { byPerson, waitedDays, waitingRows } from "./waiting";
 import type { WaitingRow } from "./waiting";
@@ -55,7 +57,7 @@ import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
 applyTheme();
-import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Recap, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
+import type { ClientDates, ClientMeeting, AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Recap, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "internal" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -1116,6 +1118,8 @@ function linksRow(c: Candidate): HTMLElement | null {
     { class: "links" },
     c.source_url && link(c.source === "manual" ? "Open link ↗" : `Open in ${SOURCE_NAME[c.source]} ↗`,
       c.source_url, "link source-link"),
+    c.signal === "meeting_prep" && c.client_label && currentSides().client_side
+      ? h("button", { type: "button", class: "link-btn", onclick: () => pickClient(c.client_label!) }, `Show ${c.client_label}`) : "",
     ...c.links.map((l) =>
       h("span", { class: "res" }, link(l.title, l.url, "link"), h("span", { class: "muted small" }, host(l.url))),
     ),
@@ -4724,7 +4728,8 @@ function subGroupHead(subGroup: GroupBy, sb: GroupBucket): HTMLElement {
 function configuredListView(section: DisplaySection, kind: "client" | "internal", projectName?: string): HTMLElement {
   if (!state.issuesLoaded) return loading();
   const cfg = state.display[section];
-  const inView = (i: Issue) => (projectName ? i.project === projectName : i.list === kind) && matches(i);
+  const client = kind === "client" ? state.pickedClient : null;
+  const inView = (i: Issue) => (projectName ? i.project === projectName : i.list === kind && (!client || i.client === client)) && matches(i);
   const allMatching = state.issues.filter((i) => inView(i) && isOpen(i));
   const order: Issue[] = [];
   const done = state.doneThisWeek.filter((i) => inView(i) && !(i.parent && cfg.subIssues === "hidden"));
@@ -4738,8 +4743,10 @@ function configuredListView(section: DisplaySection, kind: "client" | "internal"
   const shown = allMatching.filter((i) => cfg.showBacklog || i.state.type !== "backlog");
   const milestones = projectName ? milestonesOf(projectName) : [];
   const clientSide = currentSides().client_side;
-  const primary = resolveGroup(cfg.group, section, milestones.length > 0, clientSide);
-  const sub = resolveSubGroup(cfg.subGroup, primary, section, milestones.length > 0, clientSide);
+  const group = resolveGroup(cfg.group, section, milestones.length > 0, clientSide);
+  const subGroup = resolveSubGroup(cfg.subGroup, group, section, milestones.length > 0, clientSide);
+  // With one client, a group for each client is only its name again, so the list starts at the sub-groups.
+  const [primary, sub]: [GroupBy, GroupBy] = client && group === "client" ? [subGroup, "none"] : [group, client && subGroup === "client" ? "none" : subGroup];
 
   if (!shown.length && !(primary === "milestone" && cfg.showEmpty && !state.filter)) {
     return noneOpen(h("div", { class: "empty" },
@@ -4821,7 +4828,7 @@ function quickGroupTabs(section: DisplaySection, hasMilestones: boolean): { id: 
   const primary = resolveGroup(cfg.group, section, hasMilestones, clientSide);
   const firstId: GroupBy = section === "project" ? (hasMilestones ? "milestone" : "status")
     : section === "client" ? "client" : "project";
-  const firstLabel = firstId === "milestone" ? "By milestone" : firstId === "client" ? "By client"
+  const firstLabel = firstId === "milestone" ? "By milestone" : firstId === "client" ? (state.pickedClient ? "List" : "By client")
     : firstId === "project" ? "By project" : "By status";
   const setGroup = (g: GroupBy) => () => {
     cfg.group = g;
@@ -4856,6 +4863,56 @@ function projectHead(name: string, filter: HTMLElement): HTMLElement {
     tabs: quickGroupTabs("project", hasMilestones),
     right: displayTriggerWithFilter("project", hasMilestones, backlog, filter),
   });
+}
+
+// ---- one client, from the sidebar -----------------------------------------------------------------
+const clientFacts = new Map<string, { dates?: ClientDates; hours?: number }>();      // by client; kept while they are read again
+
+/** Read the client's dates, and its hours this month when Hours is on. */
+async function loadClientFacts(client: string) {
+  const save = (more: { dates?: ClientDates; hours?: number }) => {
+    clientFacts.set(client, { ...clientFacts.get(client), ...more });
+    if (state.pickedClient === client) render({ ifChanged: true });
+  };
+  const today = localToday();
+  await Promise.all([
+    api.clientDates(client).then((dates) => save({ dates }), fail),
+    currentSides().hours ? api.hours(`${today.slice(0, 8)}01`, today).then((r) =>
+      save({ hours: r.error ? undefined : r.rows.reduce((n, row) => n + (row.client === client ? row.hours : 0), 0) }), fail) : null,
+  ]);
+}
+
+/** "today 10:00 AM", "Tue 10:00 AM", "Dec 18". */
+const meetingDay = (m: ClientMeeting) => `${m.day === localToday() ? "today" : m.day > localToday() ? dayName(m.day) : shortDay(m.day)}${m.start ? ` ${clock(m.start)}` : ""}`;
+
+/** The header of the client that the sidebar picked: its counts, then what TodoHub knows about it. A part with no data is left out. */
+function clientHead(client: string, filter: HTMLElement): HTMLElement {
+  const issues = state.issues.filter((i) => i.list === "client" && i.client === client && isOpen(i));
+  const backlog = issues.filter((i) => i.state.type === "backlog" && matches(i)).length;
+  const today = localToday(), sunday = addDays(monday(today), 6);
+  const late = issues.filter((i) => i.due_date && i.due_date < today).length;
+  const week = issues.filter((i) => i.due_date && i.due_date >= today && i.due_date <= sunday).length;
+  const { dates, hours } = clientFacts.get(client) ?? {};
+  const soon = sidebarClients().find((c) => c.name === client)?.meeting;      // from today's agenda, also with no prep card
+  const pulls = currentSides().dev_tools ? clientPulls(client).length : 0;
+  const fact = (name: string, value: Child) => h("span", {}, `${name} `, value);
+  const head = pageHead(client, {
+    sub: state.issuesLoaded ? `${issues.length} open` : "",
+    label: "Group by",
+    tabs: quickGroupTabs("client", false),
+    right: displayTriggerWithFilter("client", false, backlog, filter),
+  });
+  head.querySelector(".page-sub")?.append(...(late ? [" · ", h("span", { class: "late" }, `${late} late`)] : []), week ? ` · ${week} due this week` : "");
+  head.firstElementChild!.after(h("div", { class: "client-facts" },
+    dates?.next_meeting ? fact("Next meeting", link(`${meetingDay(dates.next_meeting)} ↗`, dates.next_meeting.url)) : soon ? fact("Next meeting", `today ${soon}`) : "",
+    dates?.last_meeting ? fact("Last meeting", link(`${meetingDay(dates.last_meeting)} ↗`, dates.last_meeting.url)) : "",
+    dates?.notes ? h("span", {}, link("Call notes ↗", dates.notes.url), `, read ${shortDay(dates.notes.day)}`) : "",
+    dates?.deal ? h("span", { title: dates.deal.title }, "Deal closes ", link(`${shortDay(dates.deal.day)} ↗`, dates.deal.url)) : "",
+    dates?.renewal ? fact("Renewal", dates.renewal.replace(/\.$/, "").replace(/\d{4}-\d\d-\d\d/g, (day) => shortDay(day))) : "",
+    pulls ? h("button", { type: "button", class: "link-btn", onclick: () => showClientPulls(client) }, plural(pulls, "pull request")) : "",
+    hours ? fact("This month", `${tenths(hours)} h`) : "",
+    h("button", { type: "button", class: "link-btn", onclick: () => void showSummary(client) }, "Weekly summary")));
+  return head;
 }
 
 // ---- milestones -----------------------------------------------------------------------------
@@ -5026,8 +5083,7 @@ function goTab(id: Tab, highlight: string[] = []) {
   if (!tabShown(id)) return;
   const changed = state.tab !== id || !!state.pickedClient;
   // Leaving a client the sidebar picked drops that filter, so the next tab starts unfiltered.
-  if (state.pickedClient && state.filter === state.pickedClient) state.filter = "";
-  if (state.pickedProject) state.filter = "";
+  if (state.pickedClient) state.filter = "";
   state.pickedClient = null;
   state.pickedProject = null;
   state.displayOpen = false;
@@ -5063,12 +5119,14 @@ function goTab(id: Tab, highlight: string[] = []) {
   if (id !== "inbox" && !state.issuesLoaded) void refresh(true);
 }
 
+/** One client from the sidebar: its open issues, with its header. The filter then searches within it. */
 function pickClient(name: string) {
+  void loadClientFacts(name);
   api.count("pick_client");
   forgetStart();
   state.displayOpen = false;
   state.tab = "client";
-  state.filter = name;
+  state.filter = "";
   state.pickedClient = name;
   state.pickedProject = null;
   render();
@@ -5533,7 +5591,6 @@ function render({ ifChanged = false } = {}) {
     oninput: (e: Event) => {
       if (!state.filter) api.count("filter");
       state.filter = (e.target as HTMLInputElement).value;
-      if (state.pickedClient && !state.pickedProject) { state.pickedClient = null; renderHeader(); }
       const f = focusedCandidate();
       if (f && !matches(f)) state.focus = null;
       const content = document.querySelector(".content");
@@ -5544,6 +5601,7 @@ function render({ ifChanged = false } = {}) {
   const head = state.tab === "inbox"
     ? pageHead("Inbox", { sub: state.candidates.length ? `${state.candidates.length} to review` : "", right: filter })
     : state.tab === "internal" && state.pickedProject ? projectHead(state.pickedProject, filter)
+    : state.tab === "client" && state.pickedClient ? clientHead(state.pickedClient, filter)
     : state.tab === "client" || state.tab === "internal" ? listHead(state.tab, filter)
     : state.tab === "calendar" ? calendarHead(filter) : "";
   const view = () =>
