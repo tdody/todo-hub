@@ -1053,13 +1053,13 @@ function controls(): HTMLElement {
       step(1)));
 }
 
-/** Overview's keys: 1 2 3 set the filter, [ and ] step the range. On a chart week: ← → move, Enter opens its digest.
- *  Time's keys: [ and ] step the week or month. */
+/** Overview's keys: 1 2 3 set the filter, "," and "." step the range. On a chart week: ← → move, Enter opens its digest.
+ *  Time's keys: "," and "." step the week or month. */
 export function insightsKey(e: KeyboardEvent): boolean {
   if (shownMode() === "digest" || e.metaKey || e.ctrlKey || e.altKey) return false;
   if (shownMode() === "time") {
-    if (e.key !== "[" && e.key !== "]") return false;
-    stepTime(e.key === "[" ? -1 : 1);
+    if (e.key !== "," && e.key !== ".") return false;
+    stepTime(e.key === "," ? -1 : 1);
     e.preventDefault();
     return true;
   }
@@ -1069,8 +1069,8 @@ export function insightsKey(e: KeyboardEvent): boolean {
   if (week && (e.key === "Enter" || e.key === " ")) week.dispatchEvent(new MouseEvent("click"));
   else if (next?.classList.contains("drill")) (next as SVGElement).focus();
   else if (at >= 0 && currentSides().client_side) setSide(SIDES[at][0]);
-  else if (e.key === "[") stepRange(-1);
-  else if (e.key === "]") stepRange(1);
+  else if (e.key === ",") stepRange(-1);
+  else if (e.key === ".") stepRange(1);
   else return false;
   e.preventDefault();
   return true;
