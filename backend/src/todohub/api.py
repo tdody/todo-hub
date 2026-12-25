@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, pulls, schedule, stats, summary, tools, usage
+from . import claude_code, claude_desktop, cursor, logos, mutes, places, pulls, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
                      LUNCH_MINUTES_MAX, is_periscope_url,
@@ -871,10 +871,17 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/daylight", dependencies=auth)
     def set_daylight(body: DaylightIn) -> dict:
-        """Where Daylight follows the sun. Without both coordinates it uses the Mac's time zone."""
+        """Where Daylight follows the sun. A place with no coordinates gets those of its city; with no place too, it
+        uses the Mac's time zone."""
         if (body.latitude is None) != (body.longitude is None):
             raise HTTPException(400, "Give both latitude and longitude, or neither")
-        save_override(daylight=body.model_dump())
+        place = body.model_dump()
+        if body.latitude is None and body.place.strip():
+            place = places.find(body.place)
+            if not place:
+                raise HTTPException(400, f"“{body.place.strip()}” is not in the city list. Try a larger city near it, or "
+                                         "type its latitude and longitude.")
+        save_override(daylight=place)
         return settings_body()
 
     @app.put("/api/settings/about-me", dependencies=auth)
