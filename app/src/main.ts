@@ -8,7 +8,7 @@ import { flatten, forest } from "./subtree";
 import {
   cloneDisplay, compareIssues, displayDefaultKey, displayEquals, displayKey, DISPLAY_PROPS, displaySummary,
   groupIssues, groupOptionsFor, parseDisplay, PRIORITY_GROUPS, resolveGroup, resolveSubGroup, SORT_OPTIONS,
-  sortDirTooltip,
+  savedName, sortDirTooltip,
 } from "./display";
 import type { DisplayConfig, DisplaySection, GroupBucket, GroupBy, SortBy, SubIssuesMode } from "./display";
 import { countInsightsView, insightsKey, insightsView, invalidateInsights, showLog, showSweepHistory } from "./insights";
@@ -50,7 +50,7 @@ import type { UsageEvent } from "./usage";
 applyTheme();
 import type { AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday } from "./api";
 
-type Tab = "inbox" | "today" | "client" | "dev" | "calendar" | "pulls" | "insights" | "settings";
+type Tab = "inbox" | "today" | "client" | "internal" | "calendar" | "pulls" | "insights" | "settings";
 
 const PRIORITIES = [
   { value: 1, name: "Urgent" },
@@ -111,19 +111,19 @@ const state = {
   slipsAt: 0,
   briefAt: 0,
   /** Per-section Display, Grouping, and Ordering settings, remembered on this Mac. */
-  display: {
+  display: {      // Internal's can be saved under "dev"
     client: parseDisplay(loadPref(displayKey("client")), "client", loadPref("todohub.clientView")),
-    dev: parseDisplay(loadPref(displayKey("dev")), "dev", loadPref("todohub.devView")),
+    internal: parseDisplay(loadPref(displayKey("internal")) ?? loadPref("todohub.display.dev"), "internal", loadPref("todohub.devView")),
     project: parseDisplay(loadPref(displayKey("project")), "project", loadPref("todohub.devView")),
   } as Record<DisplaySection, DisplayConfig>,
   displayDefault: {
     client: parseDisplay(loadPref(displayDefaultKey("client")), "client"),
-    dev: parseDisplay(loadPref(displayDefaultKey("dev")), "dev"),
+    internal: parseDisplay(loadPref(displayDefaultKey("internal")) ?? loadPref("todohub.displayDefault.dev"), "internal"),
     project: parseDisplay(loadPref(displayDefaultKey("project")), "project"),
   } as Record<DisplaySection, DisplayConfig>,
   displayOpen: false,
-  listSel: { client: null, dev: null, calendar: null } as Record<"client" | "dev" | "calendar", string | null>,   // the issue in the reading pane
-  highlight: new Set<string>(),       // identifiers to pulse on the Client/Dev tab (goTab)
+  listSel: { client: null, internal: null, calendar: null } as Record<"client" | "internal" | "calendar", string | null>,   // the issue in the reading pane
+  highlight: new Set<string>(),       // identifiers to pulse on the Client/Internal tab (goTab)
   highlightAt: 0,                     // when goTab set them (ms), so a re-render mid-way doesn't restart the pulse
   sourcesOpen: false,
   themeOpen: false,
@@ -147,7 +147,7 @@ const state = {
   moonsAt: 0,                         // when the moons first showed that day (ms), so a redraw does not replay their entrance
   planRiseChecked: null as Set<string> | null, // what was checked at Start my day: the moons it lights during the sunrise
   allClients: false,                  // sidebar: list every client, not just the first few
-  allProjects: false,                 // sidebar: list every Dev project, not just the first few
+  allProjects: false,                 // sidebar: list every Internal project, not just the first few
   pickedClient: null as string | null, // the client (Client tab) or project (Internal tab) the sidebar filtered to
   pickedProject: null as string | null, // a project from the sidebar: its Client and Internal issues together
   folded: new Set((loadPref(FOLDED) ?? "").split(" ").filter(Boolean)),   // rows whose sub-issues are hidden
@@ -923,7 +923,7 @@ function newClientBox(name: string, verb: string): HTMLElement {
 }
 
 /** The client's own project, then projects with open work (the sidebar's order), then the other
- *  projects. A client issue never lists another client's own project; a Dev issue lists them last.
+ *  projects. A client issue never lists another client's own project; an Internal issue lists them last.
  *  "No project" and "New project…" are pinned under the list. ⇧P opens it. */
 function projectPicker(value: string | null, client: string | null, onChange: (v: string | null) => void, focusKey?: string) {
   return picker({
@@ -2299,8 +2299,8 @@ function inboxItem(c: Candidate, on: boolean): HTMLElement {
       (c.why || c.excerpt) && h("span", { class: "ib-why", title: c.why || c.excerpt || "" }, c.why || c.excerpt)));
 }
 
-/** One issue in the Client or Dev list: star, avatar, the full title, then one quiet line with
- *  status, ID, the other field (project on Client, client on Dev), priority, due date and slips.
+/** One issue in the Client or Internal list: star, avatar, the full title, then one quiet line with
+ *  status, ID, the other field (project on Client, client on Internal), priority, due date and slips.
  *  Click to read it in the pane; the star adds it to Today. */
 const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 
@@ -2310,10 +2310,10 @@ function priorityBadge(p: number): HTMLElement | "" {
   return h("span", { class: `pill ${PRIO_CLASS[p]}` }, label);
 }
 
-/** A row in Client, Dev and Calendar. ``depth``: how far under its parent row a sub-issue sits.
+/** A row in Client, Internal and Calendar. ``depth``: how far under its parent row a sub-issue sits.
  *  ``due``: show the due date (Calendar shows it in the group heading instead).
  *  ``display``: when set (Client, Internal, Project), row metadata obeys Display properties. */
-function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField: "client" | "project" | null,
+function listItem(kind: "client" | "internal" | "calendar", i: Issue, showGroupField: "client" | "project" | null,
   depth = 0, due = true, withMilestone = false, display?: DisplayConfig): HTMLElement {
   const today = localToday();
   const on = state.listSel[kind] === i.id;
@@ -2400,9 +2400,9 @@ function listItem(kind: "client" | "dev" | "calendar", i: Issue, showGroupField:
     h("div", { class: "tl-body" }, h("span", { class: "tl-title" }, i.title), shownBits.length ? meta : ""));
 }
 
-/** The list on the left and the selected issue in the reading pane, for Client and Dev (both
+/** The list on the left and the selected issue in the reading pane, for Client and Internal (both
  *  groupings). ``order`` is the issues as shown, for j/k and for picking the first one. */
-function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: Issue[], cfg?: DisplayConfig): HTMLElement {
+function listWithPane(kind: "client" | "internal", groups: (Node | string)[], order: Issue[], cfg?: DisplayConfig): HTMLElement {
   const view = `${kind}|${cfg ? JSON.stringify(cfg) : ""}|${state.pickedProject ?? ""}|${state.pickedClient ?? ""}|${state.filter}`;
   // The selected issue left this list (moved, closed, deleted): select the one after it. In another
   // view (a project, a client, a filter) start from the top.
@@ -2432,7 +2432,7 @@ function listWithPane(kind: "client" | "dev", groups: (Node | string)[], order: 
 
 let listOrder = { view: "", ids: [] as string[] };   // the list as last shown, for j/k and the next row
 
-/** A group's heading in Client, Dev and Today: the client's logo (a project initial, a status dot,
+/** A group's heading in Client, Internal and Today: the client's logo (a project initial, a status dot,
  *  or nothing on Today), the name in bold, a short summary ("8 open · 2 late · 1 due today"), then
  *  a rule running to the group's action (Weekly summary on a client, the balance meter on Today). */
 function groupHead(name: string, lead: Node | "", issues: Issue[], action: Node | "" = ""): HTMLElement {
@@ -2469,7 +2469,7 @@ function foldButton(i: Issue, under: number): HTMLElement {
 
 /** Hide or show the rows under ``id``. A selected row that gets hidden hands the selection to ``id``. */
 function toggleFold(id: string) {
-  const kind = state.tab as "client" | "dev";
+  const kind = state.tab as "client" | "internal";
   if (!state.folded.delete(id)) {
     state.folded.add(id);
     if (parentsOf(state.listSel[kind] ?? "").includes(id)) state.listSel[kind] = id;
@@ -2492,7 +2492,7 @@ function parentsOf(id: string): string[] {
 
 /** → shows the selected row's sub-issues, ← hides them, or on a sub-issue selects its parent row. */
 function foldKey(show: boolean): boolean {
-  const kind = state.tab as "client" | "dev";
+  const kind = state.tab as "client" | "internal";
   const id = state.listSel[kind];
   const fold = document.querySelector(".ll-item.sel .sub-fold");
   if (id && fold && (fold.getAttribute("aria-expanded") === "true") !== show) { toggleFold(id); return true; }
@@ -2505,9 +2505,9 @@ function foldKey(show: boolean): boolean {
   return true;
 }
 
-/** ↑/↓ (or j/k) in Client and Dev. */
+/** ↑/↓ (or j/k) in Client and Internal. */
 function stepList(delta: number) {
-  const kind = state.tab as "client" | "dev";
+  const kind = state.tab as "client" | "internal";
   if (!listOrder.ids.length) return;
   const cur = listOrder.ids.indexOf(state.listSel[kind] ?? "");
   const id = listOrder.ids[Math.max(0, Math.min(listOrder.ids.length - 1, cur < 0 ? 0 : cur + delta))];
@@ -2637,7 +2637,7 @@ function ensureBrief() {
   state.briefAt = Date.now();
   state.briefError = null;
   const canRefreshBriefTab = () =>
-    (state.tab === "today" || state.tab === "client" || state.tab === "dev" || state.tab === "calendar")
+    (state.tab === "today" || state.tab === "client" || state.tab === "internal" || state.tab === "calendar")
     && !editing();
   api.brief()
     .then((b) => { state.brief = b; state.briefError = null; wrapRead = null; renderHeader(); if (canRefreshBriefTab()) render({ ifChanged: true }); })
@@ -2692,14 +2692,14 @@ function nudgeText(i: Issue): string {
   return nudgeForTitle(i.title);
 }
 
-/** Is client or dev work behind this week? NUDGE_MIN_DONE and NUDGE_GAP decide. */
-function behindSide(): { side: "client" | "dev"; share: number; done: number; target: number } | null {
+/** Is client or internal work behind this week? NUDGE_MIN_DONE and NUDGE_GAP decide. */
+function behindSide(): { side: "client" | "internal"; share: number; done: number; target: number } | null {
   const bal = state.balance;
   const w = bal?.weeks.at(-1);
-  if (!bal || bal.target === null || !currentSides().client_side || !w || w.client_share === null || w.client + w.dev < NUDGE_MIN_DONE) return null;
+  if (!bal || bal.target === null || !currentSides().client_side || !w || w.client_share === null || w.client + w.internal < NUDGE_MIN_DONE) return null;
   if (Math.abs(w.client_share - bal.target) < NUDGE_GAP) return null;
-  const side = w.client_share < bal.target ? "client" : "dev";
-  return { side, share: side === "client" ? w.client_share : 1 - w.client_share, done: w.client + w.dev,
+  const side = w.client_share < bal.target ? "client" : "internal";
+  return { side, share: side === "client" ? w.client_share : 1 - w.client_share, done: w.client + w.internal,
            target: side === "client" ? bal.target : 1 - bal.target };
 }
 
@@ -2716,13 +2716,12 @@ function neededToTarget(x: number, total: number, target: number): number {
  *  to the target by Sunday, the math behind that number, and up to three open issues from that side
  *  to put on Today. Client share = client-labeled issues you completed Mon–Sun ÷ all you completed. */
 function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
-                        w: { week: string; client: number; dev: number }, waiting: string): HTMLElement {
+                        w: { week: string; client: number; internal: number }, waiting: string): HTMLElement {
   const side = behind.side;
-  const otherWord = side === "client" ? "internal" : "client";
-  const word = side === "client" ? "client" : "internal";
-  const Word = side === "client" ? "Client" : "Internal";
-  const x = side === "client" ? w.client : w.dev;
-  const total = w.client + w.dev;
+  const other = side === "client" ? "internal" : "client";
+  const sideLabel = sectionLabel(side);
+  const x = w[side];
+  const total = w.client + w.internal;
   const need = neededToTarget(x, total, behind.target);
   const targetWord = Math.abs(behind.target - 0.5) < 1e-9 ? "half" : pct(behind.target);
   const today = state.brief?.day ?? localToday();
@@ -2748,20 +2747,20 @@ function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
   };
   const after = x + need, afterTotal = total + need;
 
-  return h("div", { class: "bal-pop", role: "dialog", "aria-label": `${Word} work this week` },
+  return h("div", { class: "bal-pop", role: "dialog", "aria-label": `${sideLabel} work this week` },
     h("div", {},
-      h("div", { class: "bal-big" }, need === 1 ? `1 ${word} issue by Sunday gets you to ${targetWord}`
-        : `${need} ${word} issues by Sunday get you to ${targetWord}`),
-      h("div", { class: "bal-sub" }, `${x} of the ${total} issues you closed this week ${x === 1 ? "was" : "were"} ${word} work. Target: ${targetWord}.`)),
-    h("div", { class: "bal-bar", role: "img", "aria-label": `${pct(behind.share)} ${word} now, target ${pct(behind.target)}` },
+      h("div", { class: "bal-big" }, need === 1 ? `1 ${side} issue by Sunday gets you to ${targetWord}`
+        : `${need} ${side} issues by Sunday get you to ${targetWord}`),
+      h("div", { class: "bal-sub" }, `${x} of the ${total} issues you closed this week ${x === 1 ? "was" : "were"} ${side} work. Target: ${targetWord}.`)),
+    h("div", { class: "bal-bar", role: "img", "aria-label": `${pct(behind.share)} ${side} now, target ${pct(behind.target)}` },
       h("span", { class: "bal-fill", style: `width: ${Math.round(behind.share * 100)}%` }),
       h("span", { class: "bal-mark", style: `left: ${Math.round(behind.target * 100)}%` })),
     h("div", { class: "bal-math" },
-      `So far: ${w.client} client, ${w.dev} internal. ${need} more ${word} and no more ${otherWord} makes ${after} of ${afterTotal} = ${pct(after / afterTotal)}.`
+      `So far: ${w.client} client, ${w.internal} internal. ${need} more ${side} and no more ${other} makes ${after} of ${afterTotal} = ${pct(after / afterTotal)}.`
       + (paceDays > 1 && need > 0 ? ` That's about ${perDay} a day through ${paceEnd}.` : "")
-      + ` Each extra ${otherWord} issue raises the number.`),
+      + ` Each extra ${other} issue raises the number.`),
     h("div", {},
-      h("div", { class: "bal-k" }, `${Word} work to pick from`),
+      h("div", { class: "bal-k" }, `${sideLabel} work to pick from`),
       picks.length ? h("ul", { class: "bal-list" }, ...picks.map((i) => h("li", {},
         taskAvatar(i.client, i.category, "sm"),
         link(i.identifier, i.url, "ident"),
@@ -2769,15 +2768,15 @@ function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
         dueNote(i),
         picked.has(i.id) ? h("span", { class: "bal-in" }, "✓ Today")
           : h("button", { class: "ghost small-btn", onclick: () => void saveToday([...state.today.map((t) => t.issue_id), i.id], "add_to_today") }, "+ Today"))))
-        : h("p", { class: "bal-sub" }, `No open ${word} issues assigned to you.`)),
+        : h("p", { class: "bal-sub" }, `No open ${side} issues assigned to you.`)),
     h("div", { class: "bal-foot" },
       toAdd.length > 1 ? h("button", { class: "primary small-btn",
         onclick: () => void saveToday([...state.today.map((t) => t.issue_id), ...toAdd.map((i) => i.id)], "add_to_today") }, `Add ${toAdd.length} to Today`) : "",
-      h("button", { class: "link-btn", onclick: () => { state.balanceOpen = false; goTab(side); } }, `All ${word} work →`),
+      h("button", { class: "link-btn", onclick: () => { state.balanceOpen = false; goTab(side); } }, `All ${side} work →`),
       h("span", { class: "spacer" }),
       h("button", { class: "link-btn bal-hide", title: "The pill comes back next Monday",
         onclick: () => { savePref(BALANCE_HIDE, w.week); toast("Hidden until Monday"); close(); } }, "Hide this week")),
-    h("div", { class: "bal-def" }, `${Word} share: ${word}-labeled issues you closed Mon–Sun ÷ all issues you closed that week. The pill shows once you've closed ${NUDGE_MIN_DONE}+ and you're ${Math.round(NUDGE_GAP * 100)}+ points off.`),
+    h("div", { class: "bal-def" }, `${sideLabel} share: ${side}-labeled issues you closed Mon–Sun ÷ all issues you closed that week. The pill shows once you've closed ${NUDGE_MIN_DONE}+ and you're ${Math.round(NUDGE_GAP * 100)}+ points off.`),
   );
 }
 
@@ -3025,7 +3024,7 @@ function issueFields(i: Issue): HTMLElement[] {
 // The morning, until you start the day: a night sky with yesterday's recap, Claude's suggestion and
 // its picks to check, and the cards you approved today; "Start my day" puts what you checked on
 // Today, and the sun rises. Through the day: a band with the time and the next meeting, Claude's
-// note, and the Today list (Client and Dev) beside the selected issue. The wrap-up, once the 4 PM
+// note, and the Today list (Client and Internal) beside the selected issue. The wrap-up, once the 4 PM
 // sweep writes it (or from 5 PM): a dusk sky with the score and tomorrow, and Claude's next step for
 // each open item. Claude only suggests.
 const PLAN_SEEN = "todohub.planSeen";     // the day Start my day was last pressed
@@ -3041,7 +3040,7 @@ interface TodayCtx {
   moment: Moment;
   list: Issue[];                          // on Today: open, and at wrap-up also the ones done today
   off: Issue[];                           // through the day: Claude's picks and late issues not on Today
-  sections: { side: "client" | "dev"; rows: Issue[]; depth: Map<string, number> }[];   // a sub-issue under its parent
+  sections: { side: "client" | "internal"; rows: Issue[]; depth: Map<string, number> }[];   // a sub-issue under its parent
   order: Issue[];                         // j / k order: the sections, then the open "not on Today" fold
   sel: Issue | null;
 }
@@ -3079,7 +3078,7 @@ function urgency(i: Issue, b: Brief): number {
   return i.due_date ? 3 : 4;
 }
 
-/** Client and Dev, each in the chosen sort (attention order by default, or by status, or by client or
+/** Client and Internal, each in the chosen sort (attention order by default, or by status, or by client or
  *  project, then attention order), with a sub-issue under its parent; the side holding the most urgent
  *  item comes first, then the side that's behind its balance target. */
 /** What Today's "Client or project" sort uses: the client of a client issue, the project of an internal one. */
@@ -3092,7 +3091,7 @@ function todaySections(list: Issue[], b: Brief): TodayCtx["sections"] {
   // By name: another team's "In Progress" sorts with yours.
   const statusAt = new Map<string, number>();
   statusOrder(list).forEach((s, n) => { if (!statusAt.has(s.name)) statusAt.set(s.name, n); });
-  const sides = (["client", "dev"] as const).map((side) => {
+  const sides = (["client", "internal"] as const).map((side) => {
     const { top, kids } = forest(list.filter((i) => i.list === side));
     // A parent sorts by its most urgent sub-issue, so a late sub-issue does not sink under it.
     const rank = (i: Issue): number => Math.min(urgency(i, b), ...(kids.get(i.id) ?? []).map(rank));
@@ -3835,7 +3834,7 @@ function actButton(label: string, key: string, run: (btn: HTMLButtonElement) => 
 }
 
 function stageTop(i: Issue, note: Node | string): HTMLElement {
-  const where = i.client ?? i.project ?? (i.list === "dev" ? "Internal" : "");
+  const where = i.client ?? i.project ?? (i.list === "internal" ? "Internal" : "");
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
     slipTag(state.slips?.slips[i.id]), blockerTag(i),
@@ -4163,11 +4162,11 @@ function todayView(): HTMLElement {
             ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${weekday(b.next_day)} starts with ${clock(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${weekday(b.next_day)} starts clear.`)]
             : [h("h2", {}, "Nothing on Today."), h("p", {}, `Star an issue in ${currentSides().client_side ? "Client or Internal" : "Internal"} to put it here, or press `, h("kbd", {}, "c"), " to capture one."),
                 h("div", { class: "td-acts" }, tabShown("client") && h("button", { class: "td-btn", onclick: () => goTab("client") }, "Open Client"),
-                  h("button", { class: "td-btn", onclick: () => goTab("dev") }, "Open Internal"))])))
+                  h("button", { class: "td-btn", onclick: () => goTab("internal") }, "Open Internal"))])))
       : h("div", { class: "td-cols" }, todayQueue(ctx), todayStage(ctx)));
 }
 
-/** The reading pane for one issue (Today, Client, Dev and Calendar): its ID, client or project and
+/** The reading pane for one issue (Today, Client, Internal and Calendar): its ID, client or project and
  *  slips, the title, one row with issueFields, then Block time (on Today) or Add to Today, and ⋯;
  *  below, the description, sub-issues and comments. */
 function issuePane(root: Issue): HTMLElement {
@@ -4237,7 +4236,7 @@ function saveDisplayDefault(section: DisplaySection) {
 }
 
 function activeDisplaySection(): DisplaySection {
-  return state.tab === "dev" && state.pickedProject ? "project" : state.tab === "client" ? "client" : "dev";
+  return state.tab === "internal" && state.pickedProject ? "project" : state.tab === "client" ? "client" : "internal";
 }
 
 function sectionLabel(section: DisplaySection): string {
@@ -4421,7 +4420,7 @@ function subGroupHead(subGroup: GroupBy, sb: GroupBucket): HTMLElement {
     h("span", { class: "ll-subrule", "aria-hidden": "true" }));
 }
 
-function configuredListView(section: DisplaySection, kind: "client" | "dev", projectName?: string): HTMLElement {
+function configuredListView(section: DisplaySection, kind: "client" | "internal", projectName?: string): HTMLElement {
   if (!state.issuesLoaded) return loading();
   const allMatching = state.issues.filter((i) =>
     (projectName ? i.project === projectName && isOpen(i) : i.list === kind) && matches(i));
@@ -4639,9 +4638,9 @@ function statusOrder(items: Issue[]): Issue["state"][] {
     .map((x) => x.s);
 }
 
-/** Client / Dev header: the title with its open count, quick grouping tabs (v switches),
+/** Client / Internal header: the title with its open count, quick grouping tabs (v switches),
  *  and the Display popover button + filter on the right. */
-function listHead(kind: "client" | "dev", filter: HTMLElement): HTMLElement {
+function listHead(kind: "client" | "internal", filter: HTMLElement): HTMLElement {
   const issues = state.issues.filter((i) => i.list === kind && isOpen(i));
   const backlog = issues.filter((i) => i.state.type === "backlog" && matches(i)).length;
   return pageHead(kind === "client" ? "Client" : "Internal", {
@@ -4669,7 +4668,7 @@ const NAV_ICON: Record<Tab, string[]> = {
           "M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1"],
   client: ["M4.5 6.5h11A1.5 1.5 0 0 1 17 8v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15V8a1.5 1.5 0 0 1 1.5-1.5z",
            "M7.5 6.5V5A1.5 1.5 0 0 1 9 3.5h2A1.5 1.5 0 0 1 12.5 5v1.5M3 11h14"],
-  dev: ["M7 6 3 10l4 4M13 6l4 4-4 4M11.2 4.5 8.8 15.5"],
+  internal: ["M7 6 3 10l4 4M13 6l4 4-4 4M11.2 4.5 8.8 15.5"],
   calendar: ["M4.5 4.5h11A1.5 1.5 0 0 1 17 6v9.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5V6a1.5 1.5 0 0 1 1.5-1.5z",
              "M3 8.5h14M7 2.75v3.5M13 2.75v3.5", "M6.5 11.5h1.5M9.25 11.5h1.5M12 11.5h1.5M6.5 14h1.5M9.25 14h1.5"],
   pulls: ["M3.7 4.8a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M3.7 15.2a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0",
@@ -4695,7 +4694,7 @@ function tabShown(id: Tab): boolean {
 function countPage() {
   api.count(`page_${state.tab}`);
   if (state.tab === "today") countTodaySort();
-  else if (state.tab === "client" || state.tab === "dev")
+  else if (state.tab === "client" || state.tab === "internal")
     api.count(`group_${resolveGroup(state.display[state.tab].group, state.tab, false, currentSides().client_side)}`);
   else if (state.tab === "calendar") countCalendarView();
   else if (state.tab === "pulls") countPullsView();
@@ -4719,12 +4718,12 @@ function goTab(id: Tab, highlight: string[] = []) {
   state.highlightAt = Date.now();
   if (highlight.length) {
     state.filter = "";        // a filter could hide them
-    if ((id === "client" || id === "dev") && state.issues.some((i) => state.highlight.has(i.identifier) && i.state.type === "backlog")) {
+    if ((id === "client" || id === "internal") && state.issues.some((i) => state.highlight.has(i.identifier) && i.state.type === "backlog")) {
       state.display[id].showBacklog = true;
       saveDisplay(id);
     }
   }
-  if ((id === "client" || id === "dev") && highlight.length) {
+  if ((id === "client" || id === "internal") && highlight.length) {
     const first = state.issues.find((i) => i.list === id && state.highlight.has(i.identifier));
     if (first) { state.listSel[id] = first.id; markOpened(first.id); }
     // A folded parent would hide them.
@@ -4754,13 +4753,13 @@ function pickClient(name: string) {
   if (!state.issuesLoaded) void refresh(true);
 }
 
-/** One project from the sidebar: every open issue in it, Client and Dev together (a client issue
+/** One project from the sidebar: every open issue in it, Client and Internal together (a client issue
  *  can belong to a project too). The filter then searches within it. */
 function pickProject(name: string) {
   api.count("pick_project");
   forgetStart();
   state.displayOpen = false;
-  state.tab = "dev";
+  state.tab = "internal";
   state.filter = "";
   state.pickedClient = name;
   state.pickedProject = name;
@@ -4979,7 +4978,7 @@ function renderHeader() {
   const list = a?.dataset.focus?.match(/^(?:more-)?(client|project)s?(?::|$)/)?.[1];
   const focusOn = [a?.dataset.focus, a?.closest("details")?.querySelector<HTMLElement>("summary")?.dataset.focus]
     .filter((k) => k).map((k) => `[data-focus="${CSS.escape(k!)}"]`);
-  if (list) focusOn.push(`[data-focus="more-${list}s"]`, `[data-focus^="${list}:"]:last-child`, `[data-focus="nav-${list === "client" ? "client" : "dev"}"]`);
+  if (list) focusOn.push(`[data-focus="more-${list}s"]`, `[data-focus^="${list}:"]:last-child`, `[data-focus="nav-${list === "client" ? "client" : "internal"}"]`);
   if (state.issuesLoaded) ensureBrief();     // for "meeting at 2:30" next to a client
   const counts: Record<Tab, number> = {
     inbox: state.candidates.length,
@@ -4988,13 +4987,13 @@ function renderHeader() {
     insights: 0,
     settings: 0,
     client: state.issues.filter((i) => i.list === "client").length,
-    dev: state.issues.filter((i) => i.list === "dev").length,
+    internal: state.issues.filter((i) => i.list === "internal").length,
     calendar: 0,
   };
   const item = (id: Tab, label: string, key: number) => {
     const showCount = id === "pulls" ? pullsCount() !== null
       : id !== "insights" && id !== "settings" && id !== "calendar" && (id === "inbox" || id === "today" || state.issuesLoaded);
-    const on = state.tab === id && !((id === "client" || id === "dev") && state.pickedClient);
+    const on = state.tab === id && !((id === "client" || id === "internal") && state.pickedClient);
     return h("button", {
       class: `nav${on ? " active" : ""}`, title: `${label} (⌘${key})`, "aria-current": on ? "page" : undefined,
       "data-focus": `nav-${id}`, onclick: () => goTab(id),
@@ -5017,7 +5016,7 @@ function renderHeader() {
       hideButton()),
     h("nav", { class: "side-nav", "aria-label": "Sections" },
       item("inbox", "Inbox", 1), item("today", "Today", 2), tabShown("client") && item("client", "Client", 3),
-      item("dev", "Internal", 4), item("calendar", "Calendar", 5), tabShown("pulls") && item("pulls", "Pull requests", 6),
+      item("internal", "Internal", 4), item("calendar", "Calendar", 5), tabShown("pulls") && item("pulls", "Pull requests", 6),
       item("insights", "Insights", 7), h("div", { class: "nav-gap" }),
       item("settings", "Settings", 8)),
     h("div", { class: "side-lists" },
@@ -5040,7 +5039,7 @@ function renderHeader() {
           const next = milestonesOf(p.name).find((m) => m.next);
           const nextDay = next?.target_date ? `${shortDay(next.target_date)}${milestoneDue(next) === "late" ? ", late" : ""}` : "";
           return h("button", {
-          class: `client-link${state.tab === "dev" && state.pickedClient === p.name ? " active" : ""}`,
+          class: `client-link${state.tab === "internal" && state.pickedClient === p.name ? " active" : ""}`,
           title: `${p.name}: ${p.open} open${p.late ? `, ${p.late} overdue` : ""}${next ? `. Next milestone: ${next.name}${nextDay ? `, ${nextDay}` : ""}` : ""}`,
           "data-focus": `project:${p.name}`, onclick: () => pickProject(p.name),
         }, h("span", { class: "proj-mark", "aria-hidden": "true" }, p.name.slice(0, 1).toUpperCase()),
@@ -5078,7 +5077,7 @@ function ensureSlips() {
   if (Date.now() - state.slipsAt < 10 * 60_000) return;
   state.slipsAt = Date.now();
   api.slips()
-    .then((s) => { state.slips = s; if ((state.tab === "client" || state.tab === "dev" || state.tab === "today" || state.tab === "calendar") && !editing()) render({ ifChanged: true }); })
+    .then((s) => { state.slips = s; if ((state.tab === "client" || state.tab === "internal" || state.tab === "today" || state.tab === "calendar") && !editing()) render({ ifChanged: true }); })
     .catch(() => { state.slipsAt = 0; });
 }
 
@@ -5201,7 +5200,7 @@ function pageState(page: Child[]): string {
 function render({ ifChanged = false } = {}) {
   if (isSetupShown()) return;
   if (state.tab !== renderedTab) closePicker();      // a re-render on the same tab keeps the menu and what is typed in it
-  if (state.tab === "client" || state.tab === "dev" || state.tab === "today" || state.tab === "calendar") ensureSlips();
+  if (state.tab === "client" || state.tab === "internal" || state.tab === "today" || state.tab === "calendar") ensureSlips();
   ensureLogos([...state.candidates.map((c) => c.client_label), ...state.issues.map((i) => i.client)]);
   renderHeader();
   const main = document.querySelector("main")!;
@@ -5222,11 +5221,11 @@ function render({ ifChanged = false } = {}) {
       rebuildKeepingPane(() => { content?.replaceChildren(view()); });
     },
   });
-  // Inbox, Client and Dev headers (Today and Insights build their own with the same pageHead).
+  // Inbox, Client and Internal headers (Today and Insights build their own with the same pageHead).
   const head = state.tab === "inbox"
     ? pageHead("Inbox", { sub: state.candidates.length ? `${state.candidates.length} to review` : "", right: filter })
-    : state.tab === "dev" && state.pickedProject ? projectHead(state.pickedProject, filter)
-    : state.tab === "client" || state.tab === "dev" ? listHead(state.tab, filter)
+    : state.tab === "internal" && state.pickedProject ? projectHead(state.pickedProject, filter)
+    : state.tab === "client" || state.tab === "internal" ? listHead(state.tab, filter)
     : state.tab === "calendar" ? calendarHead(filter) : "";
   const view = () =>
     state.tab === "inbox" ? inboxView()
@@ -5235,8 +5234,8 @@ function render({ ifChanged = false } = {}) {
       : state.tab === "pulls" ? pullsView()
       : state.tab === "calendar" ? calendarView()
       : state.tab === "insights" ? insightsView({ rerender: (opts) => { if (state.tab === "insights") render(opts); }, go: goTab, pickClient, pickProject, issues: state.issues, hours: hoursCtx() })
-      : state.tab === "dev" && state.pickedProject ? configuredListView("project", "dev", state.pickedProject)
-      : configuredListView(state.tab as "client" | "dev", state.tab as "client" | "dev");
+      : state.tab === "internal" && state.pickedProject ? configuredListView("project", "internal", state.pickedProject)
+      : configuredListView(state.tab as "client" | "internal", state.tab as "client" | "internal");
   const y = state.tab === renderedTab ? scrollY : 0;   // WebKit resets the window's scroll when main's children change
   rebuildKeepingPane(() => {
     const page = [
@@ -5407,7 +5406,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
 ];
-const TAB_ORDER: Tab[] = ["inbox", "today", "client", "dev", "calendar", "pulls", "insights", "settings"];
+const TAB_ORDER: Tab[] = ["inbox", "today", "client", "internal", "calendar", "pulls", "insights", "settings"];
 
 function markFocus() {
   document.querySelectorAll<HTMLElement>(".card").forEach((el) => {
@@ -5462,7 +5461,7 @@ const DOCS_URL = "https://github.com/tdody/todo-hub/blob/main/docs";
 
 function showShortcuts() {
   api.count("shortcuts");
-  const activeKey: Tab | "global" = state.tab === "dev" ? "client" : state.tab;
+  const activeKey: Tab | "global" = state.tab === "internal" ? "client" : state.tab;
   const groups = [...SHORTCUT_GROUPS]
     .map((g) => ({ ...g, items: g.items.filter(([, , isOn]) => !isOn || isOn()) }))
     .filter((g) => g.items.length > 0)
@@ -5581,7 +5580,7 @@ function pressKey(e: KeyboardEvent): true | void {
     return;
   }
   // ⌘↩ marks the open issue done in Client, Internal and Calendar panes (matching Today).
-  if ((state.tab === "client" || state.tab === "dev" || state.tab === "calendar")
+  if ((state.tab === "client" || state.tab === "internal" || state.tab === "calendar")
       && (e.metaKey || e.ctrlKey) && e.key === "Enter" && !typing && !document.querySelector(".overlay")) {
     const selId = state.listSel[state.tab];
     const sel = selId ? state.issues.find((x) => x.id === selId) : undefined;
@@ -5618,7 +5617,7 @@ function pressKey(e: KeyboardEvent): true | void {
   if (state.tab === "pulls" && !document.querySelector(".overlay") && pullsKey(e)) return true;
   if (state.tab === "calendar" && !document.querySelector(".overlay") && calendarKey(e)) return;
   if (state.tab === "insights" && !document.querySelector(".overlay") && insightsKey(e)) return;
-  const issueList = (state.tab === "client" || state.tab === "dev") && !document.querySelector(".overlay");
+  const issueList = (state.tab === "client" || state.tab === "internal") && !document.querySelector(".overlay");
   if (issueList && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault();
     stepList(e.key === "ArrowUp" ? -1 : 1);
@@ -5669,7 +5668,7 @@ function pressKey(e: KeyboardEvent): true | void {
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
     case "r": toggleSources(); break;
     case "v":
-      if (state.tab === "client" || state.tab === "dev") {
+      if (state.tab === "client" || state.tab === "internal") {
         const sec = activeDisplaySection();
         const cfg = state.display[sec];
         const hasMs = sec === "project" && milestonesOf(state.pickedProject).length > 0;
@@ -5729,7 +5728,7 @@ document.addEventListener("keydown", (e) => {
 // ---- start ----------------------------------------------------------------------------------
 async function start() {
   setLocale(await macLocale());
-  const tab = await startTab();
+  const tab = savedName(await startTab());
   state.tab = TAB_ORDER.find((t) => t === tab) ?? state.tab;      // a tab this version still has
   document.querySelector("#app")!.replaceChildren(h("aside", { class: "sidebar" }), sidebarEdge(), h("main", {}),
     h("div", { class: "vh sweep-live", role: "status" }),       // the sidebar's sweep line, for a screen reader

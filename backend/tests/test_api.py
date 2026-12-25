@@ -107,7 +107,7 @@ def test_drop_restore_and_edit(env):
 def test_issue_lists_and_edits(env):
     client, _, fake, _ = env
     issues = client.get("/api/issues").json()
-    assert {i["identifier"]: i["list"] for i in issues} == {"ENG-1": "client", "ENG-2": "dev"}
+    assert {i["identifier"]: i["list"] for i in issues} == {"ENG-1": "client", "ENG-2": "internal"}
     r = client.patch("/api/issues/id-ENG-2", json={"due_date": None, "state_id": "s-Done"})
     assert r.status_code == 200
     assert fake.updated[0] == ("id-ENG-2", {"stateId": "s-Done", "dueDate": None})
@@ -137,10 +137,10 @@ def test_edit_issue_client_swaps_only_the_client_label(env):
     # ENG-1 has Bug and Globex; only Globex (in the client group) goes.
     assert fake.updated[-1] == ("id-ENG-1", {"removedLabelIds": ["l-Globex"], "addedLabelIds": ["l-Initech & Co"]})
     assert (r.json()["client"], r.json()["list"]) == ("Initech & Co", "client")   # the app re-sorts its lists from this
-    r = client.patch("/api/issues/id-ENG-1", json={"client": None})      # to Dev
+    r = client.patch("/api/issues/id-ENG-1", json={"client": None})      # to Internal
     assert fake.updated[-1] == ("id-ENG-1", {"removedLabelIds": ["l-Globex"]})
-    assert (r.json()["client"], r.json()["list"]) == (None, "dev")
-    client.patch("/api/issues/id-ENG-2", json={"client": "Globex"})      # from Dev
+    assert (r.json()["client"], r.json()["list"]) == (None, "internal")
+    client.patch("/api/issues/id-ENG-2", json={"client": "Globex"})      # from Internal
     assert fake.updated[-1] == ("id-ENG-2", {"addedLabelIds": ["l-Globex"]})
     r = client.patch("/api/issues/id-ENG-1", json={"client": "Globex"})  # already Globex: nothing to send
     assert r.status_code == 200 and r.json()["client"] == "Globex"
@@ -204,7 +204,7 @@ def test_add_sub_issue_takes_the_parents_client_project_milestone_and_priority(e
         "assignee_id": "me", "state_id": "s-Todo", "priority": 2, "due_date": None,
         "label_ids": ["l-Globex"], "parent_id": "id-ENG-1", "project_id": "p-globex", "project_milestone_id": "m-beta",
     }
-    # a Dev parent without a project: no labels, no project
+    # an Internal parent without a project: no labels, no project
     client.post("/api/issues/id-ENG-2/sub-issues", json={"title": "Read the logs"})
     assert fake.created[-1]["label_ids"] == [] and fake.created[-1]["project_id"] is None
     r = client.post("/api/issues/id-ENG-1/sub-issues", json={"title": "   "})
@@ -726,8 +726,8 @@ def test_issue_stats(env):
     rows = body["all"]["weeks"]
     assert len(rows) == 4
     assert rows[-1]["opened"] == 3 and rows[-1]["still_open"] == 2
-    assert rows[-1]["close_days"] == [0.0] and (body["dev"]["weeks"][-1]["due_closed"], body["dev"]["weeks"][-1]["on_time"]) == (1, 1)
-    assert body["client"]["weeks"][-1]["still_open"] == 1 and body["dev"]["weeks"][-1]["still_open"] == 1
+    assert rows[-1]["close_days"] == [0.0] and (body["internal"]["weeks"][-1]["due_closed"], body["internal"]["weeks"][-1]["on_time"]) == (1, 1)
+    assert body["client"]["weeks"][-1]["still_open"] == 1 and body["internal"]["weeks"][-1]["still_open"] == 1
     assert [(c["client"], c["weeks"][-1]["opened"], c["weeks"][-1]["closed"]) for c in body["clients"]] == [("Globex", 1, 0), (None, 2, 1)]
     # the Internal issues by project; a client issue's project is not one of them
     assert [(p["project"], p["weeks"][-1]["opened"], p["weeks"][-1]["closed"]) for p in body["projects"]] == [("Platform", 1, 1), (None, 1, 0)]
@@ -763,8 +763,8 @@ def test_approval_stats_for_each_list(env):
     assert body["client"]["signals"] == [
         {"signal": "ask", "approved": 1, "dropped": 0, "rate": 1.0, "top_drop_reason": None, "drop_reasons": {}},
     ]
-    assert body["dev"]["drop_reasons"] == {"noise": 2}
-    assert body["dev"]["signals"] == [
+    assert body["internal"]["drop_reasons"] == {"noise": 2}
+    assert body["internal"]["signals"] == [
         {"signal": "mention", "approved": 0, "dropped": 2, "rate": 0.0, "top_drop_reason": "noise", "drop_reasons": {"noise": 2}},
     ]
     assert body["all"]["weeks"][0]["sources"]["all"]["rate"] == round(1 / 3, 3)
@@ -856,7 +856,7 @@ def test_balance_summary_runs_and_logs(env):
                       make_issue("ENG-6", "Refactor report", state="Done", completed=now)]
     fake.issues.append(make_issue("ENG-7", "Waiting on Pat: lead export", client="Globex", state="Pending"))
     week = client.get("/api/stats/balance?weeks=4").json()["weeks"][-1]
-    assert week["client"] == 1 and week["dev"] == 1 and week["client_share"] == 0.5
+    assert week["client"] == 1 and week["internal"] == 1 and week["client_share"] == 0.5
 
     text = client.get("/api/clients/Globex/summary").json()["text"]
     assert "Done this week\n- Ship Globex grade cut-lines" in text
@@ -2175,9 +2175,9 @@ def test_with_client_off_every_issue_is_internal_and_there_is_no_target(env):
     assert client.get("/api/stats/balance?weeks=1").json()["target"] is None          # a new config: no target
     assert client.put("/api/settings/sides", json={"client_target": 50}).status_code == 200
     week = client.get("/api/stats/balance?weeks=1").json()
-    assert week["target"] == 0.5 and (week["weeks"][-1]["client"], week["weeks"][-1]["dev"]) == (1, 0)
+    assert week["target"] == 0.5 and (week["weeks"][-1]["client"], week["weeks"][-1]["internal"]) == (1, 0)
     assert {i["identifier"]: i["list"] for i in client.get("/api/issues").json()}["ENG-1"] == "client"
     client.put("/api/settings/sides", json={"client_side": False})
-    assert {i["identifier"]: i["list"] for i in client.get("/api/issues").json()}["ENG-1"] == "dev"     # Internal
+    assert {i["identifier"]: i["list"] for i in client.get("/api/issues").json()}["ENG-1"] == "internal"
     week = client.get("/api/stats/balance?weeks=1").json()
-    assert week["target"] is None and (week["weeks"][-1]["client"], week["weeks"][-1]["dev"]) == (0, 1)
+    assert week["target"] is None and (week["weeks"][-1]["client"], week["weeks"][-1]["internal"]) == (0, 1)

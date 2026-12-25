@@ -8,14 +8,14 @@ const press = (page: string, key: string, held: Partial<Record<"shiftKey" | "met
 test("a key counts for the page it acts on, else for every page", () => {
   assert.equal(press("inbox", "d"), "key_inbox_drop");
   assert.equal(press("today", "d"), "key_today_date");
-  assert.equal(press("dev", "d"), "key_list_display");
+  assert.equal(press("internal", "d"), "key_list_display");
   assert.equal(press("settings", "d"), undefined);
   assert.equal(press("settings", "t"), "key_theme");
 });
 
 test("o counts in each reading pane", () => {
   assert.equal(press("today", "o"), "key_today_open");
-  for (const page of ["client", "dev", "calendar"]) assert.equal(press(page, "o"), "key_pane_open");
+  for (const page of ["client", "internal", "calendar"]) assert.equal(press(page, "o"), "key_pane_open");
 });
 
 test("the modifiers, the digits and Caps Lock choose the event as the keys do", () => {

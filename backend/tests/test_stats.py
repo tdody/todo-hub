@@ -29,12 +29,12 @@ def test_balance_client_share():
     today = date(2026, 11, 4)
     done = [
         {"list": "client", "completed_at": "2026-11-03T12:00:00Z"},
-        {"list": "dev", "completed_at": "2026-11-02T12:00:00Z"},
-        {"list": "dev", "completed_at": "2026-11-03T12:00:00Z"},
+        {"list": "internal", "completed_at": "2026-11-02T12:00:00Z"},
+        {"list": "internal", "completed_at": "2026-11-03T12:00:00Z"},
         {"list": "client", "completed_at": "2026-10-01T12:00:00Z"},   # too old
     ]
     out = stats.balance(done, weeks=2, today=today, target=0.5)
-    assert out["weeks"][1] == {"week": "2026-11-02", "client": 1, "dev": 2, "client_share": 0.333}
+    assert out["weeks"][1] == {"week": "2026-11-02", "client": 1, "internal": 2, "client_share": 0.333}
     assert out["weeks"][0]["client_share"] is None and out["target"] == 0.5
 
 
@@ -57,8 +57,8 @@ def test_issue_counts():
 
 
 def test_by_list_counts_all_and_each_list():
-    items = [{"list": "client"}, {"list": "dev"}, {"list": "dev"}]
-    assert stats.by_list(items, len) == {"all": 3, "client": 1, "dev": 2}
+    items = [{"list": "client"}, {"list": "internal"}, {"list": "internal"}]
+    assert stats.by_list(items, len) == {"all": 3, "client": 1, "internal": 2}
 
 
 def test_approval_rate_leaves_out_decisions_after_the_last_week():
@@ -152,10 +152,10 @@ def test_weekly_digest():
         return {"identifier": ident, "title": f"T {ident}", "client": client, "url": f"u/{ident}", "list": lst,
                 "due_date": due, "completed_at": completed}
     completed = [issue("A-1", "client", "2026-11-03T15:00:00Z", client="Globex"),
-                 issue("A-2", "dev", "2026-11-04T15:00:00Z"), issue("A-3", "dev", "2026-11-05T15:00:00Z"),
-                 issue("A-4", "dev", "2026-11-05T16:00:00Z"),
-                 issue("A-5", "dev", "2026-10-28T15:00:00Z")]           # last week
-    open_issues = [issue("B-1", "client", due="2026-11-01", client="Globex"), issue("B-2", "dev", due="2026-11-09")]
+                 issue("A-2", "internal", "2026-11-04T15:00:00Z"), issue("A-3", "internal", "2026-11-05T15:00:00Z"),
+                 issue("A-4", "internal", "2026-11-05T16:00:00Z"),
+                 issue("A-5", "internal", "2026-10-28T15:00:00Z")]           # last week
+    open_issues = [issue("B-1", "client", due="2026-11-01", client="Globex"), issue("B-2", "internal", due="2026-11-09")]
     slips = {"slips": {"x": {"identifier": "B-1", "title": "T", "client": "Globex", "url": "u/B-1", "count": 3, "days": 9,
                              "due_date": "2026-11-01"},
                        "y": {"identifier": "B-2", "title": "T", "client": None, "url": "u/B-2", "count": 1, "days": 2,
@@ -170,7 +170,7 @@ def test_weekly_digest():
     d = digest.build(week_offset=0, completed=completed, open_issues=open_issues, slips=slips,
                      decisions=decisions, runs=runs, today=today, target=0.5, sources=["gmail", "slack"])
     assert d["week"] == "2026-11-02" and d["week_end"] == "2026-11-08" and d["current"]
-    assert d["closed"] == {"total": 4, "client": 1, "dev": 3, "client_share": 0.25, "prev_total": 1, "target": 0.5}
+    assert d["closed"] == {"total": 4, "client": 1, "internal": 3, "client_share": 0.25, "prev_total": 1, "target": 0.5}
     assert d["headline"] == "4 issues closed. Client work fell behind."
     assert [w["identifier"] for w in d["wins"]] == ["A-4", "A-3", "A-2", "A-1"]
     assert [s["identifier"] for s in d["slipping"]] == ["B-1"]
@@ -197,11 +197,11 @@ def test_digest_without_a_target_says_nothing_of_the_balance():
         return {"identifier": ident, "title": "T", "client": None, "url": "u", "list": lst, "due_date": "2026-11-01",
                 "completed_at": "2026-11-03T15:00:00Z"}
     done = [issue(f"A-{n}", "client") for n in range(4)]
-    args = dict(week_offset=0, completed=done, open_issues=[issue("B-1", "dev")], slips={"slips": {}},
+    args = dict(week_offset=0, completed=done, open_issues=[issue("B-1", "internal")], slips={"slips": {}},
                 decisions=[], runs=[], sources=[], today=date(2026, 11, 5))
     d = digest.build(**args, target=0.5)
     assert d["headline"] == "4 issues closed. Internal work fell behind."
-    assert any(r["label"] == "Show internal work" and r["tab"] == "dev" for r in d["recommendations"])
+    assert any(r["label"] == "Show internal work" and r["tab"] == "internal" for r in d["recommendations"])
     assert any(r["label"] == "Show B-1" for r in d["recommendations"])
     d = digest.build(**args, target=None)
     assert d["headline"] == "4 issues closed." and not any("work" in r["label"] for r in d["recommendations"])

@@ -759,8 +759,8 @@ def matching_client_labels(name: str, labels: list[str]) -> list[str]:
 
 
 def list_of(client: str | None, settings: Settings) -> str:
-    """The list of an issue or card with this client label: "client", or "dev" (the Internal list)."""
-    return "client" if client and settings.client_side else "dev"
+    """The list of an issue or card with this client label: "client" or "internal"."""
+    return "client" if client and settings.client_side else "internal"
 
 
 def shape_issue(issue: dict, settings: Settings) -> dict:

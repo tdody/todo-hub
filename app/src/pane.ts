@@ -1,4 +1,4 @@
-// The reading pane in Today, Client and Dev: an issue's description, sub-issues and comments, and
+// The reading pane in Today, Client and Internal: an issue's description, sub-issues and comments, and
 // editing them in place (the title too). main.ts owns the page and the fields row; it hands this
 // module what it needs once, with setupPane.
 import { api, ApiError, linearImage } from "./api";
@@ -587,7 +587,7 @@ async function postComment(i: IssuePreview) {
   }
 }
 
-/** e, ⇧E, ⇧S, ⇧C, ⇧L, ⇧P, p and o in Today, Client, Dev and Calendar: rename, edit the description, add a sub-issue,
+/** e, ⇧E, ⇧S, ⇧C, ⇧L, ⇧P, p and o in Today, Client, Internal and Calendar: rename, edit the description, add a sub-issue,
  *  comment, pick the client, pick the project, start in periscope, open in Linear. */
 export const PANE_KEYS: Record<string, string> = { e: "title", E: "description", S: "sub", C: "comment", L: "client", P: "project", p: "periscope", o: "linear" };
 
