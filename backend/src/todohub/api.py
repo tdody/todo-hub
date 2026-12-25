@@ -1064,6 +1064,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         claude_code.open_script(script)              # a StartError becomes a 502 with its text
         return {"ok": True}
 
+    @app.post("/api/setup/claude-install", dependencies=auth)
+    def claude_install() -> dict:
+        """Open Terminal with the install of Claude Code, then its sign-in. The setup reads the result with Check again."""
+        script = claude_code.write_script(settings.home / "start", "claude-install", str(Path.home()),
+                                          claude_code.install_command())
+        claude_code.open_script(script)              # a StartError becomes a 502 with its text
+        return {"ok": True}
+
     @app.post("/api/setup/agy-login", dependencies=auth)
     def agy_login() -> dict:
         """Open Terminal with Antigravity's sign-in. Settings and Setup read the result on Recheck / Check again."""

@@ -1076,6 +1076,7 @@ export const api = {
   setup: () => call<SetupState>("GET", "/api/setup"),
   setupSources: () => call<Record<string, AgentSourceStatus>>("GET", "/api/setup/sources"),
   saveLinearKey: (key: string) => call<SetupState>("PUT", "/api/setup/linear-key", { key }),
+  claudeInstall: () => call<{ ok: boolean }>("POST", "/api/setup/claude-install"),
   claudeLogin: () => call<{ ok: boolean }>("POST", "/api/setup/claude-login"),
   agyLogin: () => call<{ ok: boolean }>("POST", "/api/setup/agy-login"),
   setPrompt: (kind: "code" | "review" | "chat", prompt: string) =>

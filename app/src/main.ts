@@ -50,7 +50,7 @@ import { backFromSub, backLine, detailBody, details, focusSelectedRow, keepSub, 
   isSubOpen, setDescription, setupPane, titleField } from "./pane";
 import { closeStart, dismissStart, forgetStart, isStartOpen, reviewTargets, setupStart, startItems, startPopover } from "./start";
 import { renderMarkdown } from "./markdown";
-import { installUpdate, RELEASES_URL, update, watchForUpdates } from "./update";
+import { installUpdate, KEYCHAIN_NOTE, RELEASES_URL, update, watchForUpdates } from "./update";
 import { drawSky, icon as skyIcon } from "./sky";
 import { blockerText, rememberBlocked } from "./blockers";
 import { calendarHead, calendarKey, calendarView, countCalendarView, setupCalendar } from "./calendar";
@@ -5264,6 +5264,7 @@ function updateLine(): HTMLElement | "" {
         ready.body?.trim() ? h("div", { class: "update-notes md" }, ...renderMarkdown(ready.body)) : "",
         update.error ? h("p", { class: "update-err" }, `The update failed: ${update.error}`) : "",
         h("div", { class: "update-pop-foot" },
+          h("p", {}, `After the restart, ${KEYCHAIN_NOTE}`),
           h("button", { class: "primary small-btn", disabled: busy, "data-focus": "update-install",
             onclick: () => void installUpdate(ready, () => state.tab) }, label)))));
 }

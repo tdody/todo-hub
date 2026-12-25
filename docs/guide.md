@@ -13,7 +13,7 @@ TodoHub reads Slack, Gmail, Grain, Google Calendar, HubSpot, Linear and GitHub f
 You need:
 
 - A Mac with Apple Silicon.
-- Claude Code, installed and signed in. In Terminal, `claude --version` must show a version.
+- A Claude account. TodoHub runs Claude Code with it, and the setup installs Claude Code if your Mac does not have it.
 - The apps that you want TodoHub to read, connected at [claude.ai/settings/connectors](https://claude.ai/settings/connectors): Slack, Gmail, Grain, Google Calendar and HubSpot. TodoHub reads only the ones you connect.
 - A Linear personal API key. Make it in Linear: **Settings → Account → Security & Access → Personal API keys**.
 - Optional: `gh`, the GitHub command line, signed in. It adds GitHub review requests and the **Pull requests** tab.
@@ -22,27 +22,28 @@ You need:
 
 1. Download the `.dmg` from the [newest release](https://github.com/tdody/todo-hub/releases/latest).
 2. Open it, and drag **TodoHub** to **Applications**.
-3. Apple did not sign TodoHub. Before the first open, run this command one time in Terminal:
+3. Open TodoHub. Apple did not check it, so macOS says that it could not verify TodoHub. Click **Done**, not **Move to Trash**.
+4. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to TodoHub. Type your Mac password, then click **Open**. You do this one time.
 
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/TodoHub.app
-   ```
+If there is no **Open Anyway** button, or macOS says that TodoHub "is damaged", run this command in Terminal, then open TodoHub again:
 
-   If macOS said that TodoHub "is damaged" or "could not be verified", run the command, then open TodoHub again.
+```bash
+xattr -dr com.apple.quarantine /Applications/TodoHub.app
+```
 
 ## Set up
 
 1. Open TodoHub. The setup shows one step at a time. Click **Continue** after each step, or **Skip for now** on a step that can wait.
    - **Linear key:** paste your Linear personal API key, then click **Check and save**. TodoHub keeps it in your Mac's Keychain.
    - **Your team:** pick the Linear team where approved tasks go.
-   - **Claude Code:** TodoHub checks that it is installed and signed in. **Sign in…** opens Terminal with Claude Code's sign-in.
+   - **Claude Code:** TodoHub checks that it is installed and signed in. **Install Claude Code…** opens Terminal with Anthropic's installer, then the sign-in. **Sign in…** opens only the sign-in.
    - **You:** tick **Client** if you do work for clients, and **Dev tools** if you write code. Say in a few words what you do, and add the Slack groups that include you.
    - **Sources:** untick the apps that you do not use. TodoHub checks that your sweep agent can open the others. If one says **not connected**, connect it in claude.ai, then click **Check again**.
    - **Claude Desktop**, **GitHub CLI**, **Repos** and **Schedule** can wait. The **GitHub CLI** and **Repos** steps show only when Dev tools are on. **Set it up** runs the sweep every 2 hours from 8 am to 4 pm on weekdays.
 2. On the last step, click **Open TodoHub**.
 3. To capture from your phone, tick the boxes under Slack and Email in **Settings → Sources**: the messages that you save for Later and the emails that you star then become cards. Click **Run now** for a first read. If a teammate sent you a preset, import it in the setup or in **Settings → Linear → Team preset**: it sets the team, the schedule and the prompts for you.
 
-After an update, macOS can ask whether `todohub-backend` can use the Linear key in your Keychain. Choose **Always Allow**.
+After an update, macOS can ask for your Mac password, so that `todohub-backend` can use the Linear key in your Keychain. `todohub-backend` is a part of TodoHub. Type the password and choose **Always Allow**.
 
 ## A normal day
 

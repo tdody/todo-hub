@@ -202,6 +202,11 @@ def write_script(folder: Path, identifier: str, worktree: str, command: list[str
     return path
 
 
+def install_command() -> list[str]:
+    """Anthropic's own install command, then the sign-in. The installer puts ``claude`` in ~/.local/bin."""
+    return ["bash", "-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash && exec ~/.local/bin/claude auth login"]
+
+
 def open_script(path: Path) -> None:
     """Run the script in the Mac's default app for ``.command`` files (Terminal, unless you changed it)."""
     try:
