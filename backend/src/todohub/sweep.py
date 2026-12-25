@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import logging
 import os
@@ -41,6 +41,7 @@ TODO_DB_TOOLS = [
     "mcp__todo-db__report_source_status",
     "mcp__todo-db__report_agenda",
     "mcp__todo-db__report_recap",
+    "mcp__todo-db__report_prep_brief",
     "mcp__todo-db__report_plan",
     "mcp__todo-db__report_wrapup",
     "mcp__todo-db__report_note",
@@ -903,6 +904,7 @@ def week_cost(settings: Settings, db: DB) -> dict:
 def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = None) -> dict:
     """A sweep of every enabled source, or of ``only`` that one ("Check now" in the app). A
     one-source sweep reads that source from its own last success, like a full one."""
+    every_source = settings
     if only:
         if only not in settings.enabled_sources():
             raise ValueError(f"{only} isn't an enabled source")
@@ -996,13 +998,16 @@ def run_sweep(settings: Settings, trigger: str = "manual", only: str | None = No
         db.finish_run(run_id, out["status"], cost_usd=out["cost"], num_turns=out["turns"], error=out["error"])
         # They come last in the prompt, so a heavy sweep can run out of turns first: each one not saved runs alone,
         # after the sweep lock is free.
-        unsaved = [run_alone for ctx, saved_in, run_alone in
-                   ((plan_ctx, "plans", run_plan), (note_ctx, "notes", run_note), (wrap_ctx, "wrapups", run_wrapup))
-                   if ctx and ctx["today"].isoformat() not in (db.get_meta(saved_in, {}) or {})]
+        after = [(run_alone, settings) for ctx, saved_in, run_alone in
+                 ((plan_ctx, "plans", run_plan), (note_ctx, "notes", run_note), (wrap_ctx, "wrapups", run_wrapup))
+                 if ctx and ctx["today"].isoformat() not in (db.get_meta(saved_in, {}) or {})]
+        # The briefs of the prep cards always run alone, so Sweep history shows what they cost.
+        if any(c["run_id"] == run_id for c in prep_cards_without_brief(db)):
+            after.append((run_prep, every_source))
         result = db.get_run(run_id, with_sources=True) or {}
-    for run_alone in unsaved:
+    for run_alone, its_settings in after:
         try:
-            run_alone(settings)
+            run_alone(its_settings)
         except AlreadyRunning:          # a Re-plan or Redo of it is running already, and it saves that part
             log.info("Skipped %s: one is running already", run_alone.__name__)
     return result
@@ -1098,6 +1103,54 @@ def run_note(settings: Settings) -> dict:
         status, error = out["status"], out["error"]
         if status == "ok" and not saved:
             status, error = "error", f"{settings.agent_short_name} finished without saving a note. See the log for why."
+        db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
+        return db.get_run(run_id) or {}
+
+
+def prep_cards_without_brief(db: DB) -> list[dict]:
+    """The prep cards in the Inbox whose meeting is still ahead and that have no brief."""
+    today = plan.today_local().isoformat()
+    return [c for c in db.list_candidates("pending")
+            if c["signal"] == "meeting_prep" and not c["prep_brief"] and (c["due_date"] or "") >= today]
+
+
+def prep_meeting(card: dict, open_issues: list[dict], waiting_state: str) -> str:
+    """One meeting in the prompt of the briefs: its card, its event, and your open issues for its client."""
+    client = card["client_label"]
+    rows = [f"  - {i['identifier']}: {i['title']} | {plan._due_note(i.get('due_date'), plan.today_local())}"
+            + (" | waiting on them" if i.get("state_name") == waiting_state else "")
+            for i in open_issues if client and i.get("client") == client]
+    return (f"### Card {card['id']}: {card['title']}\n"
+            f"- Meeting: {card['due_date']}, event id `{card['source_id']}`" + (f", with {card['who']}" if card["who"] else "")
+            + f"\n- Client: {client or 'none'}\n- Open issues of this client:\n" + ("\n".join(rows) or "  (none)"))
+
+
+def build_prep_prompt(settings: Settings, user: User, cards: list[dict], open_issues: list[dict]) -> str:
+    text = resources.files("todohub").joinpath("prep_prompt.md").read_text()
+    on = [s for s in ("grain", "hubspot") if s in settings.enabled_sources()]
+    read_event = ("`gcalendar readonly events --date <the meeting's date> --max 50 --json`" if settings.agent == "antigravity"
+                  else "`get_event` and the event id, on the primary calendar")
+    return Template(keep_source_parts(text, on)).substitute(
+        **user.template_vars(), now_local=_fmt(datetime.now(timezone.utc)), read_event=read_event, issue_refs=plan.ISSUE_REFS,
+        meetings="\n\n".join(prep_meeting(c, open_issues, settings.waiting_state) for c in cards))
+
+
+def run_prep(settings: Settings) -> dict:
+    """Write the brief of each prep card that has none. A sweep that made prep cards starts it."""
+    with _exclusive(settings, "prep"):
+        db = DB(settings.db_path)
+        cards = prep_cards_without_brief(db)
+        settings = replace(settings, slack_tools=[], gmail_tools=[])
+        log_path = _log_path(settings, "prep")
+        run_id = db.start_run("prep", now_iso(), str(log_path))
+        from . import agents
+        out = agents.invoke_sweep(settings, run_id, build_prep_prompt(settings, run_user(settings, db), cards, db.get_meta("open_issues", [])),
+                                  log_path, f"prep {run_id}")
+        status, error = out["status"], out["error"]
+        missing = sum(not (db.get_candidate(c["id"]) or {}).get("prep_brief") for c in cards)
+        if status == "ok" and missing and settings.grain_tools:      # with Grain on, each brief has at least its last call
+            status, error = "error", (f"{settings.agent_short_name} finished without the brief of {missing} of {len(cards)} "
+                                      f"prep card{'' if len(cards) == 1 else 's'}. See the log for why.")
         db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
         return db.get_run(run_id) or {}
 

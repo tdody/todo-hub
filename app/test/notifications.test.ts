@@ -15,7 +15,7 @@ const cand = (over: Partial<Candidate>): Candidate => ({
   client_label: "Globex", new_client_label: null, project: null, milestone: null, category: "writing",
   priority: 3, due_date: null, links: [], subtasks: [], steps: [], asked_on: null,
   possible_duplicate: null, duplicate_advice: null, duplicate_reason: null,
-  reply_draft: null, sender: "Sam", channel: "#general", team_key: null, team_reason: null,
+  reply_draft: null, prep_brief: {}, sender: "Sam", channel: "#general", team_key: null, team_reason: null,
   kind: "task", status: "pending", created_at: "2026-12-22T14:00:00Z", handled: null,
   ...over,
 });

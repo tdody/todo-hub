@@ -159,12 +159,12 @@ NOTE_TRIGGERS = ("note",)
 CANDIDATE_FIELDS = (
     "id", "run_id", "source", "source_id", "source_url", "title", "signal", "why", "excerpt", "who",
     "client_label", "new_client_label", "due_date", "priority", "possible_duplicate", "links", "steps", "subtasks", "status", "drop_reason", "drop_note", "kind", "target_issue", "comment", "project", "milestone", "category",
-    "duplicate_advice", "duplicate_reason", "reply_draft", "sender", "channel", "handled", "team_key", "team_reason",
+    "duplicate_advice", "duplicate_reason", "reply_draft", "prep_brief", "sender", "channel", "handled", "team_key", "team_reason",
     "linear_identifier", "linear_url", "replied", "delegate", "created_at", "decided_at",
 )
 EDITABLE_FIELDS = ("title", "client_label", "due_date", "priority", "why", "steps", "subtasks", "comment", "project", "milestone",
                    "category", "reply_draft")
-JSON_FIELDS = ("links", "steps", "subtasks")
+JSON_FIELDS = ("links", "steps", "subtasks", "prep_brief")
 HOURS_FIELDS = ("day", "identifier", "folder", "title", "client", "project", "kind", "hours", "prompts")
 # Columns added after the first release, so an existing queue is upgraded in place.
 MIGRATIONS = {
@@ -185,6 +185,8 @@ MIGRATIONS = {
     "duplicate_reason": "ALTER TABLE candidates ADD COLUMN duplicate_reason TEXT",
     # A reply the user could send to an ask (Slack or email), drafted by the sweep.
     "reply_draft": "ALTER TABLE candidates ADD COLUMN reply_draft TEXT",
+    # What to know before the meeting of a prep card (JSON {part: text}); see tools.report_prep_brief.
+    "prep_brief": "ALTER TABLE candidates ADD COLUMN prep_brief TEXT NOT NULL DEFAULT '{}'",
     # Who and where a candidate came from, for mute rules.
     "sender": "ALTER TABLE candidates ADD COLUMN sender TEXT",
     "channel": "ALTER TABLE candidates ADD COLUMN channel TEXT",
@@ -563,6 +565,10 @@ class DB:
         with self.connect() as c:
             c.execute("UPDATE candidates SET handled = ? WHERE id = ?",
                       (json.dumps(handled) if handled else None, cid))
+
+    def set_prep_brief(self, cid: int, brief: dict[str, str]) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE candidates SET prep_brief = ? WHERE id = ?", (json.dumps(brief), cid))
 
     def decide(self, cid: int, status: str, linear_identifier: str | None = None,
                linear_url: str | None = None, drop_reason: str | None = None,

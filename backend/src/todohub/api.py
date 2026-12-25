@@ -370,6 +370,8 @@ def issue_description(c: dict) -> str:
         lines += [c["why"], ""]
     if c.get("excerpt"):
         lines += ["> " + line for line in c["excerpt"].splitlines()] + [""]
+    if c.get("prep_brief"):
+        lines += ["**Brief**", *(f"- **{part}:** {tools.plain_refs(text)}" for part, text in c["prep_brief"].items()), ""]
     if c.get("steps"):
         lines += ["**Steps**", *(f"- [ ] {step}" for step in c["steps"]), ""]
     source = SOURCE_NAMES.get(c["source"], c["source"])
@@ -1361,7 +1363,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         cid = c["id"]
         m = team_meta()
         if not settings.quote_excerpt:
-            c = {**c, "excerpt": None}      # a local copy: the card keeps its excerpt
+            c = {**c, "excerpt": None, "prep_brief": {}}      # a local copy: the card keeps both
         if c["kind"] in ("close", "comment", "stale", "followup"):
             return act_on_issue(c, m, edit)
 
@@ -1377,7 +1379,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if team_id != m.team_id:
             c = {**c, "project": None}      # the projects on the card are your team's
             if team["private"]:
-                c = {**c, "excerpt": None, "new_client_label": None}
+                c = {**c, "excerpt": None, "prep_brief": {}, "new_client_label": None}
             states = linear_call(lambda l: l.team_states(team_id))
         state_name = settings.waiting_state if c["kind"] == "waiting" else settings.todo_state
         state = next((s for s in states if s["name"] == state_name), None) or todo_status(states)

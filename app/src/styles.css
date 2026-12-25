@@ -691,6 +691,11 @@ button.theme:hover { color: var(--ink); }
 .card > .avatar, .card > .type-menu { margin-top: 2px; }
 .card-body { min-width: 0; }
 
+/* What to know before the meeting of a prep card. */
+.prep-brief { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 8px 0 10px; font-size: 13px; }
+.prep-brief dt { color: var(--muted); }
+.prep-brief dd { margin: 0; overflow-wrap: anywhere; }
+
 /* A card linked to an open issue: the issue, the switch (Merge, Create new, Drop), and the plan */
 .link-box {
   margin: 8px 0 4px; padding: 10px 12px; border-radius: 8px;

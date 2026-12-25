@@ -272,6 +272,22 @@ def report_recap(meeting_id: str, title: str, source_url: str, text: str, who: s
 
 
 @server.tool()
+def report_prep_brief(card: int, last_call: str | None = None, you_owe: str | None = None, they_owe: str | None = None,
+                      renewal: str | None = None) -> dict:
+    """Save what the user must know before one meeting, on its prep card. Call once per meeting.
+
+    card: the card number, from the prompt.
+    last_call: the day of the last call, its decisions and its open points.
+    you_owe: what the user still owes the other side.
+    they_owe: what the other side still owes the user.
+    renewal: the date of the renewal.
+    In each part, mark each issue you name as [short label](ENG-123).
+    """
+    return _call(tools.report_prep_brief, _get_db(), _run_id(), card=card, last_call=last_call, you_owe=you_owe,
+                 they_owe=they_owe, renewal=renewal)
+
+
+@server.tool()
 def report_agenda(day: str, events: list[AgendaEvent]) -> dict:
     """Save one day's calendar: today's for the user's morning brief, the next working day's for
     the wrap-up. Call once per day, with every timed event the user hasn't declined on that day (skip

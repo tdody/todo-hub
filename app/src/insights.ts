@@ -301,7 +301,7 @@ function runsTable(runs: Run[]): Node {
 }
 
 const TRIGGER_NAME: Record<string, string> = { schedule: "Scheduled", manual: "Run now", capture: "Capture", plan: "Re-plan",
-  wrapup: "Wrap-up", note: "Midday note", block: "Block time", name: "Session name" };
+  wrapup: "Wrap-up", note: "Midday note", prep: "Meeting briefs", block: "Block time", name: "Session name" };
 const runKind = (r: Run) => r.scope ? "Check now" : TRIGGER_NAME[r.trigger ?? "manual"] ?? r.trigger;
 
 /** Average cost of a sweep (not captures, re-plans or wrap-up redos) over the last 7 days against the 7 before. */
