@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -170,6 +171,28 @@ def test_claude_login_opens_terminal_with_the_sign_in(monkeypatch):
     monkeypatch.setattr(claude_code, "open_script", lambda path: opened.append(path.read_text()))
     assert client().post("/api/setup/claude-login").json() == {"ok": True}
     assert opened and opened[0].endswith("exec claude auth login\n")
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_claude_install_opens_terminal_with_the_install_then_the_sign_in(monkeypatch, tmp_path, works):
+    """The script runs with a fake curl, so nothing is downloaded. A download that fails does not go on to the sign-in."""
+    opened = []
+    monkeypatch.setattr(claude_code, "open_script", opened.append)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert client().post("/api/setup/claude-install").json() == {"ok": True}
+    claude = tmp_path / ".local/bin/claude"
+    curl = tmp_path / "bin/curl"
+    curl.parent.mkdir()
+    curl.write_text(f"""#!/bin/sh
+[ "$*" = "-fsSL https://claude.ai/install.sh" ] || exit 2
+{"" if works else "exit 22"}
+echo 'mkdir -p ~/.local/bin; printf "#!/bin/sh\\necho ran \\$*" > ~/.local/bin/claude; chmod +x ~/.local/bin/claude'
+""")
+    curl.chmod(0o755)
+    ran = subprocess.run([opened[0]], env={"HOME": str(tmp_path), "PATH": f"{curl.parent}:/usr/bin:/bin"},
+                         capture_output=True, text=True, timeout=10)
+    assert claude.exists() == works and ran.stdout.strip() == ("ran auth login" if works else "")
+    assert (ran.returncode == 0) == works
 
 
 def test_agy_login_opens_terminal_with_the_sign_in(monkeypatch):

@@ -224,7 +224,7 @@ When Anthropic's connector service is down, the connector sources a sweep couldn
 
 1. Download the `.dmg` from the [newest release](https://github.com/tdody/todo-hub/releases/latest).
 2. Open it and drag **TodoHub** to **Applications**.
-3. Apple did not sign TodoHub. Before you open it the first time, run this one time in Terminal:
+3. Apple did not sign TodoHub. Before you open it the first time, run this one time in Terminal (or use **Open Anyway**, as in the [guide](docs/guide.md#install)):
 
    ```bash
    xattr -dr com.apple.quarantine /Applications/TodoHub.app
@@ -232,7 +232,7 @@ When Anthropic's connector service is down, the connector sources a sweep couldn
 
    Without it, macOS says that Apple "could not verify that TodoHub is free of malware", or that the app "is damaged". If you already saw that message, run the command, then open TodoHub again.
 
-4. Open TodoHub. The setup asks for your Linear API key and your team, and lets you pick **Claude Code** or **Antigravity (`agy`)** as your sweep agent (checking install and sign-in, with a **Sign in…** button that opens Terminal). These steps can wait: **You** (your sides, what you do and your Slack groups), **Sources**, Claude Desktop, the GitHub CLI (`gh`) and **Repos** with Dev tools on, and the sweep schedule.
+4. Open TodoHub. The setup asks for your Linear API key and your team, and lets you pick **Claude Code** or **Antigravity (`agy`)** as your sweep agent (checking install and sign-in; **Install Claude Code…** and **Sign in…** open Terminal). These steps can wait: **You** (your sides, what you do and your Slack groups), **Sources**, Claude Desktop, the GitHub CLI (`gh`) and **Repos** with Dev tools on, and the sweep schedule.
 
 You also need Claude Code (`claude`) or Antigravity (`agy`), signed in, and `gh`, signed in, for GitHub reviews and the Pull requests tab. Switch agents or models any time in **Settings → Sweep agent**; Antigravity uses its native `gmail` and `gcalendar` plugins (read-only during sweeps) alongside read-only Antigravity MCP servers configured in `~/.gemini/config/mcp_config.json`.
 

@@ -7,6 +7,7 @@ import { hourLabel } from "./locale";
 import { importPreset } from "./preset";
 import { reportButton } from "./report";
 import { badge, clientTargets, CONNECTORS_URL } from "./settings";
+import { KEYCHAIN_NOTE } from "./update";
 
 type StepId = "key" | "team" | "you" | "agent" | "sources" | "desktop" | "gh" | "repos" | "schedule";
 type Mark = "ok" | "todo" | "off" | "later" | "fix" | "bad";
@@ -229,6 +230,7 @@ function keyBody(): (Node | string)[] {
         busy === "key" ? "Checking…" : "Check and save"),
       link("How to make a key ↗", KEY_HELP_URL, "su-link")),
     h("div", { class: "su-hint" }, "In Linear: Settings → Account → Security & Access. TodoHub keeps the key in your Mac's Keychain."),
+    h("div", { class: "su-hint" }, `After an update, ${KEYCHAIN_NOTE}`),
   ];
 }
 
@@ -411,8 +413,12 @@ function agentBody(): (Node | string)[] {
   if (cc.path && cc.signed_in) return [toggle, h("div", { class: "su-hint" }, cc.path)];
   if (!cc.path) return [
     toggle,
-    h("div", { class: "su-field" }, link("How to install Claude Code ↗", CLAUDE_CODE_URL, "su-link"), again),
-    h("div", { class: "su-hint" }, "Install it and sign in, then click Check again."),
+    h("div", { class: "su-field" }, h("button", { type: "button", class: "ghost small-btn", disabled: !!busy,
+      onclick: () => void act("login", async () => { await api.claudeInstall(); }) }, "Install Claude Code…"), again,
+      link("Other ways to install ↗", CLAUDE_CODE_URL, "su-link")),
+    h("div", { class: "su-hint" },
+      "Install opens Terminal with Anthropic's installer, ", h("code", {}, "curl -fsSL https://claude.ai/install.sh | bash"),
+      ". It can show nothing for a few minutes. Then sign in with your work account, close Terminal, and click Check again."),
     h("div", { class: "su-hint" },
       "Installed with nvm or another version manager? Set ", h("code", {}, "claude_path"), " in ",
       h("code", {}, "config.toml"), " to the full path that ", h("code", {}, "which claude"), " prints in Terminal."),

@@ -7,6 +7,9 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { inTauri } from "./desktop";
 
+/** After an update, the backend is a new program for the Keychain, so macOS asks again. */
+export const KEYCHAIN_NOTE = "macOS can ask for your Mac password, so that todohub-backend (a part of TodoHub) can use your Linear key. "
+  + "Type it and choose Always Allow.";
 export const RELEASES_URL = "https://github.com/tdody/todo-hub/releases";
 export const updatesOn = inTauri() && !import.meta.env.DEV;
 
