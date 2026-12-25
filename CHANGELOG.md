@@ -2,6 +2,23 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.29.0
+
+- **Waiting:** a new tab on Today for the work that waits on another person, the oldest first: your issues in the waiting status, the issues that you delegated, and your pull requests that wait on a review. **n** copies a nudge. TodoHub sends nothing.
+- **Week ahead:** on the first working day of the week, the morning cover compares the work due this week with your free time. When it does not fit, it names the issues to move, each with **Set due**. The Calendar shows the same figures all week.
+- **Meeting briefs:** each meeting prep card says what the last call was about, what you owe, what they owe you, and the renewal date. The briefs of a day are one more small run, with its own cost in **Sweep history**.
+- **Draft recap:** after a call with people from outside, the call has a heading in the Inbox. **Draft recap** (**⇧N**) opens a recap to edit and copy.
+- **Cards of one meeting together:** the Inbox puts the cards of a Grain call under its title. **Select all** (**⇧X**) ticks them, to approve or drop them in one step.
+- **One client:** click a client in the sidebar to see only its issues, with its meetings, call notes, deal, renewal, open pull requests and your hours this month.
+- **Capture from your phone:** in **Settings → Sources**, tick a box to get a card for each Slack message that you save for Later, or each email that you star. Both are off by default.
+- **Days off:** add your vacation and public holidays in **Settings → Schedule**. On those days there is no scheduled sweep, no plan and no reminder, and your dates skip them. **Run now** still works.
+- **Mission wrap-up:** in the last two weeks of a quarter, a button next to **Weekly check-in** drafts what you delivered for each mission. The other answers are yours to write. It shows when the weekly check-in is on.
+- **Team preset:** **Settings → Linear → Team preset** exports the settings that a team shares to one file. A teammate imports it in the setup or in Settings, sees each change first, and can undo it.
+- **Report a problem:** a text with the versions, the checks and the last errors, to read, edit and copy. Names, keys and email addresses are taken out. Nothing is sent.
+- **Learning from missed tasks:** when you capture something that a sweep had read, the next sweeps learn from it. Insights counts these misses for each source.
+- **Tasks that someone else took:** the sweep skips a task when another person in the thread took it on.
+- **Easier to read:** the smallest text is 11px, and font sizes, corners and weights are the same on every page.
+
 ## v0.28.0
 
 - **Command palette:** press **⌘K** on any page to find an open issue, a client, a project, a pull request, an Inbox card, a page or a Settings section. It also runs the actions of the selected issue, and **Run now**, **Re-plan** and **Capture a task**. It searches what the app holds in memory, so it sends no request while you type.
