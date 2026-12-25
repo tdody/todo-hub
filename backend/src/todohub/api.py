@@ -7,6 +7,7 @@ request must then carry it in the X-TodoHub-Token header.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import re
@@ -31,7 +32,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, digest, handled, hours
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, places, pulls, report, schedule, stats, summary, tools, usage
+from . import claude_code, claude_desktop, cursor, logos, mutes, places, preset, pulls, report, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
                      LUNCH_MINUTES_MAX, DAYS_OFF_MAX, is_periscope_url,
@@ -58,6 +59,13 @@ AGENT_STATUS_TTL_SECONDS = 60
 TODAY_MAX = 30                # issues on a day's Today list at most
 SOURCE_NAMES = {"slack": "Slack message", "gmail": "Email", "grain": "Grain meeting", "calendar": "Calendar event",
                 "hubspot": "HubSpot", "manual": "Link"}
+
+PRESET_NAMES = {                # the settings of a team preset, as Settings names them
+    "linear.team_key": "Team", "linear.other_team_keys": "Other teams", "linear.todo_state": "Status of an approved task",
+    "linear.waiting_state": "Status of a waiting item", "linear.done_state": "Status of a done issue",
+    "linear.label_types": "Label types", "schedule": "Schedule", "team_rule": "Team rule",
+    "every_source_rules": "Rules for every source", "start.code_prompt": "Code prompt",
+    "start.review_prompt": "Review prompt", "start.chat_prompt": "Chat prompt"}
 
 log = logging.getLogger("todohub.api")
 
@@ -156,6 +164,11 @@ class DaylightIn(BaseModel):
 
 class PromptIn(BaseModel):
     prompt: str = Field(max_length=8000)       # empty: back to the default
+
+
+class PresetIn(BaseModel):
+    preset: dict                     # the content of the file
+    apply: bool = False              # False: only say what it changes
 
 
 class AboutMeIn(BaseModel):
@@ -841,6 +854,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         save_override(sources={key: body.state})
         return settings_body()
 
+    def reload_schedule() -> None:
+        """An installed schedule takes the saved hours now."""
+        if scheduler.installed():
+            try:
+                scheduler.install(settings)
+            except schedule.ScheduleError as exc:
+                raise HTTPException(502, f"Saved, but the Mac schedule wasn't updated: {exc}")
+
     @app.put("/api/settings/schedule", dependencies=auth)
     def set_schedule(body: ScheduleIn) -> dict:
         """Save the hours and, when the schedule is installed, reload it so they apply now."""
@@ -851,11 +872,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if body.days not in SCHEDULE_DAYS:
             raise HTTPException(400, "days must be weekdays or every day")
         save_override(schedule=body.model_dump())
-        if scheduler.installed():
-            try:
-                scheduler.install(settings)
-            except schedule.ScheduleError as exc:
-                raise HTTPException(502, f"Saved, but the Mac schedule wasn't updated: {exc}")
+        reload_schedule()
         return settings_body()
 
     @app.put("/api/settings/days-off", dependencies=auth)
@@ -1148,6 +1165,82 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         custom = own_prompt(body.prompt, TEAM_RULE)
         save_override(team_rule=custom, replaced_defaults={"team_rule": custom and TEAM_RULE})
         return settings_body()
+
+    # ---- team preset ------------------------------------------------------------------
+    preset_undo: list[dict] = []     # the values that each import replaced, by their place in settings.json
+
+    def preset_name(path: str) -> str:
+        section, _, key = path.partition(".")
+        return f"{next(name for k, name, _ in SOURCE_INFO if k == key)} prompt" if section == "source_prompts" else PRESET_NAMES[path]
+
+    def save_preset(new: dict) -> dict:
+        """Put these values in settings.json, apply them, and return the ones they replace."""
+        with overrides_lock:
+            data = read_overrides()
+            old = {path: preset.get(data, path) for path in new}
+            for path, value in new.items():
+                preset.put(data, path, value)
+            write_overrides(data)
+            reload_settings()
+        with lock:
+            cache["meta"] = None                     # the statuses, projects and client labels follow the team
+        return old
+
+    @app.post("/api/settings/preset/export", dependencies=auth)
+    def export_preset() -> dict:
+        """Write the team preset to a file in the TodoHub folder, and say what is in it."""
+        found = preset.export(settings)
+        path = settings.home / preset.FILE
+        path.write_text(json.dumps(found, indent=2, ensure_ascii=False))
+        return {"path": str(path), "values": [{"name": preset_name(k), "new": v} for k, v in found.items() if k != preset.MARK]}
+
+    @app.post("/api/settings/preset", dependencies=auth)
+    def import_preset(body: PresetIn) -> dict:
+        """What a team preset changes here, and what it cannot change. ``apply`` saves the changes."""
+        if preset.MARK not in body.preset:
+            raise HTTPException(400, "This file is not a TodoHub team preset.")
+        found, skipped = preset.read(body.preset, settings)
+        notes = [f"Skipped, because this version of TodoHub does not take them from a preset: {', '.join(skipped)}."] if skipped else []
+        if {"linear.team_key", "linear.other_team_keys"} & found.keys():
+            known = [t["key"] for t in linear_call(lambda l: l.teams())]
+            team = found.get("linear.team_key", settings.team_key)
+            others = found.get("linear.other_team_keys", [])
+            missing = [k for k in dict.fromkeys([team, *others]) if k and k not in known]
+            if missing:
+                notes.append(f"Skipped, because Linear does not show you the team: {', '.join(missing)}.")
+            if team in missing:                      # its statuses go with it
+                found = {k: v for k, v in found.items() if k != "linear.team_key" and not k.endswith("_state")}
+            if others := [k for k in others if k in known and k != team]:
+                found["linear.other_team_keys"] = others
+            else:
+                found.pop("linear.other_team_keys", None)
+        now = preset.values(settings)
+        new = {k: v for k, v in found.items() if v != now[k]}
+        if body.apply and new:
+            saved = dict(new)                        # with a prompt go the default it replaces and its agent, as in a save
+            for k in new:
+                section, _, source = k.partition(".")
+                if section == "source_prompts":
+                    saved |= {f"replaced_defaults.{source}": default_source_prompt(settings, source),
+                              f"prompt_agents.{source}": settings.agent}
+                elif k == "team_rule":
+                    saved["replaced_defaults.team_rule"] = TEAM_RULE
+            preset_undo.append(save_preset(saved))
+            if "schedule" in new:
+                reload_schedule()
+        return {"changes": [{"name": preset_name(k), "old": now[k], "new": v} for k, v in new.items()],
+                "same": len(found) - len(new), "notes": notes}
+
+    @app.post("/api/settings/preset/undo", dependencies=auth)
+    def undo_preset() -> dict:
+        """Put back the values that the last import replaced."""
+        if not preset_undo:
+            raise HTTPException(409, "There is no import to undo.")
+        old = preset_undo.pop()
+        save_preset(old)
+        if "schedule" in old:
+            reload_schedule()
+        return {"ok": True}
 
     @app.post("/api/settings/repos", dependencies=auth)
     def add_repo(body: RepoIn) -> dict:

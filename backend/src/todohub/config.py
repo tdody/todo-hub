@@ -653,8 +653,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         if isinstance(start.get("repos"), list):
             s.repos = [r for r in start["repos"] if isinstance(r, str)]
         for key in ("code_prompt", "review_prompt", "chat_prompt"):
-            if isinstance(start.get(key), str) and start[key].strip():
-                setattr(s, key, start[key])
+            if isinstance(start.get(key), str) and start[key].strip() and not (key == "chat_prompt" and start[key].startswith("/")):
+                setattr(s, key, start[key])           # Claude Desktop refuses a chat link that starts with /
         if isinstance(start.get("session_comment"), bool):
             s.session_comment = start["session_comment"]
         url = start.get("periscope_url")

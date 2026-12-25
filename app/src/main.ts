@@ -5581,6 +5581,7 @@ const settingsCtx: SettingsCtx = {
   },
   running: () => state.run.status === "running",
   toast: (m) => void toast(m),
+  offerUndo: (message, done, run) => void offerUndo(message, done, run),
   meta: () => state.meta,
   metaChanged: () => {
     state.briefAt = 0;             // the balance, target and weekly check-in flag, read again on the next Today

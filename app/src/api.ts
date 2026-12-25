@@ -971,9 +971,21 @@ export async function waitForBackend(): Promise<void> {
   throw new ApiError("The backend didn't start. See logs/api.log in the TodoHub settings folder.");
 }
 
+/** A setting of a team preset; ``old`` is your value now. */
+export interface PresetValue {
+  name: string;
+  new: string | string[] | Record<string, string> | Pick<Schedule, "every" | "start" | "end" | "days">;
+  old?: PresetValue["new"];
+}
+
 export const api = {
-  /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored. */
+  exportPreset: () => call<{ path: string; values: PresetValue[] }>("POST", "/api/settings/preset/export"),
+  /** What the preset changes; ``apply`` saves the changes. */
+  importPreset: (preset: unknown, apply: boolean) =>
+    call<{ changes: PresetValue[]; same: number; notes: string[] }>("POST", "/api/settings/preset", { preset, apply }),
+  undoPreset: () => call<{ ok: boolean }>("POST", "/api/settings/preset/undo"),
   problemReport: () => call<{ text: string; names: string[] }>("GET", "/api/problem-report"),
+  /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored. */
   count: (event: UsageEvent) => void call("POST", "/api/usage", { event }).catch(() => undefined),
   meta: (refresh = false) => call<Meta>("GET", `/api/meta${refresh ? "?refresh=true" : ""}`),
   /** The open project with this name, added to the team in Linear when there is none. */
