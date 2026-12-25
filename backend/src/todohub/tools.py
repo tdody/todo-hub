@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 
 from . import categories, mutes, stats
+from .config import Settings
 from .db import CARD_LIMIT_DETAIL, DB, SOURCES, title_key
 from .linear import matching_client_labels
 
@@ -49,16 +50,6 @@ TASK_SIGNALS = ("ask", "commitment", "action_item", "deadline", "manual", "waiti
 
 def today_local() -> date:
     return datetime.now(stats.local_tz()).date()
-
-
-def add_working_days(start: date, days: int) -> date:
-    """``days`` working days after ``start``, skipping Saturdays and Sundays (not holidays)."""
-    d = start
-    while days > 0:
-        d += timedelta(days=1)
-        if d.weekday() < 5:
-            days -= 1
-    return d
 
 
 def gmail_url(account: str, message_id: str) -> str:
@@ -174,7 +165,7 @@ def add_candidate(
     subtasks: list | None = None,
     gmail_account: str = "",
     asked_on: str | None = None,
-    followup_days: int = 3,
+    settings: Settings | None = None,
     project: str | None = None,
     milestone: str | None = None,
     category: str | None = None,
@@ -278,7 +269,8 @@ def add_candidate(
                 start = date.fromisoformat(asked_on.strip()[:10])
             except ValueError:
                 notes.append(f"asked_on {asked_on!r} is not YYYY-MM-DD; counted from today")
-        due = add_working_days(start, followup_days).isoformat()
+        s = settings or Settings()
+        due = s.add_working_days(start, s.followup_days).isoformat()
 
     try:
         prio = int(priority)

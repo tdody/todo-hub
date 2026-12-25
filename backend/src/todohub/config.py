@@ -21,6 +21,7 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 
 from .categories import CATEGORIES
@@ -244,6 +245,7 @@ class Settings:
     schedule_start: int = 8          # first sweep of the day (hour)
     schedule_end: int = 16           # last possible sweep (hour)
     schedule_days: str = "weekdays"  # or "every day"
+    days_off: list[dict] = field(default_factory=list)     # {"start": "2026-12-25", "end": "2027-01-01"}, both days included
     work_start: str = WORK_START_DEFAULT        # Settings → Schedule: workday start (HH:MM)
     work_end: str = WORK_END_DEFAULT            # Settings → Schedule: workday end (HH:MM)
     lunch_start: str = LUNCH_START_DEFAULT      # Settings → Schedule: lunch start (HH:MM)
@@ -288,6 +290,31 @@ class Settings:
     def schedule_hours(self) -> list[int]:
         """The hours the sweep runs at, e.g. [8, 10, 12, 14, 16]."""
         return list(range(self.schedule_start, self.schedule_end + 1, self.schedule_every))
+
+    def is_day_off(self, d: date) -> bool:
+        return any(o["start"] <= d.isoformat() <= o["end"] for o in self.days_off)
+
+    def is_working_day(self, d: date) -> bool:
+        """Monday to Friday, and not a day off."""
+        return d.weekday() < 5 and not self.is_day_off(d)
+
+    def add_working_days(self, start: date, days: int) -> date:
+        """``days`` working days after ``start``."""
+        d = start
+        while days > 0:
+            d += timedelta(days=1)
+            if self.is_working_day(d):
+                days -= 1
+        return d
+
+    def next_working_day(self, d: date) -> date:
+        return self.add_working_days(d, 1)
+
+    def previous_working_day(self, d: date) -> date:
+        d -= timedelta(days=1)
+        while not self.is_working_day(d):
+            d -= timedelta(days=1)
+        return d
 
     def workday_windows(self) -> dict[str, int]:
         """Derived plan, midday note, wrap-up, and dusk hours from the user's working hours and lunch."""
@@ -452,7 +479,15 @@ SOURCE_STATES = ("on", "paused", "removed")
 SCHEDULE_EVERY = (1, 2, 3, 4)
 SCHEDULE_DAYS = ("weekdays", "every day")
 SCHEDULE_FIRST, SCHEDULE_LAST = 5, 22      # hours the schedule may start and end at
+DAYS_OFF_MAX = 366                         # days in one range: a mistyped year is refused
 FOLLOWUP_DAYS_MAX = 30                     # working days before a "waiting on" item is due
+
+
+def is_date_range(value: object) -> bool:
+    try:
+        return date.fromisoformat(value["start"]) <= date.fromisoformat(value["end"])
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def parse_hhmm(value: object) -> int | None:
@@ -551,6 +586,8 @@ def apply_overrides(s: Settings, data: dict) -> None:
         s.schedule_every, s.schedule_start, s.schedule_end = every, start, end
     if sched.get("days") in SCHEDULE_DAYS:
         s.schedule_days = sched["days"]
+    if isinstance(data.get("days_off"), list):
+        s.days_off = [o for o in data["days_off"] if is_date_range(o)]
     wd = data.get("workday")
     if isinstance(wd, dict):
         ws = wd.get("start") if parse_hhmm(wd.get("start")) is not None else s.work_start

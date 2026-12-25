@@ -164,7 +164,7 @@ def add_candidate(
         links=[l.model_dump() for l in links or []], steps=steps,
         subtasks=[s.model_dump() for s in subtasks or []],
         gmail_account=load_settings().gmail_account, asked_on=asked_on,
-        followup_days=load_settings().followup_days, project=project, milestone=milestone, category=category,
+        settings=load_settings(), project=project, milestone=milestone, category=category,
         duplicate_advice=duplicate_advice, duplicate_reason=duplicate_reason, reply_draft=reply_draft,
         sender=sender, channel=channel, team=team, team_reason=team_reason, done_proof=done_proof,
         done_url=done_url, max_cards=load_settings().max_cards,

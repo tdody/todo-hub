@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from todohub import agents, note, plan, stats, sweep, tools, wrapup
 from todohub.api import create_app
-from todohub.config import DEFAULT_HUBSPOT_TOOLS, SOURCE_FIELDS, load_settings
+from todohub.config import DEFAULT_HUBSPOT_TOOLS, SOURCE_FIELDS, Settings, load_settings
 from todohub.db import CARD_LIMIT_DETAIL, DB
 from todohub.linear import LinearError
 from conftest import FakeLinear
@@ -66,6 +66,16 @@ def settings(tmp_path, monkeypatch):
     s.gh_path = "/nonexistent/gh"          # GitHub is tested on its own below
     s.github_reviews = True                # a new config.toml has it off
     return s
+
+
+def test_a_day_off_has_no_scheduled_sweep(settings):
+    today = plan.today_local().isoformat()
+    settings.days_off = [{"start": today, "end": today}]
+    assert sweep.run_sweep(settings, "schedule")["status"] == "day off"
+    assert DB(settings.db_path).latest_run() is None
+    assert sweep.run_sweep(settings, "manual")["status"] == "ok"               # Run now
+    prompt = (lambda a: a[a.index("-p") + 1])(json.loads((settings.home / "argv.json").read_text()))
+    assert "### Plan the day" not in prompt
 
 
 def test_sweep_end_to_end(settings):
@@ -333,12 +343,6 @@ def test_feedback_keeps_replied_cards_and_explains_delegated_drops(settings):
     assert "Kept:\n  - [slack, ask] Answer Sam" in text and "Book the room (dropped: delegated)" in text
 
 
-def test_next_working_day():
-    from datetime import date
-    assert sweep.next_working_day(date(2026, 11, 6)) == date(2026, 11, 9)    # Fri -> Mon
-    assert sweep.next_working_day(date(2026, 11, 3)) == date(2026, 11, 4)
-
-
 def test_calendar_block_only_allows_create_event(settings, tmp_path):
     settings.hubspot_tools = list(DEFAULT_HUBSPOT_TOOLS)
     from datetime import datetime
@@ -500,7 +504,7 @@ def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     with_prep = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [])
     without = sweep.build_prompt(settings, ADA, datetime.now(timezone.utc), [], [], [], read_calendar=False)
     assert "meeting prep" in with_prep and "### Google Calendar" not in without
-    nxt = sweep.next_working_day(datetime.now(stats.local_tz()).date()).isoformat()
+    nxt = Settings().next_working_day(datetime.now(stats.local_tz()).date()).isoformat()
     assert f"`report_agenda` a second time with day {nxt}" in with_prep               # tomorrow, for the wrap-up
 
 

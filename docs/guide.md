@@ -70,7 +70,7 @@ TodoHub never sends a message for you. You copy a drafted reply and send it your
 
 ## What it costs
 
-Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure at Anthropic's public prices. What you pay depends on your Claude plan. To lower the cost, read less often: change it in **Settings → Schedule**.
+Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure at Anthropic's public prices. What you pay depends on your Claude plan. To lower the cost, read less often: change it in **Settings → Schedule**. For a vacation or a public holiday, add **Days off** there: no scheduled read runs on those days, and the first read after them starts where the last one stopped.
 
 To limit the cost, set a **Cap** in **Settings → Schedule**. The week starts on Monday. When this week's runs cost as much as the cap, the reads stop until Monday, and the sidebar says **Sweeps paused**. A capture and the other runs that you start for one item still run.
 

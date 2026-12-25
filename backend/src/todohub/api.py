@@ -34,7 +34,7 @@ from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, places, pulls, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
-                     LUNCH_MINUTES_MAX, is_periscope_url,
+                     LUNCH_MINUTES_MAX, DAYS_OFF_MAX, is_periscope_url,
                      NOTIFICATION_DIGEST_FIRST, NOTIFICATION_DIGEST_LAST, SCHEDULE_DAYS, SCHEDULE_EVERY,
                      SCHEDULE_FIRST, SCHEDULE_LAST, SOURCE_FIELDS, VALID_AGENTS, WORKDAY_MIN_MINUTES, Settings,
                      get_linear_key, load_settings, parse_hhmm, read_overrides, set_linear_key, source_state,
@@ -47,10 +47,9 @@ from .selfcmd import self_command
 from .sources import SourceError, gh_state
 from .start import (SESSIONS_KEY, StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
                     remember_repo, session_comment)
-from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, next_working_day, rules_values,
+from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, rules_values,
                     source_prompt, sweep_starts, team_rule_values, week_cost)
 from .tools import ToolError
-from .wrapup import previous_working_day
 
 TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 META_TTL_SECONDS = 600
@@ -126,6 +125,15 @@ class ScheduleIn(BaseModel):
     start: int = Field(ge=SCHEDULE_FIRST, le=SCHEDULE_LAST)
     end: int = Field(ge=SCHEDULE_FIRST, le=SCHEDULE_LAST)
     days: Literal["weekdays", "every day"] = "weekdays"
+
+
+class DayOffIn(BaseModel):
+    start: date
+    end: date
+
+
+class DaysOffIn(BaseModel):
+    days_off: list[DayOffIn] = Field(max_length=100)
 
 
 class WorkdayIn(BaseModel):
@@ -833,6 +841,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 raise HTTPException(502, f"Saved, but the Mac schedule wasn't updated: {exc}")
         return settings_body()
 
+    @app.put("/api/settings/days-off", dependencies=auth)
+    def set_days_off(body: DaysOffIn) -> dict:
+        for o in body.days_off:
+            if not 0 <= (o.end - o.start).days < DAYS_OFF_MAX:
+                raise HTTPException(400, "Days off must end on or after their first day, and last a year at most")
+        save_override(days_off=sorted((o.model_dump(mode="json") for o in body.days_off), key=lambda o: o["start"]))
+        return settings_body()
+
     @app.put("/api/settings/workday", dependencies=auth)
     def set_workday(body: WorkdayIn) -> dict:
         """Save working hours and lunch. Plan, midday note, and wrap-up windows follow them."""
@@ -1266,7 +1282,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 undo["restore"] = {"priority": current_prio}
                 return updated_issue
             if c["kind"] == "followup":
-                next_due = tools.add_working_days(date.fromisoformat(today_str()), settings.followup_days).isoformat()
+                next_due = settings.add_working_days(date.fromisoformat(today_str()), settings.followup_days).isoformat()
                 current_due = target.get("dueDate")
                 if current_due and current_due >= next_due:
                     warnings.append(f"{target['identifier']} is already due {current_due}, so its due date was kept.")
@@ -2479,7 +2495,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def carry_over(body: CarryIn) -> dict:
         """End of day: put unfinished Today items on the next working day's list."""
         day = date.fromisoformat(today_str())
-        nxt = next_working_day(day).isoformat()
+        nxt = settings.next_working_day(day).isoformat()
         have = [i["issue_id"] for i in db.get_today(nxt)]
         items = db.set_today(nxt, have + [i for i in body.issue_ids if i not in have])
         return {"day": nxt, "items": items}
@@ -2487,7 +2503,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     @app.delete("/api/today/carry", dependencies=auth)
     def undo_carry(body: CarryIn) -> dict:
         """Undo a carry: take these issues off the next working day's list."""
-        nxt = next_working_day(date.fromisoformat(today_str())).isoformat()
+        nxt = settings.next_working_day(date.fromisoformat(today_str())).isoformat()
         items = db.set_today(nxt, [i["issue_id"] for i in db.get_today(nxt) if i["issue_id"] not in body.issue_ids])
         return {"day": nxt, "items": items}
 
@@ -2497,7 +2513,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         working day's agendas (saved by the first sweep of the day), the issues completed today, the
         next working day's Today list, and Claude's plan, midday note and wrap-up."""
         day = today_str()
-        next_day = next_working_day(date.fromisoformat(day)).isoformat()
+        next_day = settings.next_working_day(date.fromisoformat(day)).isoformat()
         agendas = db.get_meta("agendas", {}) or {}
         legacy = db.get_meta("agenda", None)          # before agendas were kept per day
         if day not in agendas and legacy and legacy.get("day") == day:
@@ -2535,7 +2551,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         """The morning cover's moons: the last working day's Today list, still open, in the order I last touched each
         issue (stats.last_touched), with the wrap-up's next step. The 7 touched last, at most."""
         today = date.fromisoformat(today_str())
-        day = previous_working_day(today).isoformat()
+        day = settings.previous_working_day(today).isoformat()
         ids = [i["issue_id"] for i in db.get_today(day)]
         if not ids:
             return {"day": day, "issues": [], "error": None}

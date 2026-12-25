@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
-from .config import Settings, get_linear_key, workday_windows
+from .config import Settings, get_linear_key
 from .db import DB
 from .linear import Linear, LinearError, shape_issue
 from . import plan, stats
@@ -34,34 +34,15 @@ MAX_NEXT_WEEK = 15
 MAX_CLOSED = 40
 
 
-def next_working_day(d: date) -> date:
-    d += timedelta(days=1)
-    while d.weekday() >= 5:
-        d += timedelta(days=1)
-    return d
-
-
-def previous_working_day(d: date) -> date:
-    d -= timedelta(days=1)
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
-    return d
-
-
 def wrapup_due(db: DB, now: datetime | None = None, settings: Settings | None = None) -> bool:
     """A working afternoon from the wrap-up hour with no wrap-up saved for today yet."""
     tz = stats.local_tz()
     local = (now or datetime.now(tz)).astimezone(tz)
-    w = settings.workday_windows() if settings else workday_windows()
-    if local.weekday() >= 5 or local.hour < w["wrapup_hour"]:
+    s = settings or Settings()
+    w = s.workday_windows()
+    if not s.is_working_day(local.date()) or local.hour < w["wrapup_hour"]:
         return False
     return local.date().isoformat() not in (db.get_meta("wrapups", {}) or {})
-
-
-def start_with_yesterday(db: DB, today: date) -> dict | None:
-    """What the last working day's wrap-up said to start today with: {identifier, why}, or None."""
-    w = (db.get_meta("wrapups", {}) or {}).get(previous_working_day(today).isoformat()) or {}
-    return w.get("start_with") or None
 
 
 def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | None:
@@ -135,7 +116,7 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
         done_week = done[-MAX_CLOSED:]
 
     agendas = db.get_meta("agendas", {}) or {}
-    nxt = next_working_day(today)
+    nxt = settings.next_working_day(today)
     return {
         "today": today, "next_day": nxt, "week": week, "plan": day_plan, "why": why,
         "still_open": still_open, "done_today": done_today, "done_week": done_week,
@@ -214,8 +195,8 @@ def section(ctx: dict, first_name: str) -> str:
     """The "wrap up the day" part of the prompt."""
     today: date = ctx["today"]
     nxt: date = ctx["next_day"]
-    next_name = nxt.strftime("%A")
-    friday = today.weekday() == 4
+    next_name = nxt.strftime("%A") if nxt - today < timedelta(days=7) else f"{nxt:%A, %B} {nxt.day}"
+    last_day = stats.week_start(nxt) > stats.week_start(today)
     checkin_on = bool(ctx.get("weekly_checkin"))
 
     rows = []
@@ -273,7 +254,7 @@ def section(ctx: dict, first_name: str) -> str:
 
         what_counts, plain_rule, review_rule = _accomplishment_rules(bool(ctx["client_side"]), dev_tools)
         week_word = (f"Today is the last working day of the week, so this is the draft {first_name} will share."
-                     if friday else "The week isn't over: write it as the week so far; it's rebuilt each day.")
+                     if last_day else "The week isn't over: write it as the week so far; it's rebuilt each day.")
         checkin_spec = (
             f"- `notes`: zero to three short first-person lines on what {first_name} accomplished today, each naming the "
             "issue identifier. Accomplishments only, as defined under `checkin`; leave it empty on a day without "

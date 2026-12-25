@@ -21,7 +21,7 @@ import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab 
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, linearChoices, loadSettings, scrollToSection, SETTINGS_SECTIONS, settingsView } from "./settings";
+import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, isDayOff, isWorkday, linearChoices, loadSettings, scrollToSection, SETTINGS_SECTIONS, settingsView } from "./settings";
 import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
 import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
@@ -179,17 +179,17 @@ function nextSweep(): string {
   if (!d) return "";
   const hour = hourLabel(d.getHours());
   return d.toDateString() === new Date().toDateString() ? hour
-    : `${d.toLocaleDateString([], { weekday: "short" })} ${hour}`;
+    : `${dayShort(isoDay(d))} ${hour}`;
 }
 
 function nextSweepAt(): Date | null {
   const now = new Date();
   const sched = currentSchedule();
   if ((sched && !sched.installed) || state.run.week_cost?.paused) return null;     // no schedule, or the weekly cap
-  for (let add = 0; add < 8; add++) {
+  for (let add = 0; add < 400; add++) {        // days off can last a year
     const d = new Date(now);
     d.setDate(now.getDate() + add);
-    if ((d.getDay() === 0 || d.getDay() === 6) && sched?.days !== "every day") continue;
+    if (((d.getDay() === 0 || d.getDay() === 6) && sched?.days !== "every day") || isDayOff(isoDay(d))) continue;
     for (const hour of sched?.hours ?? SCHEDULE_HOURS) {
       d.setHours(hour, 0, 0, 0);
       if (d > now) return d;
@@ -2775,7 +2775,11 @@ function balancePopover(behind: NonNullable<ReturnType<typeof behindSide>>,
   const today = state.brief?.day ?? localToday();
   const sunday = addDays(w.week, 6);
   const friday = addDays(w.week, 4);
-  const daysLeft = (end: string) => Math.max(0, daysBetween(today, end) + 1);
+  const daysLeft = (end: string) => {
+    let n = 0;
+    for (let d = today; d <= end; d = addDays(d, 1)) if (!isDayOff(d)) n++;
+    return n;
+  };
   const [paceDays, paceEnd] = today <= friday ? [daysLeft(friday), "Friday"] : [daysLeft(sunday), "Sunday"];
   const perDay = paceDays ? Math.ceil(need / paceDays) : need;
 
@@ -3001,7 +3005,7 @@ async function replan(btn?: HTMLButtonElement) {
 /** Scheduled Mac notifications: morning brief & evening wrap-up (following working hours), or one daily digest on fresh data. */
 function briefReminders(freshData = false) {
   const prefs = currentNotifications();
-  if (!prefs) return;
+  if (!prefs || isDayOff(localToday())) return;
   const now = new Date();
   const notice = briefNotice(now, prefs, currentWorkday())
     ?? (freshData ? dailyDigestNotice(now, state.candidates, state.run, SOURCE_NAME, currentSchedule()?.days, prefs) : null);
@@ -3093,11 +3097,6 @@ interface TodayCtx {
   sel: Issue | null;
 }
 
-function isWorkday(day: string): boolean {
-  const d = new Date(day + "T12:00:00").getDay();
-  return d !== 0 && d !== 6;
-}
-
 function todayMoment(b: Brief): Moment {
   if (state.planReopen) return "cover";
   const hour = new Date().getHours();
@@ -3115,7 +3114,9 @@ function wrapupSweepLabel(): string {
 const planPick = (b: Brief, i: Issue) => b.plan?.picks.find((p) => p.identifier === i.identifier);
 const planAside = (b: Brief, i: Issue) => b.plan?.set_aside.find((a) => a.identifier === i.identifier);
 const wrapAdvice = (b: Brief, i: Issue) => b.wrapup?.items.find((a) => a.identifier === i.identifier);
-const dayShort = (day: string) => weekday(day).slice(0, 3);
+/** "Monday", or "Jan 4" from a week ahead (the first day after days off). */
+const dayName = (day: string) => daysBetween(localToday(), day) < 7 ? weekday(day) : shortDay(day);
+const dayShort = (day: string) => daysBetween(localToday(), day) < 7 ? weekday(day).slice(0, 3) : shortDay(day);
 const isWaiting = (i: Issue, b: Brief) => i.state.name === b.waiting_state;
 
 /** Attention order: late, due today, a follow-up that's due, due later, no date. */
@@ -3184,7 +3185,7 @@ const isDecided = (i: Issue, b: Brief) => !!outcome(i, b, wrapAdvice(b, i));
 function outcome(i: Issue, b: Brief, step?: { action: string; move_to?: string }): string | null {
   if (!isOpen(i)) return "Done";
   if (b.next_today.includes(i.id)) return `Moved to ${dayShort(b.next_day)}`;
-  if (step?.action === "move" && step.move_to && i.due_date === step.move_to) return `Due ${dueWord(b, step.move_to)}`;
+  if (step?.action === "move" && step.move_to && i.due_date === step.move_to) return `Due ${dayShort(step.move_to)}`;
   if (step?.action === "clear_date" && !i.due_date) return "Date cleared";
   if (copiedIds(b).includes(i.id)) return "Message copied";
   return null;
@@ -3194,10 +3195,6 @@ function outcome(i: Issue, b: Brief, step?: { action: string; move_to?: string }
 function copiedIds(b: Brief): string[] {
   const [day, ...ids] = (loadPref(COPIED) ?? "").split(" ");
   return day === b.day ? ids : [];
-}
-
-function dueWord(b: Brief, day: string): string {
-  return daysBetween(b.day, day) < 7 ? weekday(day).slice(0, 3) : shortDay(day);
 }
 
 // ---- Claude's text: issues it names become chips -------------------------------------------------
@@ -3312,7 +3309,7 @@ function bandText(b: Brief, sunLeft: boolean): HTMLElement {
   return h("div", { class: `td-bt${sunLeft ? " right" : ""}` },
     h("time", { class: "n" }, clock(new Date())),
     next ? h("span", {}, "Next ", h("b", {}, `${clock(next.start)} `, link(next.title, next.link, "td-mtg")), ` · ${when}${next.external ? " · external" : ""}`)
-      : h("span", {}, b.agenda === null ? "Your calendar comes in with the first sweep of the day." : "No more meetings today."),
+      : h("span", {}, isDayOff(b.day) ? "Today is a day off." : b.agenda === null ? "Your calendar comes in with the first sweep of the day." : "No more meetings today."),
     then ? h("span", { class: "td-then n" }, `then ${clock(then.start)} ${then.title}${ahead.length > 2 ? ` + ${ahead.length - 2} more` : ""}`) : "",
     free !== null ? h("span", { class: "td-free n", title: `Free time left before ${clock(currentWorkday().end)}` },
       free > 0 ? `${formatDuration(free)} free` : "No free time left") : "",
@@ -3353,7 +3350,7 @@ function coverDue(i: Issue, b: Brief): HTMLElement | "" {
   if (i.due_date && i.due_date < b.day) return h("span", { class: "late" }, `${daysBetween(i.due_date, b.day)}d late`);
   if (i.due_date === b.day) return h("span", { class: "soon" }, "due today");
   const slip = state.slips?.slips[i.id];
-  if (i.due_date) return h("span", {}, `due ${dueWord(b, i.due_date)}`);
+  if (i.due_date) return h("span", {}, `due ${dayShort(i.due_date)}`);
   return slip && slip.count >= 2 ? h("span", { class: "soon" }, `pushed ${slip.count}×`) : "";
 }
 
@@ -3536,7 +3533,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
           : h("span", { class: "wrap-go" },
               h("span", { class: "tally n" }, moving ? `${moving} open move to ${dayShort(tomorrow)}` : "Nothing left to move"),
               h("button", { class: "start", "data-focus": "wrap-day", onclick: () => wrapMyDay(b),
-                title: moving ? `Puts the ${plural(moving, "open issue")} on ${weekday(tomorrow)}'s Today list. Due dates do not change.`
+                title: moving ? `Puts the ${plural(moving, "open issue")} on ${dayName(tomorrow)}'s Today list. Due dates do not change.`
                   : "Ends the day. Every open issue already has a step." }, "Wrap my day", h("kbd", {}, "w")))),
       ...(wrapped ? dayCounts(b, state.wrapStats) : b.error ? [linearErrorLine(b.error)] : []),
       w?.summary ? h("p", { class: "sum" }, ...claudeText(w.summary, go))
@@ -3548,7 +3545,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
           onclick: () => hoursStep(b.day, hoursCtx()) }, "Hours") : "",
         currentSides().weekly_checkin && b.checkin ? h("button", { class: "td-redo", title: `Your weekly check-in draft from ${agentName()}`,
           onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
-      h("div", { class: "tmr" }, h("b", {}, weekday(tomorrow)),
+      h("div", { class: "tmr" }, h("b", {}, dayName(tomorrow)),
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
           h("span", { class: "k" }, startWith.identifier), startWith.title)) : "",
         bits.length ? h("span", { class: "n" }, `${startWith ? "· " : ""}${bits.join(" · ")}`)
@@ -3592,7 +3589,7 @@ async function wrapDay(b: Brief, duskHeight = 0) {
   try {
     if (ids.length) setNextToday(await api.carryOver(ids));
     api.count("wrap_day");
-    offerUndo(ids.length ? `${plural(ids.length, "issue")} moved to ${weekday(b.next_day)}'s Today list` : "Day wrapped. Nothing left to move.",
+    offerUndo(ids.length ? `${plural(ids.length, "issue")} moved to ${dayName(b.next_day)}'s Today list` : "Day wrapped. Nothing left to move.",
       "Wrap my day", async () => {
         if (ids.length) setNextToday(await api.uncarry(ids));
         unwrap();
@@ -3671,7 +3668,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
       currentSides().dev_tools && group("Pull requests", dayFig(s, s?.reviewed ?? null, "reviewed"), dayFig(s, s?.merged ?? null, "merged", skyIcon("merged")))),
     ...countErrors(b, s),
     moved.length ? h("div", { class: "pks", role: "list", "aria-label": "Moving to the next working day" }, h("div", { class: "pg" },
-      h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${weekday(b.next_day)}`),
+      h("div", { class: "pl" }, daysBetween(b.day, b.next_day) === 1 ? "Moving to tomorrow" : `Moving to ${dayName(b.next_day)}`),
       ...moved.map((i) => h("div", { class: "pk", role: "listitem" }, h("span", { class: "box" }, checkIcon()),
         h("span", { class: "pn", title: i.title }, h("span", { class: "k n" }, i.identifier), i.title))))) : "",
     h("div", { class: "cf" }, h("button", { class: "start", "data-focus": "good-night", onclick: goodNight }, "Good night", h("kbd", {}, "↵")),
@@ -3679,7 +3676,7 @@ function nightView(ctx: TodayCtx): HTMLElement {
       h("span", { class: "tally long" }, !moved.length ? "Nothing was left to move. ⌘Z undoes the wrap."
         : back ? `Due dates do not change. ⌘Z puts the ${back} back on today's list.` : "Due dates do not change."),
       moved.length ? h("span", { class: "tally short" }, `${plural(moved.length, "issue")} ${moved.length === 1 ? "moves" : "move"} to `
-        + `${weekday(b.next_day)}. Due dates do not change${back ? `; ⌘Z puts the ${back} back` : ""}.`) : ""));
+        + `${dayName(b.next_day)}. Due dates do not change${back ? `; ⌘Z puts the ${back} back` : ""}.`) : ""));
   const stage = h("div", { class: "sky-stage" });
   const section = h("section", { class: "td-sky cover nightfall", "aria-label": "Good night",
     style: `--elapsed: ${elapsed}ms; --from: ${state.nightFrom}px; --h: ${height}px` }, ...skyLayers(), cv, stage);
@@ -3734,7 +3731,7 @@ function rowMeta(i: Issue, ctx: TodayCtx): Child[] {
   if (ctx.moment === "wrapup") bits.push(h("span", { class: "sg" }, stepLabel(i, b)));
   else if (ctx.off.includes(i)) {
     const a = planAside(b, i);
-    bits.push(a ? h("span", {}, `${agentName()}: `, a.action === "move" ? `set due ${dueWord(b, a.move_to!)}` : a.action === "ask" ? "ask" : "clear the date")
+    bits.push(a ? h("span", {}, `${agentName()}: `, a.action === "move" ? `set due ${dayShort(a.move_to!)}` : a.action === "ask" ? "ask" : "clear the date")
       : h("span", { class: "sg" }, "Suggested"));
   }
   const blocker = blockerTag(i);
@@ -3952,7 +3949,7 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
 function stepLabel(i: Issue, b: Brief): string {
   const a = wrapAdvice(b, i);
   return !a || a.action === "carry" ? `Move to ${dayShort(b.next_day)}` : a.action === "close" ? "Close?"
-    : a.action === "ask" ? "Copy message" : `Set due ${dueWord(b, a.move_to!)}`;
+    : a.action === "ask" ? "Copy message" : `Set due ${dayShort(a.move_to!)}`;
 }
 
 /** Wrap-up: Claude's next step is the main button; moving it to tomorrow and done stay a key away. */
@@ -4015,9 +4012,9 @@ function todayStage(ctx: TodayCtx): HTMLElement {
     const decided = ctx.list.length;
     return h("article", { class: "td-st" }, h("div", { class: "td-clear" },
       ...(ctx.moment === "wrapup"
-        ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${weekday(ctx.b.next_day)}'s list is ready.`),
+        ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${dayName(ctx.b.next_day)}'s list is ready.`),
             currentSides().weekly_checkin && ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
-        : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`} The wrap-up comes in with ${wrapupSweepLabel()}.`)])));
+        : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`}${isWorkday(ctx.b.day) ? ` The wrap-up comes in with ${wrapupSweepLabel()}.` : ""}`)])));
   }
   const sub = subStage(i);
   if (sub) return sub;
@@ -4079,7 +4076,7 @@ async function moveToTomorrow(i: Issue, keepOnToday: boolean) {
     if (!keepOnToday) state.today = (await api.setToday(before.filter((x) => !moving.includes(x)))).items;
     api.count("move_to_tomorrow");
     const what = `${i.identifier}${moving.length > 1 ? ` and ${plural(moving.length - 1, "sub-issue")}` : ""}`;
-    offerUndo(`${what} moved to ${weekday(b.next_day)}'s Today list`, `${what} ${moving.length > 1 ? "are" : "is"} back`, async () => {
+    offerUndo(`${what} moved to ${dayName(b.next_day)}'s Today list`, `${what} ${moving.length > 1 ? "are" : "is"} back`, async () => {
       if (fresh.length) setNextToday(await api.uncarry(fresh));
       if (!keepOnToday) state.today = (await api.setToday(before)).items;
       state.todaySel = i.id;
@@ -4339,7 +4336,7 @@ function todayView(): HTMLElement {
     empty
       ? h("div", { class: "td-empty" }, h("div", { class: "td-clear" },
           ...(ctx.moment === "wrapup"
-            ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${weekday(b.next_day)} starts with ${clock(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${weekday(b.next_day)} starts clear.`)]
+            ? [h("h2", {}, "Nothing to wrap up."), h("p", {}, b.next_agenda?.length ? `${dayName(b.next_day)} starts with ${clock(b.next_agenda[0].start)} ${b.next_agenda[0].title}.` : `${dayName(b.next_day)} starts clear.`)]
             : [h("h2", {}, "Nothing on Today."), h("p", {}, `Star an issue in ${currentSides().client_side ? "Client or Internal" : "Internal"} to put it here, or press `, h("kbd", {}, "c"), " to capture one."),
                 h("div", { class: "td-acts" }, tabShown("client") && h("button", { class: "td-btn", onclick: () => goTab("client") }, "Open Client"),
                   h("button", { class: "td-btn", onclick: () => goTab("internal") }, "Open Internal"))])))
