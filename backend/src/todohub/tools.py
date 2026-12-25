@@ -29,7 +29,7 @@ MAX_TITLE = 200
 MAX_REPLY = 1500
 MAX_RECAP = 4000
 REPLY_SOURCES = ("slack", "gmail")          # where a drafted reply can be sent from
-REPLY_SIGNALS = ("ask", "mention")
+REPLY_SIGNALS = ("ask", "mention", "marked")
 MAX_TEXT = 1000
 MAX_LINKS = 10
 MAX_SUBTASKS = 10
@@ -46,7 +46,7 @@ MISSING_URL_HELP = {
 
 
 TASK_SIGNALS = ("ask", "commitment", "action_item", "deadline", "manual", "waiting_on", "meeting_prep",
-                "review_request", "mention")
+                "review_request", "mention", "marked")
 
 
 def today_local() -> date:
@@ -128,13 +128,14 @@ def _source(source: str) -> str:
     return s
 
 
-def is_seen(db: DB, source: str, source_id: str) -> dict:
+def is_seen(db: DB, source: str, source_id: str, marked: bool = False) -> dict:
+    """``marked``: you saved or starred the item, so only a card counts, not a read that found no task."""
     src, sid = _source(source), source_id.strip()
     if cards := db.unfinished_cards(src, sid):
         return {"seen": False, "cards": cards, "notes": [
             "An earlier run stopped in this item. The tasks in `cards` are in the review queue or decided already: do "
             "not add them again. Read the item and add only its other tasks. If it has no other task, call `mark_seen`."]}
-    return {"seen": db.is_seen(src, sid)}
+    return {"seen": db.has_card(src, sid) if marked else db.is_seen(src, sid)}
 
 
 def mark_seen(db: DB, source: str, source_id: str) -> dict:
@@ -285,7 +286,7 @@ def add_candidate(
     clean_channel = _clip(channel, 80) if src in ("slack", "grain") else None
     rule = mutes.matching_rule(db, {"source": src, "source_id": sid, "source_url": url,
                                     "sender": clean_sender, "channel": clean_channel})
-    if rule:
+    if rule and sig != "marked":
         db.bump_mute(rule["id"])
         db.mark_seen(src, sid)
         return {"status": "muted", "notes": [f"The user muted {rule['label']}; not added. Skip anything else from it."]}

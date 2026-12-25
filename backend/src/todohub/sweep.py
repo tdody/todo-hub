@@ -329,6 +329,25 @@ RECAP = ("**Recap:** for each meeting with people from outside {first_name}'s co
          "say, and leave out a part that has nothing. Write plain text, friendly and direct, with a greeting and a short sign-off.")
 
 
+# For Slack and Gmail, when you ask for a card for each message that you save for Later or email that you star.
+MARKED_DAYS = 14
+MARKED = {
+    "slack": "**Saved for Later:** also search with the filters `is:saved after:{day}` and `include_bots` true. ",
+    "gmail": "**Starred:** also search for `is:starred newer_than:{days}d`. The item is the starred message, not its thread. ",
+}
+MARKED_RULE = ("{first_name} marked each result to get a card for it, also when it is older than the time above. For each one, call "
+               '`is_seen` with `marked` true. If it is not seen, always call `add_candidate` with `signal` "marked", also '
+               "when the item is muted or when a rule says to skip it. Fill in the fields as for an ask. Never call "
+               "`mark_seen` for it.")
+
+
+def marked_section(settings: Settings, user: User, source: str) -> str:
+    if not (settings.slack_saved if source == "slack" else settings.gmail_starred):
+        return ""
+    day = datetime.now(stats.local_tz()).date() - timedelta(days=MARKED_DAYS)
+    return fill(MARKED[source] + MARKED_RULE, {"first_name": user.first_name, "day": day.isoformat(), "days": str(MARKED_DAYS)})
+
+
 def default_source_prompt(settings: Settings, source: str) -> str:
     """The built-in prompt for ``source`` for the active agent."""
     prompts = SOURCE_PROMPTS | (AGY_SOURCE_PROMPTS if settings.agent == "antigravity" else {})
@@ -338,10 +357,11 @@ def default_source_prompt(settings: Settings, source: str) -> str:
 def source_prompt(settings: Settings, user: User, source: str, since: datetime, mentions: str | None = None) -> dict:
     """What the sweep sends for ``source``: its prompt (yours, else the default), the values of its placeholders, and
     ``after``, which no prompt can leave out: the data that TodoHub read for it (the Linear mentions), that meeting
-    prep is off, or the recaps of Grain's meetings."""
+    prep is off, the recaps of Grain's meetings, or what you marked in Slack and Gmail."""
     after = ((mentions or "(no new mentions)") if source == "linear"
              else PREP_OFF if source == "calendar" and not settings.meeting_prep
-             else RECAP.format(first_name=user.first_name) if source == "grain" and settings.client_side else "")
+             else RECAP.format(first_name=user.first_name) if source == "grain" and settings.client_side
+             else marked_section(settings, user, source) if source in MARKED else "")
     return {"text": settings.source_prompts.get(source, default_source_prompt(settings, source)),
             "values": prompt_values(user, source, since, settings), "after": after}
 
