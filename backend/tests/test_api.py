@@ -877,6 +877,9 @@ def test_balance_summary_runs_and_logs(env):
     assert "Waiting on your side\n- lead export" in text and "ENG-" not in text
     assert client.get("/api/clients/Acme/summary").status_code == 404
 
+    fake.issues = None                          # the header's dates read only what TodoHub stored
+    assert client.get("/api/clients/Globex/dates").json() == {"next_meeting": None, "last_meeting": None, "notes": None, "deal": None, "renewal": None}
+
     settings = load_settings()
     settings.log_dir.mkdir(parents=True, exist_ok=True)
     log = settings.log_dir / "sweep-1.log"

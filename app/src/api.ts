@@ -522,6 +522,16 @@ export interface HoursRow {
 export interface ReportRow extends HoursRow { day: string; confirmed: boolean }
 
 /** For Insights → Time: the rows of a period with your answers applied. */
+export interface ClientMeeting { day: string; start: string | null; end: string | null; url: string | null }
+/** The dates in the header of a client, from the cards that TodoHub has. */
+export interface ClientDates {
+  next_meeting: ClientMeeting | null;
+  last_meeting: ClientMeeting | null;
+  notes: { day: string; url: string | null } | null;                    // the last call in Grain, and the day that the sweep read it
+  deal: { day: string; title: string; url: string | null } | null;      // the first HubSpot deal of the client that closes or renews
+  renewal: string | null;                                               // from the brief of its last prep card that has one
+}
+
 export interface HoursReport {
   rows: ReportRow[];
   answered: string[];                  // the days with an answer
@@ -1108,6 +1118,7 @@ export const api = {
   digest: (week = 0) => call<Digest>("GET", `/api/digest?week=${week}`),
   runs: (limit: number) => call<Run[]>("GET", `/api/runs?limit=${limit}`),
   runLog: (id: number) => call<{ text: string; truncated?: boolean; missing: boolean }>("GET", `/api/runs/${id}/log`),
+  clientDates: (client: string) => call<ClientDates>("GET", `/api/clients/${encodeURIComponent(client)}/dates`),
   clientSummary: (client: string) =>
     call<{ client: string; text: string }>("GET", `/api/clients/${encodeURIComponent(client)}/summary`),
   brief: () => call<Brief>("GET", "/api/brief"),

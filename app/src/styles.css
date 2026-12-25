@@ -1610,6 +1610,8 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .page-title.ruled { border-bottom: 1px solid var(--border); padding-bottom: 10px; align-items: center; }
 .page-title h1 { margin: 0; font-size: 20px; }
 .page-sub { font-size: 13px; color: var(--muted); }
+/* What TodoHub knows about the client that the sidebar picked. */
+.client-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
 .page-tabline { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); }
 .page-tabline .page-tabs { border-bottom: 0; }
 .page-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }

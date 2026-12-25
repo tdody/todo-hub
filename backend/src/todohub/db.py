@@ -529,6 +529,14 @@ class DB:
             row = c.execute(f"SELECT {', '.join(CANDIDATE_FIELDS)} FROM candidates WHERE id = ?", (cid,)).fetchone()
         return _row(row) if row else None
 
+    def client_cards(self, client: str) -> list[dict]:
+        """Every card of a client that tells when you meet or renew: meeting prep, Grain and HubSpot deals, oldest first."""
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT {', '.join(CANDIDATE_FIELDS)} FROM candidates WHERE client_label = ? "
+                "AND (signal = 'meeting_prep' OR source = 'grain' OR source_id LIKE 'deal:%') ORDER BY id", (client,)).fetchall()
+        return [_row(r) for r in rows]
+
     def update_candidate(self, cid: int, **changes: Any) -> dict | None:
         changes = {k: v for k, v in changes.items() if k in EDITABLE_FIELDS}
         if "client_label" in changes:
