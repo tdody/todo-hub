@@ -64,7 +64,7 @@ const LIST: KeyEvents = { ...PANE, "⌘enter": "key_list_done", arrowleft: "key_
   g: "key_list_display", v: "key_list_group", ...arrows("key_list_move") };
 const PAGE_KEYS: Record<string, KeyEvents> = {
   inbox: { ...arrows("key_inbox_move"), a: "key_inbox_approve", "⌘enter": "key_inbox_approve", d: "key_inbox_drop",
-    m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", n: "key_inbox_copy", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
+    m: "key_inbox_merge", R: "key_inbox_replied", x: "key_inbox_select", X: "key_inbox_select", n: "key_inbox_copy", e: "key_inbox_title", L: "key_inbox_client", P: "key_inbox_project" },
   today: { ...PANE, ...arrows("key_today_move"), x: "key_today_check", "⌘enter": "key_today_done",
     M: "key_today_tomorrow", b: "key_today_block", n: "key_today_copy", D: "key_today_date", a: "key_today_add",
     o: "key_today_open", w: "key_today_wrap", v: "key_today_sort" },

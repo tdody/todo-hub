@@ -29,6 +29,12 @@ def test_add_and_dedup(db):
     assert tools.is_seen(db, "slack", "C1:1.0") == {"seen": True}
 
 
+def test_channel_is_the_slack_channel_or_the_title_of_the_meeting(db):
+    for source, where in (("slack", "#support"), ("grain", "Globex weekly"), ("gmail", None)):
+        r = add(db, source=source, source_id=f"{source}-1", channel="#support" if source == "slack" else "Globex weekly")
+        assert db.get_candidate(r["id"])["channel"] == where
+
+
 def test_normalizes_and_rejects_bad_fields(db):
     r = add(db, client_label="globex", due_date="next friday", priority=9,
             possible_duplicate="eng-1")

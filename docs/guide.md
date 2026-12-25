@@ -44,7 +44,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
 
 ## A normal day
 
-- **Inbox:** each card shows the task, why it is a task, and a link to its source.
+- **Inbox:** each card shows the task, why it is a task, and a link to its source. The cards of one Grain meeting are together under its title, and **Select all** (**⇧X**) selects them.
   - **Approve** (**a**) makes the Linear issue.
   - **Drop** (**d**) removes the card. Pick a reason, so the next read learns from it.
   - When 2 or more issues look done, a line at the top lists them. Read the list, then click **Close all**.

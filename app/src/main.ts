@@ -27,6 +27,7 @@ import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
 import { nudgeForTitle, recommendedStaleAction, STALE_ACTIONS, staleActionLabel, staleChipText, staleNudge, staleOutcomeText, stripIdentPrefix, suggestedLowerPriority } from "./stale";
 import type { StaleAction } from "./stale";
+import { byMeeting, meetingName } from "./meetings";
 import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
@@ -301,7 +302,7 @@ async function loadCandidates() {
   const [pending, mutes, decided] = await Promise.all([api.candidates(),
     api.mutes().catch(() => state.mutes), api.decided().catch(() => state.decided)]);
   state.decided = decided;
-  state.candidates = pending;
+  state.candidates = byMeeting(pending).flat();
   state.mutes = mutes;
   const ids = new Set(pending.map((c) => c.id));
   for (const id of state.selected) if (!ids.has(id)) state.selected.delete(id);
@@ -1178,6 +1179,15 @@ let tickedLast: number | null = null;     // where a shift-click range starts
 function toggleSelect(id: number) {
   if (state.selected.has(id)) state.selected.delete(id);
   else state.selected.add(id);
+  tickedLast = id;
+  render();
+}
+
+/** ⇧X, or Select all on a meeting: tick the cards of its group, or untick them when all are ticked. */
+function toggleMeeting(id: number) {
+  const ids = byMeeting(state.candidates.filter(matches)).find((g) => g.some((c) => c.id === id))?.map((c) => c.id) ?? [];
+  const all = ids.every((x) => state.selected.has(x));
+  for (const x of ids) if (all) state.selected.delete(x); else state.selected.add(x);
   tickedLast = id;
   render();
 }
@@ -2288,12 +2298,24 @@ function inboxView(): HTMLElement {
   return h("div", {}, handledBanner(), closeAllBanner(), bulkBar(),
     h("div", { class: "ib" },
       h("div", { class: `ib-list${state.selected.size ? " selecting" : ""}`, role: "listbox", "aria-label": "Inbox" },
-        ...items.map((c) => inboxItem(c, c.id === sel.id))),
+        ...byMeeting(items).map((g) => g.length > 1 ? inboxMeeting(g, sel.id) : inboxItem(g[0], g[0].id === sel.id))),
       h("div", { class: "ib-pane" }, candidateCard(sel))),
     mutedList(), decidedList());
 }
 
 let inboxLastIdx = 0;
+
+/** Two or more cards of one Grain meeting: its name, Select all, then the cards. */
+function inboxMeeting(cards: Candidate[], sel: number): HTMLElement {
+  const name = meetingName(cards);
+  return h("div", { class: "ib-meeting", role: "group", "aria-label": `${name}: ${cards.length} cards` },
+    h("div", { class: "ib-meeting-h" },
+      h("span", { class: "ib-meeting-name", title: name }, name),
+      h("span", { class: "n" }, `${cards.length} cards`),
+      h("button", { type: "button", class: "link-btn", "data-focus": `meeting-${cards[0].id}`, onclick: () => toggleMeeting(cards[0].id) },
+        cards.every((c) => state.selected.has(c.id)) ? "Unselect all" : "Select all", " ", h("kbd", {}, "⇧X"))),
+    ...cards.map((c) => inboxItem(c, c.id === sel)));
+}
 
 /** One candidate in the Inbox list: avatar, title, then source · who and chips for what's set. */
 function inboxItem(c: Candidate, on: boolean): HTMLElement {
@@ -5551,6 +5573,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       ["⇧R", "Replied (close without Linear issue)"],
       ["n", "Copy the draft reply or follow-up"],
       ["x / ⇧Click", "Select / range-select for bulk actions"],
+      ["⇧X", "Select every card of the meeting"],
       ["e · ⇧L · ⇧P", "Edit title · pick client · pick project"],
     ],
   },
@@ -5905,7 +5928,7 @@ function pressKey(e: KeyboardEvent): true | void {
     return;
   }
   if (e.repeat && (e.key === "a" || e.key === "m" || e.key === "R" || (e.key === "d" && c?.kind === "stale"))) return;     // holding the key must not decide the next card too
-  if (!c && state.tab === "inbox" && /^[adenxmRLP]$/.test(e.key)) return;      // these act on a card
+  if (!c && state.tab === "inbox" && /^[adenxXmRLP]$/.test(e.key)) return;      // these act on a card
   switch (e.key) {
     case "?": showShortcuts(); break;
     case "t": nextTheme(); renderHeader(); settingsCtx.rerender(); break;
@@ -5940,6 +5963,7 @@ function pressKey(e: KeyboardEvent): true | void {
       else { linkChoice(c).pick = "merge"; render(); }
       break;
     case "x": if (c) toggleSelect(c.id); break;
+    case "X": if (e.shiftKey && c) toggleMeeting(c.id); break;      // Caps Lock alone gives "X" too
     case "n": if (c) focusedCard()?.querySelector<HTMLElement>('[data-copy="reply"]')?.click(); break;
     case "R": if (!e.shiftKey || !c || !makesNewIssue(c)) return; void replied(c); break;      // Caps Lock alone gives "R" too
     case "e": if (c) { e.preventDefault(); focusedCard()?.querySelector<HTMLInputElement>(".title-input")?.focus(); } break;
