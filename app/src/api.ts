@@ -192,6 +192,10 @@ export interface Brief {
   agenda: AgendaEvent[] | null;
   /** The next working day's calendar, also saved by the first sweep of the day; null until then. */
   next_agenda: AgendaEvent[] | null;
+  /** The working days left in this week, today first, each with its calendar (null until the sweep reads it). */
+  week: { day: string; agenda: AgendaEvent[] | null }[];
+  /** Claude's estimate of the work left on an issue, in minutes, by identifier. */
+  estimates: Record<string, number>;
   completed_today: Issue[];
   waiting_state: string;
   error: string | null;

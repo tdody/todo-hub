@@ -323,6 +323,13 @@ PREP_OFF = ("Meeting prep is off in Settings: propose no prep tasks. Still call 
             "`report_source_status`.")
 
 
+def week_agenda(settings: Settings, today: date) -> str:
+    """For the week ahead: the calendar of the working days of this week that the calendar prompt does not ask for."""
+    days = [d for d in settings.working_days_left(today) if d not in (today, settings.next_working_day(today))]
+    return ("Also call `report_agenda` once for each other working day left in this week, with the same kind of events: "
+            + ", ".join(f"{d.isoformat()} ({d.strftime('%A')})" for d in days) + ".") if days else ""
+
+
 # For each Grain meeting with people from outside, unless Client is off in Settings.
 RECAP = ("**Recap:** for each meeting with people from outside {first_name}'s company, also call `report_recap` with a "
          "draft recap from {first_name} to them, even when the meeting holds no task. Give the decisions, their action items, "
@@ -358,9 +365,11 @@ def default_source_prompt(settings: Settings, source: str) -> str:
 def source_prompt(settings: Settings, user: User, source: str, since: datetime, mentions: str | None = None) -> dict:
     """What the sweep sends for ``source``: its prompt (yours, else the default), the values of its placeholders, and
     ``after``, which no prompt can leave out: the data that TodoHub read for it (the Linear mentions), that meeting
-    prep is off, the recaps of Grain's meetings, or what you marked in Slack and Gmail."""
+    prep is off, the calendar of the week, the recaps of Grain's meetings, or what you marked in Slack and Gmail."""
     after = ((mentions or "(no new mentions)") if source == "linear"
-             else PREP_OFF if source == "calendar" and not settings.meeting_prep
+             else "\n\n".join(filter(None, ("" if settings.meeting_prep else PREP_OFF,
+                                             week_agenda(settings, datetime.now(stats.local_tz()).date()))))
+             if source == "calendar"
              else RECAP.format(first_name=user.first_name) if source == "grain" and settings.client_side
              else marked_section(settings, user, source) if source in MARKED else "")
     return {"text": settings.source_prompts.get(source, default_source_prompt(settings, source)),

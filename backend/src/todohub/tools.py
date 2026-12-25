@@ -521,9 +521,13 @@ def report_prep_brief(db: DB, run_id: int | None, *, card: int, **parts: str | N
     return {"status": "recorded"}
 
 
+KEPT_AGENDAS = 10          # the days ahead, up to 5, and a few that passed
+
+
 def report_agenda(db: DB, run_id: int | None, *, day: str, events: list) -> dict:
     """Save a day's calendar (today's for the morning brief, the next working day's for the
-    wrap-up): times, titles, links. Replaces that day's agenda; keeps the latest few days."""
+    wrap-up, the rest of the week's for the week ahead): times, titles, links. Replaces that day's agenda; keeps the
+    latest few days."""
     if run_id is None:
         raise ToolError("no active run")
     try:
@@ -546,7 +550,7 @@ def report_agenda(db: DB, run_id: int | None, *, day: str, events: list) -> dict
     rows.sort(key=lambda r: r["start"])
     agendas = dict(db.get_meta("agendas", {}) or {})
     agendas[day] = rows
-    db.set_meta("agendas", {d: agendas[d] for d in sorted(agendas)[-4:]})
+    db.set_meta("agendas", {d: agendas[d] for d in sorted(agendas)[-KEPT_AGENDAS:]})
     return {"status": "recorded", "events": len(rows)}
 
 
@@ -555,10 +559,10 @@ MAX_PICKS = 6
 
 
 def report_plan(db: DB, run_id: int | None, *, day: str, headline: str, recap: str, summary: str, picks: list,
-                set_aside: list | None = None) -> dict:
+                set_aside: list | None = None, estimates: list | None = None) -> dict:
     """Save Claude's plan for a day: a recap of the last working day, picks with a reason and a
-    time estimate, and a next step for each late issue left out. Only suggestions: the app shows
-    them and the user decides."""
+    time estimate, a next step for each late issue left out, and the time left on the issues of the week. Only
+    suggestions: the app shows them and the user decides."""
     if run_id is None:
         raise ToolError("no active run")
     try:
@@ -616,6 +620,10 @@ def report_plan(db: DB, run_id: int | None, *, day: str, headline: str, recap: s
                 raise ToolError(f"{i}: ask needs a message")
             row["message"] = msg
         aside.append(row)
+
+    minutes_left = {ident(e.get("identifier")): max(5, min(int(e.get("minutes") or 30), 2400)) for e in estimates or []}
+    kept = {i: m for i, m in (db.get_meta("estimates", {}) or {}).items() if i in known or not known}
+    db.set_meta("estimates", kept | minutes_left)
 
     plans = dict(db.get_meta("plans", {}) or {})
     plans[when.isoformat()] = {

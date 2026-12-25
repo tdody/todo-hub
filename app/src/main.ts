@@ -33,6 +33,8 @@ import type { SettingsCtx } from "./settings";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
+import { DEFAULT_MINUTES, nextWeek, weekAhead, weekText } from "./week";
+import type { WeekAhead } from "./week";
 import { reportButton } from "./report";
 import { tenths } from "./hours-rows";
 import { monday } from "./insights-range";
@@ -104,6 +106,7 @@ const state = {
   wasBlocked: new Set((loadPref(BLOCKED) ?? "").split(" ").filter(Boolean)),
   briefError: null as string | null,
   planReopen: false,
+  weekOpen: false,         // the morning cover shows each issue of the Week ahead line
   inboxShowFields: new Set<number>(),
   today: [] as TodayItem[],
   showDecided: false,
@@ -3508,6 +3511,37 @@ function yesterdayMoons(): Moon[] {
   });
 }
 
+/** The work due this week against the free time, from the stored calendar and Claude's estimates; null on a weekend. */
+const currentWeekAhead = () => state.brief && state.issuesLoaded ? weekAhead(state.issues.filter(isOpen), state.brief, currentWorkday()) : null;
+
+const isFirstWorkday = (day: string) => {
+  for (let d = monday(day); d < day; d = addDays(d, 1)) if (isWorkday(d)) return false;
+  return isWorkday(day);
+};
+
+/** The Week ahead line of the morning cover, and the issues below it: all of them, or only the ones to move when the week is too full. */
+function weekLines(w: WeekAhead, b: Brief): HTMLElement[] {
+  const none = w.due.filter((x) => x.minutes === null).length;
+  const rows = state.weekOpen ? w.due : w.due.filter((x) => w.toMove.includes(x.issue));
+  const toggle = h("button", { type: "button", class: "td-reopen", "aria-expanded": String(state.weekOpen), "data-focus": "week-ahead",
+    onclick: () => { state.weekOpen = !state.weekOpen; if (state.weekOpen) api.count("week_ahead"); render(); } },
+    state.weekOpen ? "Hide" : `Show ${plural(w.due.length, "issue")}`);
+  const line = h("p", { class: "wk-line" }, h("b", {}, "Week ahead"), " ", weekText(w), " ",
+      w.over ? h("span", { class: "tally-over" }, `${formatDuration(w.over)} over`) : "",
+      none ? ` · ${none} with no estimate, ${DEFAULT_MINUTES} min each` : "", " ", toggle);
+  if (!rows.length) return [line];
+  return [line, h("div", { class: "wk-list" },
+      w.toMove.length && !state.weekOpen ? h("div", { class: "wk-row" }, "To make it fit, move:") : "",
+      ...rows.map(({ issue, minutes }) => {
+        const to = w.toMove.includes(issue) ? nextWeek(issue.due_date!, isWorkday) : null;
+        return h("div", { class: "wk-row" },
+          h("button", { type: "button", class: "wk-name", title: `${issue.identifier}: open in Linear`, onclick: () => void openUrl(issue.url) }, issue.title),
+          h("span", { class: "wk-due n" }, `${minutes ? `~${formatDuration(minutes)}` : "no estimate"} · `, coverDue(issue, b)),
+          to ? h("button", { type: "button", class: "td-reopen", "data-focus": `week-${issue.id}`,
+            onclick: () => void editIssue(issue, { due_date: to }, true, "set_claude_date") }, `Set due ${shortDay(to)}`) : "");
+      }))];
+}
+
 function coverView(b: Brief, rising: boolean): HTMLElement {
   const { picks, fromClaude, approved, already } = coverRows(b);
   const checked = state.coverChecked!;
@@ -3533,6 +3567,8 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
         h("p", {}, h("b", {}, "Today"), ...claudeText(plan.summary || plan.headline, focusRow)))
     : h("div", { class: "cv-brief" }, h("p", {}, `${dayHeadline(b)} `,
         b.plan_run?.status === "running" ? `${agentName()} is planning your day…` : `${agentName()}'s plan comes in with the first sweep of the morning.`));
+  const week = isFirstWorkday(b.day) && currentWeekAhead();
+  if (week && week.due.length) brief.append(...weekLines(week, b));
   const group = (label: string, rows: Node[], extra: Node | "" = "") => rows.length
     ? h("div", { class: "pg" }, h("div", { class: "pl" }, h("span", { class: "n" }, `${label} · ${rows.length}`), extra), ...rows) : "";
   const by = h("span", { class: "plby" }, claudeBy(plan?.made_at ?? null, b.plan_run, fromClaude ? "Re-plan" : `Ask ${agentName()} to plan`, (btn) => void replan(btn)));
@@ -5503,6 +5539,7 @@ setupCalendar({
   render,
   toast: (m) => void toast(m),
   issues: () => state.issuesLoaded ? state.issues.filter((i) => i.due_date) : null,
+  week: currentWeekAhead,
   loading,
   matches,
   row: (i, due) => listItem("calendar", i, null, 0, due),

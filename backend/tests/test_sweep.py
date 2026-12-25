@@ -508,6 +508,20 @@ def test_meeting_prep_runs_once_a_day(settings, tmp_path):
     assert f"`report_agenda` a second time with day {nxt}" in with_prep               # tomorrow, for the wrap-up
 
 
+def test_calendar_prompt_asks_for_the_rest_of_the_week(settings, monkeypatch):
+    settings.days_off = [{"start": "2026-11-05", "end": "2026-11-05"}]
+    # Monday: today and Tuesday are in the calendar prompt, Thursday is a day off.
+    monday = sweep.week_agenda(settings, date(2026, 11, 2))
+    assert monday.endswith("with the same kind of events: 2026-11-04 (Wednesday), 2026-11-06 (Friday).")
+    assert sweep.week_agenda(settings, date(2026, 11, 4)) == ""             # Friday is the next working day
+    assert sweep.week_agenda(settings, date(2026, 11, 7)) == ""             # a Saturday
+    # No prompt can leave it out, and it comes with the note that meeting prep is off.
+    settings.meeting_prep, settings.source_prompts = False, {"calendar": "My own prompt"}
+    monkeypatch.setattr(sweep, "week_agenda", lambda settings, today: monday)
+    out = sweep.source_prompt(settings, ADA, "calendar", datetime(2026, 11, 2, tzinfo=timezone.utc))
+    assert out["text"] == "My own prompt" and out["after"] == f"{sweep.PREP_OFF}\n\n{monday}"
+
+
 def test_prompt_leaves_out_stale_backlog(settings):
     now = datetime(2026, 11, 4, tzinfo=timezone.utc)
     old, recent = "2026-09-01T00:00:00Z", "2026-11-01T00:00:00Z"

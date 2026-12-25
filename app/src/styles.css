@@ -1149,6 +1149,17 @@ main.fit { padding-bottom: 16px; }
 .cv-brief { display: flex; flex-direction: column; gap: 6px; max-width: 80ch; }
 .cv-brief p { margin: 0; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,.92); }
 .cv-brief b { color: #f4c08a; font-weight: 600; margin-right: 6px; }
+.wk-line .tally-over { font-size: 13px; }
+.wk-line .td-reopen { margin-left: 0; }
+.wk-list { width: 0; min-width: min(720px, 100%); font-size: 13px; }       /* a long title is cut, and does not make the cover wider */
+.wk-row { display: flex; align-items: center; gap: 10px; min-height: 28px; color: rgba(255,255,255,.92); }
+.wk-row .wk-name { min-width: 0; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: #fff; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-row .wk-name:hover { text-decoration: underline; }
+.wk-row .td-reopen { margin-left: 0; }
+.wk-due { flex: none; color: rgba(255,255,255,.8); }
+.td-sky.cover .wk-row .td-reopen, .td-sky.cover .wk-line .td-reopen { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.12); }
+.td-sky.cover .wk-row .td-reopen:hover, .td-sky.cover .wk-line .td-reopen:hover { background: rgba(255,255,255,.22); }
 .pks { align-self: stretch; max-width: 720px; min-height: 0; overflow: auto; margin: 4px 0 2px; padding: 6px; border-radius: 12px;
   background: rgba(16, 14, 36, .42); border: 1px solid rgba(255,255,255,.14); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
 .pg + .pg { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }
@@ -1167,8 +1178,8 @@ main.fit { padding-bottom: 16px; }
 .pn { font-size: 14px; font-weight: 600; }
 .pw { font-size: 13px; color: rgba(255,255,255,.8); }
 .pd { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.8); white-space: nowrap; }
-.td-sky .pd .late { color: #ffb3a6; }
-.td-sky .pd .soon { color: #f4c08a; }
+.td-sky .pd .late, .td-sky .wk-due .late { color: #ffb3a6; }
+.td-sky .pd .soon, .td-sky .wk-due .soon { color: #f4c08a; }
 .cf { display: flex; align-items: center; gap: 16px; margin-top: 2px; }
 .start { display: inline-flex; align-items: center; gap: 10px; padding: 10px 22px; border: 0; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 15px; font-weight: 700; color: #2a2145; background: linear-gradient(180deg, #ffd79a, #f4a65c); }

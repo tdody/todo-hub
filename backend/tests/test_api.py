@@ -1,6 +1,6 @@
 import dataclasses
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1338,9 +1338,12 @@ def test_agenda_brief_and_carry_over(env, monkeypatch):
     tools.report_agenda(db, rid, day=b["next_day"], events=[{"start": "09:30", "end": "09:45", "title": "Standup"}])
     b2 = client.get("/api/brief").json()
     assert [e["title"] for e in b2["next_agenda"]] == ["Standup"] and len(b2["agenda"]) == 2   # both days kept
-    for n in range(1, 6):
-        tools.report_agenda(db, rid, day=f"2001-01-0{n}", events=[])
-    assert len(db.get_meta("agendas")) == 4                                            # only the latest few days
+    left = load_settings().working_days_left(date.fromisoformat(day))
+    assert [d["day"] for d in b2["week"]] == [d.isoformat() for d in left] and b2["estimates"] == {}
+    assert all(len(d["agenda"]) == 2 for d in b2["week"] if d["day"] == day)
+    for n in range(10, 22):
+        tools.report_agenda(db, rid, day=f"2001-01-{n}", events=[])
+    assert len(db.get_meta("agendas")) == tools.KEPT_AGENDAS and day in db.get_meta("agendas")      # only the latest few days
 
     db.set_meta("agendas", {})
     db.set_meta("agenda", {"day": "2001-01-01", "events": [{"start": "09:00", "title": "old"}]})

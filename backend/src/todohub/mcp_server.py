@@ -290,7 +290,7 @@ def report_prep_brief(card: int, last_call: str | None = None, you_owe: str | No
 @server.tool()
 def report_agenda(day: str, events: list[AgendaEvent]) -> dict:
     """Save one day's calendar: today's for the user's morning brief, the next working day's for
-    the wrap-up. Call once per day, with every timed event the user hasn't declined on that day (skip
+    the wrap-up, the other days' for the week ahead. Call once per day, with every timed event the user hasn't declined on that day (skip
     all-day events), in start order.
 
     day: YYYY-MM-DD, local date.
@@ -312,9 +312,14 @@ class PlanAside(BaseModel):
     message: str | None = Field(default=None, description="ask only: a short note the user could send, in the user's voice")
 
 
+class Estimate(BaseModel):
+    identifier: str = Field(description="an issue under \"To estimate\"")
+    minutes: int = Field(description="your estimate of all the work left on it, 5 to 2400")
+
+
 @server.tool()
 def report_plan(day: str, headline: str, recap: str, summary: str, picks: list[PlanPick],
-                set_aside: list[PlanAside] | None = None) -> dict:
+                set_aside: list[PlanAside] | None = None, estimates: list[Estimate] | None = None) -> dict:
     """Save today's plan for the user: what to do today, most important first, each with why and
     how long; and a next step for each late issue you left out. Call once. These are suggestions
     the user reviews; nothing is changed in Linear.
@@ -328,7 +333,7 @@ def report_plan(day: str, headline: str, recap: str, summary: str, picks: list[P
     """
     return _call(tools.report_plan, _get_db(), _run_id(), day=day, headline=headline, recap=recap,
                  summary=summary, picks=[p.model_dump() for p in picks],
-                 set_aside=[a.model_dump() for a in set_aside or []])
+                 set_aside=[a.model_dump() for a in set_aside or []], estimates=[e.model_dump() for e in estimates or []])
 
 
 class WrapupItem(BaseModel):
