@@ -644,6 +644,8 @@ Inverted: Ink background with the desk color as text, 8px corners, 13px, bottom 
 
 Paper, 10px corners, up to 760px wide and 85% of the window tall, over a 45% dark scrim. A 15px heading, the body, then right-aligned actions. Closing one puts the focus back where it was.
 
+The **command palette** (⌘K) is a dialog with no heading, 560px wide, whose top stays 8% from the top of the window while its list gets shorter. It has the box, group heads, rows and key line of the client and project pickers. At the right of a row, a 12px Pencil note (the client, the repo, the source) and its key.
+
 A source's **Prompt** dialog (Settings → Sources) has underline tabs: **Edit** (the prompt box, then its placeholders as small outlined pills, each a mono accent name and its value in Pencil, then Morning Amber warnings) and **What Claude gets now** (the text on Shaded Paper, each filled-in value on a 12% accent tint). **Reset to default** sits at the left of the actions, as a link button. When a release changed the default after a save, a Morning Amber line above the box says so, with **Show the new default** as a link button that opens the default on Shaded Paper in Pencil; the row adds "default changed" in Morning Amber after "custom prompt". **Every source** is one line under the source list, after a hairline: its name, then its rules (or "No rules…") on one clipped line in Pencil, and **Add rules** or **Edit rules** at the right.
 
 ### Insights tiles

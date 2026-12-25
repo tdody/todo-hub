@@ -49,8 +49,8 @@ export const USAGE_EVENTS = [
   "settings_you", "settings_appearance", "settings_agent", "settings_sources", "settings_linear", "settings_schedule",
   "settings_notifications", "settings_tools", "settings_start",
   // Every page
-  "undo", "filter", "sources", "run_log", "sidebar", "shortcuts", "key_tab", "key_filter", "key_undo", "key_reload",
-  "key_sidebar", "key_sources", "key_zoom", "key_shortcuts",
+  "undo", "filter", "sources", "run_log", "sidebar", "shortcuts", "key_tab", "key_palette", "key_filter", "key_undo",
+  "key_reload", "key_sidebar", "key_sources", "key_zoom", "key_shortcuts",
 ] as const;
 export type UsageEvent = (typeof USAGE_EVENTS)[number];
 
@@ -76,8 +76,8 @@ const PAGE_KEYS: Record<string, KeyEvents> = {
   insights: { 1: "key_insights_side", ",": "key_insights_range", ".": "key_insights_range", arrowleft: "key_insights_week",
     arrowright: "key_insights_week", enter: "key_insights_week" },
 };
-const EVERY_PAGE: KeyEvents = { "⌘1": "key_tab", "⌘,": "key_tab", c: "key_capture", "/": "key_filter", "⌘z": "key_undo",
-  "⌘r": "key_reload", "⌘s": "key_sidebar", t: "key_theme", r: "key_sources", "⌘+": "key_zoom", "⌘=": "key_zoom", "⌘-": "key_zoom",
+const EVERY_PAGE: KeyEvents = { "⌘1": "key_tab", "⌘,": "key_tab", "⌘k": "key_palette", c: "key_capture", "/": "key_filter",
+  "⌘z": "key_undo", "⌘r": "key_reload", "⌘s": "key_sidebar", t: "key_theme", r: "key_sources", "⌘+": "key_zoom", "⌘=": "key_zoom", "⌘-": "key_zoom",
   "⌘0": "key_zoom", "?": "key_shortcuts" };
 
 function arrows(event: UsageEvent): KeyEvents {

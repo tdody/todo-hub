@@ -61,6 +61,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
                  "settings_schedule", "settings_notifications", "settings_tools", "settings_start"),
     "Every page": (
         "undo", "filter", "sources", "run_log", "sidebar", "shortcuts",
-        "key_tab", "key_filter", "key_undo", "key_reload", "key_sidebar", "key_sources", "key_zoom", "key_shortcuts"),
+        "key_tab", "key_palette", "key_filter", "key_undo", "key_reload", "key_sidebar", "key_sources", "key_zoom",
+        "key_shortcuts"),
 }
 NAMES = tuple(event for events in EVENTS.values() for event in events)

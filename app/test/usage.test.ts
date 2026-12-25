@@ -34,6 +34,7 @@ test("the modifiers, the digits and Caps Lock choose the event as the keys do", 
   assert.equal(press("pulls", "4"), "key_pulls_view");
   assert.equal(press("pulls", "4", { metaKey: true }), "key_tab");
   assert.equal(press("today", "0", { metaKey: true }), "key_zoom");
+  assert.equal(press("inbox", "k", { metaKey: true }), "key_palette");
   assert.equal(press("inbox", "Enter", { ctrlKey: true }), "key_inbox_approve");
   assert.equal(press("client", "S", { shiftKey: true }), "key_pane_sub_issue");
   assert.equal(press("client", "S"), undefined);
