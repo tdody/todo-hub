@@ -1,13 +1,14 @@
 // The first-run setup (layout A): the steps in a rail, one step in the pane. It shows when needsSetup (api.ts) says so;
 // Open TodoHub waits for the Linear key, your team and a sweep agent. Nothing here sends a message.
 import { api, ApiError } from "./api";
-import type { AppSettings, SetupState, Team } from "./api";
+import type { AppSettings, SetupState, Sides, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
 import { hourLabel } from "./locale";
 import { importPreset } from "./preset";
 import { reportButton } from "./report";
+import { badge, clientTargets, CONNECTORS_URL } from "./settings";
 
-type StepId = "key" | "team" | "agent" | "desktop" | "gh" | "schedule";
+type StepId = "key" | "team" | "you" | "agent" | "sources" | "desktop" | "gh" | "repos" | "schedule";
 type Mark = "ok" | "todo" | "off" | "later" | "fix" | "bad";
 interface Step {
   id: StepId;
@@ -18,6 +19,7 @@ interface Step {
   why: string;           // the pane's first line
   status: string;        // what is true now
   body: () => (Node | string)[];
+  save?: () => Promise<void>;     // saves the text typed in the step; Continue, Back and the rail call it
 }
 
 const KEY_HELP_URL = "https://linear.app/docs/security-and-access";
@@ -34,6 +36,7 @@ let busy = "";            // the action that runs: its control is off until it e
 let error = "";           // the last action's error, shown in the step
 let keyDraft = "";        // the key as typed: a redraw keeps it
 let changingKey = false;
+const drafts: { about?: string; groups?: string; repo?: string } = {};   // typed, not saved yet; a redraw keeps them
 let imported = "";        // what the last preset import said, with Undo beside it
 let focusHead = false;    // the next render puts the focus on the step's heading
 let focusTarget: string | null = null;
@@ -111,6 +114,12 @@ function steps(): Step[] {
       body: teamBody,
     },
     {
+      id: "you", name: "You", short: "You", need: false, mark: settings.about_me ? "ok" : "later",
+      why: "The sweep looks for your tasks, and the app shows the parts that fit your work.",
+      status: `${linearOk ? `${s.linear.viewer_name}, from your Linear account. ` : ""}${sidesText()}`,
+      body: youBody, save: saveYou,
+    },
+    {
       id: "agent", name: "Sweep agent", short: "Sweep agent", need: true,
       mark: provider === "antigravity" ? (agy?.ready ? "ok" : agy?.installed ? "fix" : "todo")
         : !cc.path ? "todo" : cc.signed_in ? "ok" : "fix",
@@ -123,6 +132,12 @@ function steps(): Step[] {
         : cc.signed_in ? `Signed in as ${cc.email ?? "your Claude account"}${cc.org ? ` (${cc.org})` : ""}.`
         : "Installed, but not signed in.",
       body: agentBody,
+    },
+    {
+      id: "sources", name: "Sources", short: "Sources", need: false, mark: sourcesOn().length ? "ok" : "fix",
+      why: "What the sweep reads to find your tasks. TodoHub does not check here if your agent can open them.",
+      status: sourcesOn().length ? `The sweep reads ${listWords(sourcesOn())}.` : "No source is on, so the sweep has nothing to read.",
+      body: sourcesBody,
     },
     {
       id: "desktop", name: "Claude Desktop", short: "Claude Desktop", need: false, mark: s.claude_desktop ? "ok" : "later",
@@ -139,7 +154,13 @@ function steps(): Step[] {
       : "Not installed. The Pull requests page and review cards need it.",
     body: () => s.gh.state === "ok" ? [] : [
       s.gh.state === "missing" ? h("div", { class: "su-field" }, link("How to install gh ↗", GH_URL, "su-link")) : "",
-      h("div", { class: "su-hint" }, "If you write no code, turn off Dev tools in Settings → You, and this step goes away.")],
+      h("div", { class: "su-hint" }, "If you write no code, turn off Dev tools in the You step, and this step goes away.")],
+  });
+  if (settings.sides.dev_tools) list.push({
+    id: "repos", name: "Repos", short: "Repos", need: false, mark: settings.start.repos.length ? "ok" : "later",
+    why: "Start in Claude Code and Start in Cursor work in a new worktree next to a repo that you list here.",
+    status: settings.start.repos.length ? `${settings.start.repos.length} ${settings.start.repos.length > 1 ? "repos" : "repo"} in the list.` : "No repo yet. Only the coding agents need one.",
+    body: reposBody, save: saveRepo,
   });
   list.push({
     id: "schedule", name: "Schedule", short: "Schedule", need: false, mark: settings.schedule.installed ? "ok" : "later",
@@ -200,6 +221,87 @@ function teamBody(): (Node | string)[] {
       onclick: () => void act("preset", async () => { await api.undoPreset(); imported = ""; await reload(); }) }, "Undo")
       : h("button", { type: "button", class: "link-btn", disabled: !!busy, "data-focus": "import-preset",
         onclick: () => importPreset((done) => void act("preset", async () => { imported = done; await reload(); })) }, busy === "preset" ? "Importing…" : "Import a preset…"))];
+}
+
+function sidesText(): string {
+  const on = [settings.sides.client_side ? "Client" : "", settings.sides.dev_tools ? "Dev tools" : ""].filter(Boolean);
+  return on.length ? `${listWords(on)} ${on.length > 1 ? "are" : "is"} on.` : "Client and Dev tools are off.";
+}
+
+/** A text field whose text the step saves when you leave it. ↵ continues, as in a form. */
+function textRow(key: keyof typeof drafts, label: string, saved: string, placeholder: string, hint: string, cls = ""): HTMLElement {
+  return h("label", { class: "su-text" }, h("b", {}, label),
+    h("input", { type: "text", class: `set-input ${cls}`, value: drafts[key] ?? saved, placeholder, disabled: busy === "save", "data-focus": `su-${key}`,
+      oninput: (e: Event) => { drafts[key] = (e.target as HTMLInputElement).value; },
+      onkeydown: (e: KeyboardEvent) => {
+        // keyCode 229: WebKit's Enter that commits an IME composition, with isComposing false.
+        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); root.querySelector<HTMLElement>(".su-nav .primary")?.click(); }
+      } }),
+    h("span", { class: "su-hint" }, hint));
+}
+
+function youBody(): (Node | string)[] {
+  const sides = settings.sides;
+  const setSides = (change: Partial<Sides>, focus: string) =>
+    void act("sides", async () => { settings = await api.setSides(change); if ("dev_tools" in change) s = await api.setup(); }, `[data-focus="${focus}"]`);
+  const side = (key: "client_side" | "dev_tools", label: string, sub: string) => h("label", { class: "set-side" },
+    h("input", { type: "checkbox", class: "set-check", checked: sides[key], disabled: !!busy, "data-focus": `su-${key}`,
+      onchange: () => setSides({ [key]: !sides[key] }, `su-${key}`) }),
+    h("span", {}, h("b", {}, label), h("span", { class: "su-hint" }, ` · ${sub}`)));
+  return [
+    h("div", { role: "group", "aria-label": "Your work" },
+      side("client_side", "Client", "you do work for clients: a Client tab, and a card before each client meeting"),
+      sides.client_side ? h("div", { class: "set-row-inline set-target" }, h("span", { class: "su-hint" }, "Client target"),
+        h("select", { class: "set-select", "aria-label": "Client target", disabled: !!busy, "data-focus": "su-target",
+          onchange: (e: Event) => setSides({ client_target: Number((e.target as HTMLSelectElement).value) }, "su-target") },
+        ...clientTargets(sides.client_target).map(([v, text]) => h("option", { value: v, selected: v === sides.client_target }, text)))) : "",
+      side("dev_tools", "Dev tools", "you write code: your pull requests, review cards, and coding agents that start on an issue")),
+    textRow("about", "About you", settings.about_me, "an account manager for retail clients", "What you do, in a few words. Each run starts with it."),
+    textRow("groups", "Slack groups", settings.slack_groups.join(", "), "@data-team, @analytics",
+      "The Slack user groups that include you: the sweep reads what is sent to them. Leave out rotation groups such as on-call."),
+  ];
+}
+
+async function saveYou() {
+  if (drafts.about !== undefined && drafts.about !== settings.about_me) settings = await api.setAboutMe(drafts.about);
+  delete drafts.about;
+  if (drafts.groups !== undefined && drafts.groups !== settings.slack_groups.join(", ")) settings = await api.setSlackGroups(drafts.groups);
+  delete drafts.groups;
+}
+
+function sourcesOn(): string[] {
+  return settings.sources.filter((x) => x.state === "on").map((x) => x.name);
+}
+
+function sourcesBody(): (Node | string)[] {
+  const connectors = settings.sources.filter((x) => x.state === "on" && x.via.includes("claude.ai")).map((x) => x.name);
+  return [
+    h("div", { role: "group", "aria-label": "Sources" }, ...settings.sources.map((x) => h("label", { class: "set-side su-src" },
+      h("input", { type: "checkbox", class: "set-check", checked: x.state === "on", disabled: !!busy, "data-focus": `su-src-${x.key}`,
+        onchange: () => void act("source", async () => { settings = await api.setSource(x.key, x.state === "on" ? "removed" : "on"); },
+          `[data-focus="su-src-${x.key}"]`) }),
+      badge(x), h("span", {}, h("b", {}, x.name), h("span", { class: "su-hint" }, ` · ${x.reads}`))))),
+    h("div", { class: "su-hint" }, "Untick what you do not use. You can add it again in Settings → Sources. ",
+      connectors.length ? `Your Claude account needs a connector for ${listWords(connectors)}.` : ""),
+    connectors.length ? h("div", { class: "su-field" }, link("Manage connectors in claude.ai ↗", CONNECTORS_URL, "su-link")) : "",
+  ];
+}
+
+function reposBody(): (Node | string)[] {
+  return [
+    settings.start.repos.length ? h("div", { class: "set-repo-list" }, ...settings.start.repos.map((r) => h("div", { class: "set-repo" },
+      h("span", { class: "set-repo-path" }, r.label),
+      h("button", { type: "button", class: "link-btn danger-link", disabled: !!busy, "aria-label": `Remove ${r.label}`,
+        onclick: () => void act("repo", async () => { settings = await api.removeRepo(r.repo); }, '[data-focus="su-repo"]') }, "Remove")))) : "",
+    textRow("repo", "Path to a repo", "", "~/code/api", "A folder on this Mac that git tracks. Continue adds it.", "su-path"),
+    h("div", { class: "su-field" }, h("button", { type: "button", class: "ghost small-btn", disabled: !!busy,
+      onclick: () => { if (drafts.repo?.trim()) void act("repo", saveRepo, '[data-focus="su-repo"]'); } }, busy === "repo" ? "Adding…" : "Add")),
+  ];
+}
+
+async function saveRepo() {
+  if (drafts.repo?.trim()) settings = await api.addRepo(drafts.repo.trim());
+  delete drafts.repo;
 }
 
 function agentBody(): (Node | string)[] {
@@ -284,13 +386,18 @@ function render() {
   const needed = list.filter((x) => x.need);
   const ready = needed.every((x) => x.mark === "ok");
   const go = (to: StepId | "ready") => { cur = to; error = ""; focusHead = true; render(); };
+  const leave = (to: StepId | "ready") => {
+    const save = list.find((y) => y.id === cur)?.save;
+    if (save && Object.keys(drafts).length) void act("save", async () => { await save(); cur = to; });
+    else go(to);
+  };
   const railItem = (id: StepId | "ready", mark: Mark, label: string, optional: boolean) => h("button", {
-    type: "button", class: id === cur ? "on" : "", "aria-current": id === cur ? "step" : null, onclick: () => go(id),
+    type: "button", class: id === cur ? "on" : "", "aria-current": id === cur ? "step" : null, onclick: () => leave(id),
   }, icon(mark), label, optional ? h("span", { class: "su-opt" }, "optional") : "");
   const rail = h("nav", { class: "su-rail", "aria-label": "Setup steps" },
     ...list.map((x) => railItem(x.id, x.mark, x.short, !x.need)), railItem("ready", ready ? "ok" : "off", "Ready", false));
   const x = list.find((y) => y.id === cur);
-  const back = i ? h("button", { type: "button", class: "ghost", onclick: () => go(order[i - 1]) }, "Back") : "";
+  const back = i ? h("button", { type: "button", class: "ghost", onclick: () => leave(order[i - 1]) }, "Back") : "";
   const pane: Node[] = x ? [
     h("h2", { tabindex: -1 }, x.name),
     h("p", { class: "su-why" }, x.why),
@@ -301,11 +408,11 @@ function render() {
         !x.need && x.mark !== "ok" ? h("button", { type: "button", class: "link-btn", onclick: () => go(order[i + 1]) }, "Skip for now") : "",
         h("button", {
           type: "button", class: "primary", disabled: x.need && x.mark !== "ok",
-          title: x.need && x.mark !== "ok" ? "Finish this step first" : null, onclick: () => go(order[i + 1]),
-        }, "Continue"))),
+          title: x.need && x.mark !== "ok" ? "Finish this step first" : null, onclick: () => leave(order[i + 1]),
+        }, busy === "save" ? "Saving…" : "Continue"))),
   ] : [
     h("h2", { tabindex: -1 }, ready ? "TodoHub is ready" : "Not ready yet"),
-    h("p", { class: "su-why" }, ready ? "You can change your team and the schedule later in Settings."
+    h("p", { class: "su-why" }, ready ? "You can change all of this later in Settings."
       : "Finish the needed steps first: the Linear key, your team and a sweep agent."),
     h("div", { class: "su-list" }, ...list.map((y) => h("div", { class: "su-row" }, icon(y.mark), h("b", {}, y.name), h("span", {}, y.status)))),
     h("div", { class: "su-nav" },

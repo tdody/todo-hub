@@ -232,7 +232,7 @@ When Anthropic's connector service is down, the connector sources a sweep couldn
 
    Without it, macOS says that Apple "could not verify that TodoHub is free of malware", or that the app "is damaged". If you already saw that message, run the command, then open TodoHub again.
 
-4. Open TodoHub. The setup asks for your Linear API key and your team, and lets you pick **Claude Code** or **Antigravity (`agy`)** as your sweep agent (checking install and sign-in, with a **Sign in…** button that opens Terminal). Claude Desktop, the GitHub CLI (`gh`) and the sweep schedule can wait: each has its own step.
+4. Open TodoHub. The setup asks for your Linear API key and your team, and lets you pick **Claude Code** or **Antigravity (`agy`)** as your sweep agent (checking install and sign-in, with a **Sign in…** button that opens Terminal). These steps can wait: **You** (your sides, what you do and your Slack groups), **Sources**, Claude Desktop, the GitHub CLI (`gh`) and **Repos** with Dev tools on, and the sweep schedule.
 
 You also need Claude Code (`claude`) or Antigravity (`agy`), signed in, and `gh`, signed in, for GitHub reviews and the Pull requests tab. Switch agents or models any time in **Settings → Sweep agent**; Antigravity uses its native `gmail` and `gcalendar` plugins (read-only during sweeps) alongside read-only Antigravity MCP servers configured in `~/.gemini/config/mcp_config.json`.
 
