@@ -422,6 +422,26 @@ class Linear:
             ["viewer", "assignedIssues"],
         )
 
+    def waiting_since(self, state_name: str) -> dict[str, str]:
+        """When each of my issues in the status ``state_name`` went into it, by issue id."""
+        nodes = self._paginate(
+            """
+            query($after: String, $state: String!) {
+              viewer {
+                assignedIssues(first: 25, after: $after, filter: { state: { name: { eq: $state } } }) {
+                  nodes { id createdAt history(first: 50) { nodes { createdAt toState { name } } } }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+            """,
+            ["viewer", "assignedIssues"],
+            {"state": state_name},
+        )
+        # shortcut: reads the 50 newest changes of an issue; read more pages when the status change can be older than those
+        return {n["id"]: max((x["createdAt"] for x in n["history"]["nodes"] if (x["toState"] or {}).get("name") == state_name),
+                             default=n["createdAt"]) for n in nodes}
+
     def touches(self, ids: list[str]) -> dict:
         """These issues while open, with their history and comments (stats.last_touched)."""
         # shortcut: reads 100 history entries and 100 comments per issue, the newest; enough for a day's work

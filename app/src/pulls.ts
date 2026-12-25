@@ -11,7 +11,7 @@ import { h, loadPref, pageHead, savePref, svg } from "./dom";
 import { when } from "./issues";
 import { clock, num } from "./locale";
 import { rebuildKeepingPane } from "./pane";
-import { DAY, groupCell, groupKey, groupName, groupOf, HOUR, isReady, keyOf, linearOf, linearRef, membersOf, MIN, needsYou,
+import { awaitsReview, DAY, groupCell, groupKey, groupName, groupOf, HOUR, isReady, keyOf, linearOf, linearRef, membersOf, MIN, needsYou,
   plural, rootOf, setupStacks, since, stepOf, waitDays } from "./stacks";
 import type { Tone } from "./stacks";
 import type { UsageEvent } from "./usage";
@@ -888,6 +888,8 @@ function act(kind: string, p: PullRequest | undefined) {
 // For the command palette: the pull requests as last read, without the ones you hid; the selected row's, while the tab
 // shows; and the row's Copy branch name.
 export const listedPulls = (): PullRequest[] => (st.data ? [...st.data.mine, ...st.data.review, ...st.data.reviewed] : []);
+/** Yours that wait on a reviewer. */
+export const pullsAwaitingReview = (): PullRequest[] => mine().filter(awaitsReview);
 export const selectedPull = () => (root?.isConnected ? prOf(st.sel) : undefined);
 export const copyBranch = (p: PullRequest) => act("copy", p);
 

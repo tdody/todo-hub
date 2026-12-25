@@ -2185,6 +2185,23 @@ def test_delegate_assigns_the_issue_to_a_teammate_and_you_follow_it(env):
     assert fake.created[-1]["assignee_id"] == "me" and fake.created[-1].get("subscriber_ids") is None
 
 
+def test_waiting_has_the_dates_and_the_open_issues_you_delegated(env):
+    client, db, fake, _ = env
+    fake.waiting = {"id-ENG-1": "2026-11-02T09:00:00.000Z"}
+    assert client.get("/api/waiting").json() == {"since": fake.waiting, "delegated": []}
+    assert fake.waiting_asked == "Pending" and not hasattr(fake, "numbered_calls")     # nothing delegated: no read
+    for n, (title, state, kind) in enumerate((("Pull the list", "Todo", "unstarted"), ("Book the room", "Done", "completed"))):
+        cid = seed(db, source_id=f"C1:{n}", title=title)
+        client.post(f"/api/candidates/{cid}/approve", json={"delegate_id": "u-kim"})
+        ident = db.get_candidate(cid)["linear_identifier"]
+        fake.numbered = [*getattr(fake, "numbered", []), {**make_issue(ident, title), "state": {"id": "s", "name": state, "type": kind}}]
+    client.post(f"/api/candidates/{seed(db, source_id='C1:mine', title='Draft the note')}/approve")
+    first = next(c for c in client.get("/api/decided").json()["items"] if c["title"] == "Pull the list")
+    [issue] = client.get("/api/waiting").json()["delegated"]          # not the closed one, and not mine
+    assert (issue["title"], issue["delegate"]) == ("Pull the list", "Kim Park")
+    assert issue["delegated_at"] == first["decided_at"]
+
+
 def test_a_delegated_drop_does_not_count_against_the_sender(env):
     client, db, fake, _ = env
     ids = [seed(db, source_id=f"C9:{n}.0", title=f"Ask {n}", sender="Sam", channel="#ops", client_label=None)

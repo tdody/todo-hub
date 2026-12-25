@@ -258,6 +258,22 @@ def test_my_blockers_are_the_open_issues_that_block_mine():
     assert "hasBlockedByRelations: { eq: true }" in sent[0] and "inverseRelations(first: 20)" in sent[0]
 
 
+def test_waiting_since_is_the_last_change_to_the_status():
+    def change(at, state):
+        return {"createdAt": at, "toState": state and {"name": state}}
+
+    def handler(request):
+        assert json.loads(request.content)["variables"]["state"] == "Pending"
+        return httpx.Response(200, json={"data": {"viewer": {"assignedIssues": {
+            "nodes": [
+                {"id": "i1", "createdAt": "2026-11-01", "history": {"nodes": [
+                    change("2026-11-09", None), change("2026-11-07", "Pending"), change("2026-11-05", "Todo"), change("2026-11-03", "Pending")]}},
+                {"id": "i2", "createdAt": "2026-11-02", "history": {"nodes": []}}],           # made in that status
+            "pageInfo": {"hasNextPage": False, "endCursor": None}}}}})
+
+    assert Linear("k", transport=transport(handler)).waiting_since("Pending") == {"i1": "2026-11-07", "i2": "2026-11-02"}
+
+
 def test_issues_carry_linears_branch_name():
     from todohub.linear import ISSUE_FIELDS
 

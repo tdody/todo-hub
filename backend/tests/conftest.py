@@ -166,6 +166,10 @@ class FakeLinear:
     def my_blockers(self):
         return self.blockers
 
+    def waiting_since(self, state_name):
+        self.waiting_asked = state_name
+        return getattr(self, "waiting", {})
+
     def issues_numbered(self, team_key, numbers):
         call = (team_key, sorted(numbers))
         self.numbered_asked = call
