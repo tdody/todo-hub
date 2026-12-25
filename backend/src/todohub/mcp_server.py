@@ -137,7 +137,7 @@ def add_candidate(
         The same client and the same deliverable is merge, not new.
     sender: who sent it: the sender's email address for email, the person's Slack display name for
         Slack, the commenter's name for Linear, the note's author for HubSpot. Used for mute rules.
-    channel: Slack only: the channel name, e.g. "#support", or "DM".
+    channel: Slack: the channel name, e.g. "#support", or "DM". Grain: the meeting's title.
     reply_draft: Slack or email asks only: the reply the user could send now, in the user's voice. Answer
         it if the source has what's needed; otherwise acknowledge and say when the user will do it. Plain text,
         no subject line or greeting boilerplate, usually 1 to 4 sentences.

@@ -281,7 +281,7 @@ def add_candidate(
         prio = 0
 
     clean_sender = _clip(sender, MAX_TITLE)
-    clean_channel = _clip(channel, 80) if src == "slack" else None
+    clean_channel = _clip(channel, 80) if src in ("slack", "grain") else None
     rule = mutes.matching_rule(db, {"source": src, "source_id": sid, "source_url": url,
                                     "sender": clean_sender, "channel": clean_channel})
     if rule:

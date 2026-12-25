@@ -1815,6 +1815,13 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ib-item .select { margin: 2px 0 0 2px; opacity: 0; }
 .ib-item:hover .select, .ib-list.selecting .ib-item .select { opacity: 1; }
 .ib-item.picked { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.ib-meeting { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+.ib-meeting:not(:first-child) { margin-top: 8px; }
+.ib-meeting-h { display: flex; align-items: baseline; gap: 8px; padding: 4px 12px; font-size: 12px; color: var(--muted); }
+.ib-meeting-name { font-size: 13px; font-weight: 700; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-meeting-h > :not(.ib-meeting-name) { flex: none; }
+.ib-meeting-h .link-btn { margin-left: auto; }
+.ib-meeting-h + .ib-item { scroll-margin-top: 40px; }
 .ib-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ib-title { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 .ib-item.sel .ib-title { font-weight: 600; }
