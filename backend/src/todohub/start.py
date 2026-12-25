@@ -13,7 +13,7 @@ from datetime import datetime
 from .calendar_block import safe_title
 from .config import Settings
 from .db import DB
-from .sweep import fill, hardening_flags
+from .sweep import fill, text_command
 
 log = logging.getLogger("todohub.start")
 
@@ -80,13 +80,7 @@ def claude_name(settings: Settings, ident: str, title: str) -> str:
         kwargs: dict = {}
     else:
         label = "Haiku"
-        # --strict-mcp-config with no --mcp-config loads no MCP server, and --tools "" removes the built-in tools.
-        kwargs = {
-            "claude_cmd": [
-                settings.claude_path, "-p", prompt, *hardening_flags(settings), "--strict-mcp-config",
-                "--output-format", "json", "--model", "haiku", "--max-turns", "1", "--tools", "",
-            ]
-        }
+        kwargs = {"claude_cmd": text_command(settings, prompt, "haiku")}
     try:
         answer = str(agents.run_one_off(settings, "name", prompt, NAME_SECONDS, "name", **kwargs).get("result", ""))
     except agents.AgentError as exc:

@@ -30,6 +30,7 @@ import type { StaleAction } from "./stale";
 import { byMeeting, inboxGroups, meetingId, meetingName } from "./meetings";
 import type { InboxGroup } from "./meetings";
 import type { SettingsCtx } from "./settings";
+import { showMissionWrapup } from "./mission-wrapup";
 import { showSetup } from "./setup";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
@@ -3078,6 +3079,17 @@ function showCheckin(c: Checkin) {
     "wide");
 }
 
+/** Weekly check-in, and Mission wrap-up at the end of a quarter; none when the check-in is off. */
+function checkinButtons(b: Brief, cls: string): HTMLElement[] {
+  if (!currentSides().weekly_checkin) return [];
+  const { checkin, mission_wrapup } = b;
+  return [
+    ...(checkin ? [h("button", { class: cls, title: `Your weekly check-in draft from ${agentName()}`, onclick: () => showCheckin(checkin) }, "Weekly check-in")] : []),
+    ...(mission_wrapup ? [h("button", { class: cls, title: `What you delivered in ${mission_wrapup.quarter}, for each mission`,
+      onclick: () => { api.count("mission_wrapup"); showMissionWrapup(mission_wrapup, agentName(), (m) => void toast(m)); } }, "Mission wrap-up")] : []),
+  ];
+}
+
 /** Free minutes left in the configured workday not taken by meetings, lunch, or existing focus blocks. */
 function freeMinutesToday(agenda: Brief["agenda"], day?: string): number | null {
   return workdayFreeMinutes(agenda, currentWorkday(), new Date(), blocksFromToday(state.today, day));
@@ -3708,8 +3720,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
         h("span", { class: "spacer" }),
         wrapped && currentSides().hours ? h("button", { class: "td-redo", title: "The hours you gave for today, by client",
           onclick: () => hoursStep(b.day, hoursCtx()) }, "Hours") : "",
-        currentSides().weekly_checkin && b.checkin ? h("button", { class: "td-redo", title: `Your weekly check-in draft from ${agentName()}`,
-          onclick: () => showCheckin(b.checkin!) }, "Weekly check-in") : ""),
+        ...checkinButtons(b, "td-redo")),
       h("div", { class: "tmr" }, h("b", {}, dayName(tomorrow)),
         startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
           h("span", { class: "k" }, startWith.identifier), startWith.title)) : "",
@@ -4178,7 +4189,7 @@ function todayStage(ctx: TodayCtx): HTMLElement {
     return h("article", { class: "td-st" }, h("div", { class: "td-clear" },
       ...(ctx.moment === "wrapup"
         ? [h("h2", {}, `All ${decided} decided.`), h("p", {}, `${dayName(ctx.b.next_day)}'s list is ready.`),
-            currentSides().weekly_checkin && ctx.b.checkin ? h("div", { class: "td-acts" }, h("button", { class: "td-btn", onclick: () => showCheckin(ctx.b.checkin!) }, "Weekly check-in")) : ""]
+            h("div", { class: "td-acts" }, ...checkinButtons(ctx.b, "td-btn"))]
         : [h("h2", {}, "Nothing left on Today."), h("p", {}, `${ctx.b.error ? CLOSED_UNREAD : `${ctx.b.completed_today.length} done.`}${isWorkday(ctx.b.day) ? ` The wrap-up comes in with ${wrapupSweepLabel()}.` : ""}`)])));
   }
   const sub = subStage(i);

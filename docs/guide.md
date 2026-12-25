@@ -58,6 +58,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - On the first working day of the week, **Week ahead** compares the work due this week with your free time. When it does not fit, it names the issues to move. Click **Set due** to move one. The Calendar page shows the same figures all week.
   - During the day, the list shows what is late and due. Claude writes a short note at midday.
   - In the evening, the wrap-up shows what you did and suggests a next step for each open issue. **Wrap my day** moves the rest to the next workday.
+  - In the last two weeks of a quarter, **Mission wrap-up** drafts what you delivered for each mission. It shows when **Weekly check-in** is on in Settings, You. You write the other answers, then copy the text.
   - With **Hours** on in **Settings → You**, Wrap my day first asks how you spent the day. Each client has the hours that TodoHub estimates from your Claude Code prompts and the tickets you closed. Change the hours that are wrong, then click **Save and wrap my day**. **Skip** keeps the estimate.
 - **Client** and **Internal:** all your open Linear issues. At the end of each list, a folded line holds the ones that you completed this week.
   - Click a client in the sidebar to see only its issues. The header shows the next and the last meeting, the renewal, your open pull requests on its issues and your hours this month. A part with no data is left out.
@@ -73,7 +74,7 @@ TodoHub never sends a message for you. You copy a drafted reply and send it your
 
 ## What it costs
 
-Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure at Anthropic's public prices. What you pay depends on your Claude plan. To lower the cost, read less often: change it in **Settings → Schedule**. For a vacation or a public holiday, add **Days off** there: no scheduled read runs on those days, and the first read after them starts where the last one stopped.
+Each read is one Claude Code run on your Claude plan. By default, it uses the Sonnet model, with up to 60 steps. Captures, plans, notes, wrap-ups, mission wrap-ups, Block time and session names are runs too. **Insights** shows what all runs cost this week and in the range of weeks you pick, and the cost of each run. The cost is Claude Code's figure at Anthropic's public prices. What you pay depends on your Claude plan. To lower the cost, read less often: change it in **Settings → Schedule**. For a vacation or a public holiday, add **Days off** there: no scheduled read runs on those days, and the first read after them starts where the last one stopped.
 
 To limit the cost, set a **Cap** in **Settings → Schedule**. The week starts on Monday. When this week's runs cost as much as the cap, the reads stop until Monday, and the sidebar says **Sweeps paused**. A capture and the other runs that you start for one item still run.
 

@@ -22,7 +22,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
         "today_urgency", "today_status", "today_client_or_project", "today_waiting",
         "start_day", "wrap_day", "replan", "renote", "rewrap", "week_ahead", "add_to_today", "remove_from_today", "mark_done",
         "block_time", "block_free_slots", "move_to_tomorrow", "set_claude_date", "copy_nudge", "copy_message",
-        "balance", "weekly_checkin", "copy_weekly_checkin", "save_hours",
+        "balance", "weekly_checkin", "copy_weekly_checkin", "mission_wrapup", "copy_mission_wrapup", "save_hours",
         "key_today_move", "key_today_check", "key_today_start", "key_today_done", "key_today_tomorrow",
         "key_today_block", "key_today_copy", "key_today_date", "key_today_add", "key_today_open", "key_today_wrap",
         "key_today_sort"),

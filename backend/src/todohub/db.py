@@ -352,7 +352,7 @@ class DB:
     def latest_run(self, kind: str = "sweep") -> dict | None:
         """Latest sweep (scheduled or manual), or latest capture when kind="capture"."""
         triggers = {"capture": CAPTURE_TRIGGERS, "plan": PLAN_TRIGGERS, "wrapup": WRAPUP_TRIGGERS,
-                    "note": NOTE_TRIGGERS}.get(kind, SWEEP_TRIGGERS)
+                    "note": NOTE_TRIGGERS, "mission_wrapup": ("mission_wrapup",)}.get(kind, SWEEP_TRIGGERS)
         marks = ", ".join("?" * len(triggers))
         with self.connect() as c:
             row = c.execute(
