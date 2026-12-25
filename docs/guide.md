@@ -56,7 +56,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - During the day, the list shows what is late and due. Claude writes a short note at midday.
   - In the evening, the wrap-up shows what you did and suggests a next step for each open issue. **Wrap my day** moves the rest to the next workday.
   - With **Hours** on in **Settings → You**, Wrap my day first asks how you spent the day. Each client has the hours that TodoHub estimates from your Claude Code prompts and the tickets you closed. Change the hours that are wrong, then click **Save and wrap my day**. **Skip** keeps the estimate.
-- **Client** and **Internal:** all your open Linear issues.
+- **Client** and **Internal:** all your open Linear issues. At the end of each list, a folded line holds the ones that you completed this week.
   - **Blocked by ENG-123** marks an issue that waits for another open issue in Linear. When its last blocker closes, it shows **Unblocked** until you open it. Today shows these marks too.
   - Your sub-issues sit under their parent. Click the count on a parent row, or press **→** and **←**, to show or hide them.
 - **Insights → Time** (with **Hours** on): your hours by client for a week or a month. Click a client to see its tickets. Click a day to answer for that day.

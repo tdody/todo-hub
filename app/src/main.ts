@@ -91,6 +91,8 @@ const state = {
   candidates: [] as Candidate[],
   issues: [] as Issue[],
   issuesLoaded: false,
+  doneThisWeek: [] as Issue[],        // yours, completed since Monday; the open ones are in issues
+  doneWeekOpen: false,                // Client and Internal: the "done this week" fold
   blockers: null as Record<string, Blocker[]> | null,    // by issue id; null until Linear is read
   wasBlocked: new Set((loadPref(BLOCKED) ?? "").split(" ").filter(Boolean)),
   briefError: null as string | null,
@@ -308,6 +310,27 @@ async function loadIssues() {
   state.issues = await api.issues();
   state.issuesLoaded = true;
   void loadBlockers();
+  void loadDoneThisWeek();
+}
+
+/** After the lists, which do not wait for it. A failed read keeps the last ones. */
+async function loadDoneThisWeek() {
+  const done = await api.doneThisWeek().catch(() => null);
+  if (!done) return;
+  const changed = JSON.stringify(done) !== JSON.stringify(state.doneThisWeek);
+  state.doneThisWeek = done;
+  if (changed && !editing()) render();
+}
+
+const isYours = (id: string) => [...state.issues, ...state.doneThisWeek].some((i) => i.id === id);
+
+/** Put an issue of yours in the list for its status: the open ones, or those done this week. */
+function relist(i: Issue) {
+  const type = state.meta?.states.find((s) => s.id === i.state.id)?.type ?? i.state.type;
+  const put = (list: Issue[], fits: boolean) => !fits ? list.filter((x) => x.id !== i.id)
+    : list.some((x) => x.id === i.id) ? list.map((x) => (x.id === i.id ? i : x)) : [i, ...list];
+  state.issues = put(state.issues, !closedType(type));
+  state.doneThisWeek = put(state.doneThisWeek, type === "completed");
 }
 
 /** The chips come after the lists, which do not wait for them. A failed read keeps the last ones. */
@@ -476,6 +499,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
       : opts.delegate ? "Delegated" : "Created";
     if (c.kind === "close") {
       state.issues = state.issues.filter((i) => i.id !== issue.id);
+      void loadDoneThisWeek();
       await loadToday().catch(() => undefined);
     } else if (c.kind === "followup") {
       previews.delete(issue.identifier);
@@ -703,13 +727,11 @@ function editIssue(issue: Issue, change: Omit<IssueEdit, "description">, rerende
 async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerender = true,
                          event = EDIT_EVENTS[Object.keys(change)[0] as keyof IssueEdit]): Promise<boolean> {
   try {
-    const listed = state.issues.some((i) => i.id === issue.id);      // yours and open: not a teammate's sub-issue
+    const listed = isYours(issue.id);      // not a teammate's sub-issue
     const updated = await api.editIssue(issue.id, change);
     api.count(event);
     const status = state.meta?.states.find((s) => s.id === updated.state.id);
-    const closed = closedType(status?.type ?? updated.state.type);
-    state.issues = closed ? state.issues.filter((i) => i.id !== issue.id)
-      : state.issues.map((i) => (i.id === issue.id ? updated : i));
+    if (listed) relist(updated);
     keepSub(updated);
     if (change.description !== undefined) setDescription(issue.id, change.description);
     // The reverse change: put back whatever this edit replaced.
@@ -733,9 +755,7 @@ async function editIssue(issue: Issue | IssuePreview, change: IssueEdit, rerende
       : updated.due_date ? `due ${dayAndDate(updated.due_date)}${issue.due_date ? ` · was ${dayAndDate(issue.due_date)}` : ""}` : "due date cleared";
     offerUndo(`${issue.identifier} ${what}`, `${issue.identifier} change reverted`, async () => {
       const restored = await api.editIssue(issue.id, before);
-      state.issues = state.issues.some((i) => i.id === issue.id)
-        ? state.issues.map((i) => (i.id === issue.id ? restored : i))
-        : listed ? [restored, ...state.issues] : state.issues;
+      if (listed) relist(restored);
       keepSub(restored);
       if (before.description !== undefined) setDescription(issue.id, before.description);
       if ("milestone" in before && restored.milestone !== before.milestone)
@@ -771,10 +791,11 @@ function confirmDelete(i: Issue) {
 
 async function deleteIssue(i: Issue) {
   try {
-    const listed = state.issues.some((x) => x.id === i.id);      // yours and open: not a teammate's sub-issue
+    const listed = isYours(i.id);      // not a teammate's sub-issue
     const { today_position } = await api.deleteIssue(i.id);
     api.count("delete_issue");
     state.issues = state.issues.filter((x) => x.id !== i.id);
+    state.doneThisWeek = state.doneThisWeek.filter((x) => x.id !== i.id);
     state.today = state.today.filter((t) => t.issue_id !== i.id);
     details.delete(i.id);
     keepSub(null, i.id);
@@ -782,7 +803,7 @@ async function deleteIssue(i: Issue) {
     state.briefAt = 0;                 // the plan and wrap-up shouldn't count it any more
     offerUndo(`${i.identifier} deleted (in Linear's trash)`, `${i.identifier} restored`, async () => {
       const back = await api.restoreIssue(i.id, today_position);
-      if (listed) state.issues = [back, ...state.issues.filter((x) => x.id !== i.id)];
+      if (listed) relist(back);
       if (i.parent) loadDetail(i.parent.id, true);
       state.today = (await api.today()).items;
       state.briefAt = 0;
@@ -1886,6 +1907,7 @@ async function actOnStale(c: Candidate): Promise<void> {
     await finishCandidateDecision(c);
     if (action === "close" || action === "cancel") {
       state.issues = state.issues.filter((i) => i.id !== issue.id);
+      void loadDoneThisWeek();
       await loadToday().catch(() => undefined);
     } else {
       state.issues = state.issues.map((i) => (i.id === issue.id ? issue : i));
@@ -2330,7 +2352,8 @@ function listItem(kind: "client" | "internal" | "calendar", i: Issue, showGroupF
     const p = display.props;
     showAvatar = p.avatar;
     showEdge = p.priority && (i.priority === 1 || i.priority === 2);
-    if (p.status) bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name));
+    const day = i.completed_at ? ` ${dayShort(isoDay(new Date(i.completed_at)))}` : "";
+    if (p.status) bits.push(h("span", { class: "ll-status" }, h("span", { class: `sdot ${statusClass(i.state)}` }), i.state.name, day));
     if (p.id) bits.push(h("span", { class: "ds-time" }, i.identifier));
     if (p.client && i.client) bits.push(i.client);
     if (p.project && i.project) bits.push(i.project);
@@ -2381,10 +2404,12 @@ function listItem(kind: "client" | "internal" | "calendar", i: Issue, showGroupF
   const meta = h("span", { class: "tl-meta" });
   shownBits.forEach((b, n) => { if (n) meta.append(" · "); meta.append(b); });
   return h("div", {
-    class: `tl-item ll-item${on ? " sel" : ""}${depth ? " child" : ""}${showEdge ? ` prio-${i.priority}` : ""}${!showAvatar ? " ds-no-avatar" : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
+    class: `tl-item ll-item${on ? " sel" : ""}${isOpen(i) ? "" : " done"}${depth ? " child" : ""}${showEdge ? ` prio-${i.priority}` : ""}${!showAvatar ? " ds-no-avatar" : ""}${state.highlight.has(i.identifier) ? " hl" : ""}`,
     style: [depth > 1 ? `--depth: ${depth}` : "", state.highlight.has(i.identifier) ? `--elapsed: ${Math.min(Date.now() - state.highlightAt, 1600)}ms` : ""]
       .filter(Boolean).join("; ") || undefined,
-    tabindex: on ? "0" : "-1", "data-id": i.id, "data-focus": `ll-${kind}-${i.id}`,
+    tabindex: on ? "0" : "-1", "data-id": i.id,
+    // Another name when done: the focus stays in the open list, and does not follow the issue that you close.
+    "data-focus": `${isOpen(i) ? "ll" : "done"}-${kind}-${i.id}`,
     role: "option", "aria-selected": String(on),
     onclick: (e: Event) => {
       if ((e.target as HTMLElement).closest("a, button")) return;
@@ -2395,10 +2420,10 @@ function listItem(kind: "client" | "internal" | "calendar", i: Issue, showGroupF
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.listSel[kind] = i.id; markOpened(i.id); render(); }
     },
   },
-    h("button", {
+    isOpen(i) ? h("button", {
       class: `star${picked ? " on" : ""}`, tabindex: "-1", "aria-hidden": "true", title: picked ? "Remove from Today" : "Add to Today",
       onclick: () => void toggleToday(i.id),
-    }, picked ? "★" : "☆"),
+    }, picked ? "★" : "☆") : h("span", { class: "ll-check" }, checkIcon()),
     showAvatar ? taskAvatar(i.client, i.category, "sm") : "",
     h("div", { class: "tl-body" }, h("span", { class: "tl-title" }, i.title), shownBits.length ? meta : ""));
 }
@@ -2407,16 +2432,17 @@ function listItem(kind: "client" | "internal" | "calendar", i: Issue, showGroupF
  *  groupings). ``order`` is the issues as shown, for j/k and for picking the first one. */
 function listWithPane(kind: "client" | "internal", groups: (Node | string)[], order: Issue[], cfg?: DisplayConfig): HTMLElement {
   const view = `${kind}|${cfg ? JSON.stringify(cfg) : ""}|${state.pickedProject ?? ""}|${state.pickedClient ?? ""}|${state.filter}`;
-  // The selected issue left this list (moved, closed, deleted): select the one after it. In another
-  // view (a project, a client, a filter) start from the top.
-  if (!order.some((i) => i.id === state.listSel[kind])) {
-    const shown = new Set(order.map((i) => i.id));
-    const at = listOrder.view === view ? listOrder.ids.indexOf(state.listSel[kind] ?? "") : -1;
+  // The selected issue left this list (moved, closed, deleted) or went to "done this week": select the one after it.
+  // In another view (a project, a client, a filter) start from the top.
+  const at = listOrder.view === view ? listOrder.ids.indexOf(state.listSel[kind] ?? "") : -1;
+  const now = order.find((i) => i.id === state.listSel[kind]);
+  if (!now || (!isOpen(now) && at >= 0 && at < listOrder.open)) {
+    const shown = new Set(order.filter((i) => isOpen(i) || at >= listOrder.open).map((i) => i.id));     // after an open one, an open one
     const next = at < 0 ? undefined
       : [...listOrder.ids.slice(at + 1), ...listOrder.ids.slice(0, at).reverse()].find((id) => shown.has(id));
     state.listSel[kind] = next ?? order[0]?.id ?? null;
   }
-  listOrder = { view, ids: order.map((i) => i.id) };
+  listOrder = { view, ids: order.map((i) => i.id), open: order.filter(isOpen).length };
   const sel = order.find((i) => i.id === state.listSel[kind]);
   // The rows were built before the first one was picked: mark it now, so the list shows what the pane does.
   for (const g of groups) {
@@ -2433,7 +2459,7 @@ function listWithPane(kind: "client" | "internal", groups: (Node | string)[], or
     sel ? issuePane(sel) : h("section", { class: "tl-pane" }, h("p", { class: "muted" }, "Pick an issue to read it here.")));
 }
 
-let listOrder = { view: "", ids: [] as string[] };   // the list as last shown, for j/k and the next row
+let listOrder = { view: "", ids: [] as string[], open: 0 };   // the list as last shown (its open issues first), for j/k and the next row
 
 /** A group's heading in Client, Internal and Today: the client's logo (a project initial, a status dot,
  *  or nothing on Today), the name in bold, a short summary ("8 open · 2 late · 1 due today"), then
@@ -4426,12 +4452,17 @@ function subGroupHead(subGroup: GroupBy, sb: GroupBucket): HTMLElement {
 
 function configuredListView(section: DisplaySection, kind: "client" | "internal", projectName?: string): HTMLElement {
   if (!state.issuesLoaded) return loading();
-  const allMatching = state.issues.filter((i) =>
-    (projectName ? i.project === projectName && isOpen(i) : i.list === kind) && matches(i));
-  if (!allMatching.length) {
-    return h("div", { class: "empty" }, h("p", {}, state.filter ? "No issues match the filter." : "No open issues."));
-  }
   const cfg = state.display[section];
+  const inView = (i: Issue) => (projectName ? i.project === projectName : i.list === kind) && matches(i);
+  const allMatching = state.issues.filter((i) => inView(i) && isOpen(i));
+  const order: Issue[] = [];
+  const done = state.doneThisWeek.filter((i) => inView(i) && !(i.parent && cfg.subIssues === "hidden"));
+  const page = (open: HTMLElement[]) => listWithPane(kind, done.length ? [...open, doneWeekFold(kind, done, cfg)] : open,
+    state.doneWeekOpen ? [...order, ...done] : order, cfg);
+  const noneOpen = (text: HTMLElement) => (done.length ? page([text]) : text);
+  if (!allMatching.length) {
+    return noneOpen(h("div", { class: "empty" }, h("p", {}, state.filter ? "No open issues match the filter." : "No open issues.")));
+  }
   const backlogCount = allMatching.filter((i) => i.state.type === "backlog").length;
   const shown = allMatching.filter((i) => cfg.showBacklog || i.state.type !== "backlog");
   const milestones = projectName ? milestonesOf(projectName) : [];
@@ -4440,12 +4471,12 @@ function configuredListView(section: DisplaySection, kind: "client" | "internal"
   const sub = resolveSubGroup(cfg.subGroup, primary, section, milestones.length > 0, clientSide);
 
   if (!shown.length && !(primary === "milestone" && cfg.showEmpty && !state.filter)) {
-    return h("div", { class: "empty" },
+    return noneOpen(h("div", { class: "empty" },
       h("p", {}, "No open issues outside Backlog."),
       backlogCount > 0 ? h("button", {
         type: "button", class: "ghost small-btn",
         onclick: () => { cfg.showBacklog = true; api.count("display_options"); saveDisplay(section); render(); },
-      }, `Show backlog (${backlogCount})`) : "");
+      }, `Show backlog (${backlogCount})`) : ""));
   }
 
   const states = statusOrder(allMatching);
@@ -4466,7 +4497,6 @@ function configuredListView(section: DisplaySection, kind: "client" | "internal"
     filtered: !!state.filter,
   };
   const buckets = groupIssues(shown, primary, groupCtx);
-  const order: Issue[] = [];
 
   const renderRows = (list: Issue[]): HTMLElement[] => {
     const rows = buildRows(list, cmp, cfg.subIssues);
@@ -4501,7 +4531,16 @@ function configuredListView(section: DisplaySection, kind: "client" | "internal"
     return h("section", { class: cls }, ...children);
   });
 
-  return listWithPane(kind, sections, order, cfg);
+  return page(sections);
+}
+
+/** Your issues completed this week (Monday to Sunday), folded under the open ones. No count of open issues has them. */
+function doneWeekFold(kind: "client" | "internal", done: Issue[], cfg: DisplayConfig): HTMLElement {
+  const quiet = { ...cfg, props: { ...cfg.props, priority: false, pushed: false } };
+  return h("details", { class: "td-fold done", open: state.doneWeekOpen,
+    ontoggle: (e: Event) => { const open = (e.currentTarget as HTMLDetailsElement).open; if (open !== state.doneWeekOpen) { state.doneWeekOpen = open; render(); } } },
+    h("summary", { "data-focus": "done-week" }, h("span", { class: "ok" }, checkIcon()), h("span", { class: "n" }, `${done.length} done this week`)),
+    ...(state.doneWeekOpen ? done.map((i) => listItem(kind, i, null, 0, false, false, quiet)) : []));
 }
 
 // ---- one project, from the sidebar ----------------------------------------------------------------
@@ -5163,7 +5202,7 @@ const settingsCtx: SettingsCtx = {
   themeChanged: () => renderHeader(),
   logosChanged: () => {
     resetMissingLogos();
-    ensureLogos([...state.candidates.map((c) => c.client_label), ...state.issues.map((i) => i.client)]);
+    ensureLogos([...state.candidates.map((c) => c.client_label), ...state.issues.map((i) => i.client), ...state.doneThisWeek.map((i) => i.client)]);
   },
   runNow: (source) => void runNow(source).then(() => settingsCtx.rerender()),
   weeklyCapChanged: () => {
@@ -5197,7 +5236,7 @@ function pageState(page: Child[]): string {
   const el = h("div", {}, ...page);
   return el.innerHTML.replace(el.querySelector(".tl-detail")?.outerHTML ?? "", "")
     + JSON.stringify([[...el.querySelectorAll<HTMLInputElement>("input, select, textarea")].map((x) => x.value),
-      state.candidates, state.issues, state.today, state.brief]);
+      state.candidates, state.issues, state.doneThisWeek, state.today, state.brief]);
 }
 
 /** ``ifChanged``, for a refresh that you did not ask for: a page with no change stays as it is, so the focus and a
@@ -5207,7 +5246,7 @@ function render({ ifChanged = false } = {}) {
   if (isSetupShown()) return;
   if (state.tab !== renderedTab) closePicker();      // a re-render on the same tab keeps the menu and what is typed in it
   if (state.tab === "client" || state.tab === "internal" || state.tab === "today" || state.tab === "calendar") ensureSlips();
-  ensureLogos([...state.candidates.map((c) => c.client_label), ...state.issues.map((i) => i.client)]);
+  ensureLogos([...state.candidates.map((c) => c.client_label), ...state.issues.map((i) => i.client), ...state.doneThisWeek.map((i) => i.client)]);
   renderHeader();
   const main = document.querySelector("main")!;
   main.classList.toggle("wide", state.tab !== "insights" && state.tab !== "settings");

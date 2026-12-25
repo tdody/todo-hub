@@ -1,5 +1,6 @@
 import dataclasses
 import sqlite3
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -113,6 +114,18 @@ def test_issue_lists_and_edits(env):
     assert fake.updated[0] == ("id-ENG-2", {"stateId": "s-Done", "dueDate": None})
     assert client.patch("/api/issues/id-ENG-2", json={}).status_code == 400
     assert client.patch("/api/issues/id-ENG-2", json={"due_date": "soon"}).status_code == 422
+
+
+def test_issues_done_this_week(env):
+    from todohub import stats
+    client, _, fake, _ = env
+    fake.completed = [make_issue("ENG-7", "Send the deck", client="Globex", state="Done", completed="2026-11-03T15:00:00Z"),
+                      make_issue("ENG-8", "Fix the export", state="Done", completed="2026-11-04T15:00:00Z")]
+    done = client.get("/api/issues/done-this-week").json()
+    assert [(i["identifier"], i["list"], i["completed_at"]) for i in done] == [
+        ("ENG-8", "internal", "2026-11-04T15:00:00Z"), ("ENG-7", "client", "2026-11-03T15:00:00Z")]
+    monday = stats.week_start(datetime.now(stats.local_tz()).date())
+    assert datetime.fromisoformat(fake.completed_since) == stats.midnight(monday)
 
 
 def test_edit_issue_title_and_description(env):

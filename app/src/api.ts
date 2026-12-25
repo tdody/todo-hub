@@ -135,6 +135,7 @@ export interface Issue {
   due_date: string | null;
   created_at: string;
   updated_at: string;
+  completed_at: string | null;
   state: State;
   project: string | null;
   milestone: string | null;
@@ -1030,6 +1031,7 @@ export const api = {
   undo: (id: number) =>
     call<{ candidate: Candidate; warnings: string[]; kept_label: string | null }>("POST", `/api/candidates/${id}/undo`),
   issues: () => call<Issue[]>("GET", "/api/issues"),
+  doneThisWeek: () => call<Issue[]>("GET", "/api/issues/done-this-week"),
   /** By the id of your issue; one with no open blocker is not in it. */
   blockers: () => call<Record<string, Blocker[]>>("GET", "/api/blockers"),
   slips: (refresh = false) => call<Slips>("GET", `/api/slips${refresh ? "?refresh=true" : ""}`),

@@ -1892,6 +1892,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             log.warning("No blockers from Linear: %s", exc.detail)
             raise
 
+    @app.get("/api/issues/done-this-week", dependencies=auth)
+    def done_this_week() -> list[dict]:
+        """Your issues completed since Monday, the last one first. Canceled and duplicate ones are not in it."""
+        try:
+            done = shape_issues(linear_call(lambda l: l.my_completed_issues(utc(stats.first_day(1)))))
+        except HTTPException as exc:      # the app shows no error for this read
+            log.warning("No completed issues from Linear: %s", exc.detail)
+            raise
+        return sorted(done, key=lambda i: i["completed_at"] or "", reverse=True)
+
     images: dict[str, tuple[bytes, str]] = {}     # recent Linear images, oldest first
 
     @app.get("/api/linear-image", dependencies=auth)
