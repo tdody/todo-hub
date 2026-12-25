@@ -4567,7 +4567,7 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
       h("div", { class: "ds-row" },
         h("span", { class: "ds-row-label" }, "Grouping"),
         h("select", {
-          class: "ds-select", "aria-label": "Grouping", "data-focus": "ds-group", onkeydown: noTypeAhead,
+          class: "set-select", "aria-label": "Grouping", "data-focus": "ds-group", onkeydown: noTypeAhead,
           onchange: (e: Event) => mutate(() => {
             cfg.group = (e.target as HTMLSelectElement).value as GroupBy;
             if (cfg.group === "none" || cfg.subGroup === cfg.group) cfg.subGroup = "none";
@@ -4576,7 +4576,7 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
       h("div", { class: "ds-row" },
         h("span", { class: "ds-row-label" }, "Sub-grouping"),
         h("select", {
-          class: "ds-select", "aria-label": "Sub-grouping", disabled: primary === "none", "data-focus": "ds-subgroup", onkeydown: noTypeAhead,
+          class: "set-select", "aria-label": "Sub-grouping", disabled: primary === "none", "data-focus": "ds-subgroup", onkeydown: noTypeAhead,
           onchange: (e: Event) => mutate(() => { cfg.subGroup = (e.target as HTMLSelectElement).value as GroupBy; }),
         }, ...subOpts.map((o) => h("option", { value: o.id, selected: sub === o.id }, o.label)))),
       h("div", { class: "ds-row" },
@@ -4588,7 +4588,7 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
             onclick: () => mutate(() => { cfg.sortDir = cfg.sortDir === "asc" ? "desc" : "asc"; }),
           }, displayIcon(["M8 12.5v-9", "M4.5 7 8 3.5 11.5 7"], 13)),
           h("select", {
-            class: "ds-select", "aria-label": "Ordering", "data-focus": "ds-sort", onkeydown: noTypeAhead,
+            class: "set-select", "aria-label": "Ordering", "data-focus": "ds-sort", onkeydown: noTypeAhead,
             onchange: (e: Event) => mutate(() => { cfg.sort = (e.target as HTMLSelectElement).value as SortBy; cfg.sortDir = "asc"; }),
           }, ...SORT_OPTIONS.map((o) => h("option", { value: o.id, selected: cfg.sort === o.id }, o.label)))))),
     h("div", { class: "ds-pop-sec" },
@@ -4597,10 +4597,10 @@ function renderDisplayPopover(section: DisplaySection, hasMilestones: boolean, b
         switchControl(cfg.showBacklog, "Show backlog", "ds-backlog", (v) => mutate(() => { cfg.showBacklog = v; }))),
       h("div", { class: "ds-row" },
         h("span", { class: "ds-row-label" }, "Sub-issues"),
-        h("div", { class: "ds-seg3", role: "group", "aria-label": "Sub-issues" },
+        h("div", { class: "segmented", role: "group", "aria-label": "Sub-issues" },
           ...([["nested", "Nested"], ["flat", "Flat"], ["hidden", "Hide"]] as [SubIssuesMode, string][]).map(([v, lab]) =>
             h("button", {
-              type: "button", "aria-pressed": String(cfg.subIssues === v), "data-focus": `ds-sub-${v}`,
+              type: "button", class: `seg${cfg.subIssues === v ? " on" : ""}`, "aria-pressed": String(cfg.subIssues === v), "data-focus": `ds-sub-${v}`,
               onclick: () => mutate(() => { cfg.subIssues = v; }),
             }, lab)))),
       h("div", { class: "ds-row" },

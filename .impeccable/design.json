@@ -1109,7 +1109,7 @@
       "refersTo": "chip",
       "description": "Source, client and warning chips on an Inbox card's meta line; source colors touch only the text.",
       "html": "<span class=\"ds-chip ds-slack\">Slack</span> <span class=\"ds-chip ds-gmail\">Gmail</span> <span class=\"ds-chip\">Globex</span> <span class=\"ds-chip ds-warn\">Same as ENG-123</span>",
-      "css": ".ds-chip { font: 500 12px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, #f0f2f5); color: var(--ink, #1b2330); } .ds-slack { color: var(--slack, #5b3a73); } .ds-gmail { color: var(--gmail, #a8321f); } .ds-warn { background: var(--warn-bg, #fff4dc); color: var(--warn-ink, #7a4b00); }"
+      "css": ".ds-chip { font: 400 12px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, #f0f2f5); color: var(--ink, #1b2330); } .ds-slack { color: var(--slack, #5b3a73); } .ds-gmail { color: var(--gmail, #a8321f); } .ds-warn { background: var(--warn-bg, #fff4dc); color: var(--warn-ink, #7a4b00); }"
     },
     {
       "name": "Sidebar Navigation",
