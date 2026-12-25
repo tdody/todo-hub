@@ -312,6 +312,10 @@ class Settings:
     def next_working_day(self, d: date) -> date:
         return self.add_working_days(d, 1)
 
+    def working_days_left(self, d: date) -> list[date]:
+        """The working days from ``d`` to the end of its week."""
+        return [x for x in (d + timedelta(days=n) for n in range(7 - d.weekday())) if self.is_working_day(x)]
+
     def previous_working_day(self, d: date) -> date:
         d -= timedelta(days=1)
         while not self.is_working_day(d):

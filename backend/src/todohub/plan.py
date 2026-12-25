@@ -190,6 +190,13 @@ def balance_rule(ctx: dict) -> str:
     return f" the client/internal balance{target};"
 
 
+def to_estimate(issues: list[dict], waiting_state: str, last_day: date | None, estimates: dict[str, int]) -> list[dict]:
+    """The issues due by ``last_day`` with no estimate from an earlier plan, late ones too, for the week ahead."""
+    due = [i for i in issues if last_day and i.get("due_date") and i["due_date"] <= last_day.isoformat()
+           and i["state"]["name"] != waiting_state and i["identifier"] not in estimates]
+    return sorted(due, key=lambda i: i["due_date"], reverse=True)[:MAX_CANDIDATES]
+
+
 def on_today(db: DB, day: date, open_issues: list[dict]) -> list[dict]:
     """The open issues on the day's Today list, in its order."""
     by_id = {i["id"]: i for i in open_issues}
@@ -224,7 +231,9 @@ def gather(settings: Settings, db: DB, now: datetime | None = None) -> dict | No
     agenda = (db.get_meta("agendas", {}) or {}).get(today.isoformat())
     prev_wrapup = (db.get_meta("wrapups", {}) or {}).get(prev.isoformat()) or {}
     milestones = db.get_meta("milestones", {})          # read with the open issues (sweep.refresh_linear_context)
+    left = settings.working_days_left(today)
     return {
+        "to_estimate": to_estimate(issues, settings.waiting_state, left[-1] if left else None, db.get_meta("estimates", {}) or {}),
         "start_with": prev_wrapup.get("start_with"), "prev_day": prev,
         "prev_wrapup_summary": prev_wrapup.get("summary"), "done_prev": done_prev,
         "on_today": on_today(db, today, issues),
@@ -284,6 +293,7 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
                    else f"No wrap-up was saved for {prev_name}.")
     done_prev = "\n".join(f"  - {i['identifier']} {_tag(i)} {i['title']}" for i in ctx["done_prev"]) or "  (none)"
     listed = "\n".join(row(i) for i in ctx["on_today"]) or "  (empty)"
+    to_do = "\n".join(row(i) for i in ctx["to_estimate"])
 
     return (
         f"### Plan the day ({today.strftime('%A %Y-%m-%d')})\n"
@@ -311,10 +321,13 @@ def section(ctx: dict, first_name: str, agenda_from_this_run: bool) -> str:
         "- `summary`: two short sentences, about 35 words in all, the way a colleague would say it, about the "
         "shape of today: the meeting that matters, what to do before it, what to do after.\n"
         f"  In `recap` and `summary`: {ISSUE_REFS}\n"
-        "You may open a message or a meeting to understand an issue (read-only). Planning "
+        + ("- `estimates`: for each issue under \"To estimate\", also the ones you picked: your estimate in `minutes` of all "
+           "the work left on it, 5 to 2400.\n" if to_do else "")
+        + "You may open a message or a meeting to understand an issue (read-only). Planning "
         "never adds candidates.\n\n"
         f"{time_line}{balance}{yesterday}\n\n"
         f"{prev_wrapup}\n\nClosed {prev_name}:\n{done_prev}\n\n"
         f"On today's list already (mostly carried over from {prev_name}):\n{listed}\n\n"
         f"Issues to consider:\n{issues}"
+        + (f"\n\nTo estimate (due this week or late):\n{to_do}" if to_do else "")
     )

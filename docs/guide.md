@@ -55,6 +55,7 @@ After an update, macOS can ask whether `todohub-backend` can use the Linear key 
   - The **Waiting** tab lists the work that waits on another person, the oldest first: your issues in the waiting status, the issues that you delegated, and your pull requests that wait on a review. **Copy nudge** (**n**) copies a message for that person. TodoHub does not send it.
   - Add an issue, and your open sub-issues of it come too. Take it off, or move it to the next day, and they go with it. A sub-issue sits under its parent when both are on Today.
   - In the morning, Claude suggests a plan. Tick what you take on, then click **Start my day**.
+  - On the first working day of the week, **Week ahead** compares the work due this week with your free time. When it does not fit, it names the issues to move. Click **Set due** to move one. The Calendar page shows the same figures all week.
   - During the day, the list shows what is late and due. Claude writes a short note at midday.
   - In the evening, the wrap-up shows what you did and suggests a next step for each open issue. **Wrap my day** moves the rest to the next workday.
   - With **Hours** on in **Settings → You**, Wrap my day first asks how you spent the day. Each client has the hours that TodoHub estimates from your Claude Code prompts and the tickets you closed. Change the hours that are wrong, then click **Save and wrap my day**. **Skip** keeps the estimate.

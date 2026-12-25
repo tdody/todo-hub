@@ -11,12 +11,16 @@ import { h, loadPref, pageHead, savePref, svg } from "./dom";
 import { isoDay, localToday } from "./issues";
 import { focusSelectedRow, isSubOpen } from "./pane";
 import { currentSides, isDayOff, isWorkday } from "./settings";
+import { weekText } from "./week";
+import type { WeekAhead } from "./week";
 
 export interface CalendarCtx {
   render: () => void;
   toast: (message: string) => void;
   /** Open issues with a due date; null until Linear is read. */
   issues: () => Issue[] | null;
+  /** The work due this week against the free time; null when no working day is left. */
+  week: () => WeekAhead | null;
   /** What the page shows until then. */
   loading: () => HTMLElement;
   /** The filter box. */
@@ -219,6 +223,10 @@ export function calendarHead(filter: HTMLElement): HTMLElement {
     tabs: currentSides().client_side ? [tab("all", "All"), tab("client", "Client"), tab("internal", "Internal")] : undefined,
     sub: all ? `${all.length} due` : "" });
   if (late) head.querySelector(".page-sub")?.append(" · ", h("span", { class: "late" }, `${late} late`));
+  const week = ctx.week();
+  if (week?.due.length) {
+    head.querySelector(".page-sub")?.append(h("span", { title: week.free === null ? "The free time comes in with the first sweep of the day" : null }, ` · ${weekText(week)}`));
+  }
   return head;
 }
 

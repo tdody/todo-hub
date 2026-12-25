@@ -234,7 +234,7 @@ def test_candidates_and_section():
     ctx = {"today": today, "issues": picked, "waiting_state": s.waiting_state,
            "slips": {"id-ENG-6": {"count": 3}}, "agenda": [{"start": "14:00", "end": "14:45", "title": "Globex review", "external": True}],
            "free": 300, "client_done": 0, "done": 4, "client_side": True, "target": 0.5, "prev_day": date(2026, 11, 4), "prev_wrapup_summary": None,
-           "done_prev": [], "on_today": []}
+           "done_prev": [], "on_today": [], "to_estimate": []}
     text = plan.section(ctx, "Ada", agenda_from_this_run=False)
     assert "ENG-6 [internal] Late one | due 2026-11-01 (4 days late) | Todo | due date pushed 3×" in text
     assert "ENG-1 [client: Globex] Grades | due today | Todo | high" in text
@@ -365,3 +365,29 @@ def test_the_plan_run_waits_for_the_sweep_lock_and_skips_a_plan_in_progress(tmp_
     monkeypatch.setattr(sweep, "run_plan", plan_alone)
     run = sweep.run_sweep(s, "schedule")
     assert run["status"] == "ok" and locks == ["sweep"]
+
+
+def test_plan_asks_once_for_the_estimates_of_the_week(monkeypatch, db):
+    fake = FakeLinear()
+    fake.completed = []
+    fake.issues = [make_issue("ENG-1", "Late", due="2026-11-02"), make_issue("ENG-2", "Due on Friday", due="2026-11-06"),
+                   make_issue("ENG-3", "Next week", due="2026-11-09"), make_issue("ENG-4", "No date"),
+                   make_issue("ENG-5", "Waiting on Sam", state="Pending", due="2026-11-05"),
+                   make_issue("ENG-6", "Has one", due="2026-11-05")]
+    monkeypatch.setattr(plan, "Linear", lambda key: fake)
+    known = [i["identifier"] for i in fake.issues]
+    db.set_meta("open_issue_identifiers", known)
+    db.set_meta("estimates", {"ENG-6": 90, "ENG-77": 30})
+    wednesday = datetime(2026, 11, 4, 8, 0, tzinfo=stats.local_tz())
+    ctx = plan.gather(load_settings(), db, wednesday)
+    text = plan.section(ctx, "Ada", agenda_from_this_run=False)
+    assert [i["identifier"] for i in ctx["to_estimate"]] == ["ENG-2", "ENG-1"]
+    assert "- `estimates`: for each issue under" in text and "ENG-2 [internal] Due on Friday" in text.split("To estimate (due this week or late):")[1]
+    run = db.start_run("plan", "2026-11-04T13:00:00+00:00")
+    save = {"day": "2026-11-04", "headline": "h", "recap": "r", "summary": "s", "picks": [{"identifier": "ENG-1", "why": "w", "minutes": 30}]}
+    tools.report_plan(db, run, **save, estimates=[{"identifier": "ENG-2", "minutes": 9999}, {"identifier": "eng-1", "minutes": 60}])
+    assert db.get_meta("estimates") == {"ENG-6": 90, "ENG-77": 30, "ENG-2": 2400, "ENG-1": 60}      # ENG-77 is closed: kept
+    text = plan.section(plan.gather(load_settings(), db, wednesday), "Ada", agenda_from_this_run=False)
+    assert "estimates" not in text and "To estimate" not in text
+    tools.report_plan(db, run, **save)                                                    # a Re-plan keeps them
+    assert db.get_meta("estimates")["ENG-2"] == 2400
