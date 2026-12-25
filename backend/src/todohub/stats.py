@@ -70,17 +70,23 @@ def by_list(items: list[dict], count) -> dict:
 
 
 def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = None) -> dict:
+    """Approved ÷ (approved + dropped) for each week, source and signal, and how many a sweep missed (db.missed)."""
     starts = week_starts(weeks, today)
     counts: dict = defaultdict(lambda: {"approved": 0, "dropped": 0})
     sig_counts: dict = defaultdict(lambda: {"approved": 0, "dropped": 0})
     sig_reasons: dict = defaultdict(lambda: defaultdict(int))
     reasons: dict = defaultdict(int)
+    missed: dict = defaultdict(lambda: defaultdict(int))
     sources: set[str] = set()
     for d in decisions:
         wk = week_start(local_date(d["decided_at"]))
         if not starts[0] <= wk <= starts[-1]:
             continue
         sources.add(d["source"])
+        if d["status"] == "missed":
+            missed[wk][d["source"]] += 1
+            missed[wk]["all"] += 1
+            continue
         counts[(wk, d["source"])][d["status"]] += 1
         counts[(wk, "all")][d["status"]] += 1
         sig = (d.get("signal") or "").strip().lower()
@@ -93,7 +99,7 @@ def approval_rate(decisions: list[dict], weeks: int = 8, today: date | None = No
                 sig_reasons[sig][reason] += 1
     rows = []
     for wk in starts:
-        row = {"week": wk.isoformat(), "sources": {}}
+        row = {"week": wk.isoformat(), "sources": {}, "missed": dict(missed[wk])}
         for s in sorted(sources) + ["all"]:
             c = counts[(wk, s)]
             row["sources"][s] = {**c, "rate": _rate(c["approved"], c["dropped"])}

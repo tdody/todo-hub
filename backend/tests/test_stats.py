@@ -299,3 +299,60 @@ def test_a_due_date_entry_that_changes_anything_else_is_work():
     touched = {i["identifier"]: i["touched_at"] is not None for i in stats.last_touched(data, before, "me")}
     assert touched == {"ENG-1": True, "ENG-2": True, "ENG-3": True, "ENG-4": True, "ENG-5": True, "ENG-6": True,
                        "ENG-7": False, "ENG-8": False}
+
+
+def test_a_captured_message_that_a_sweep_had_read_is_a_miss():
+    db = DB(load_settings().db_path)
+
+    def run(trigger, at, since="2026-11-02T08:00:00+00:00", ok=True):
+        rid = db.start_run(trigger, since)
+        for source in ("slack", "gmail", "grain") if trigger == "schedule" else ():
+            db.report_source_status(rid, source, ok, "", 1)
+        db.finish_run(rid, "ok")
+        with db.connect() as c:
+            c.execute("UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?", (at, at, rid))
+        return rid
+
+    def card(rid, source, source_id, title, **decided):
+        r = tools.add_candidate(db, rid, source=source, source_id=source_id, title=title, signal="ask", why="Sam\nasks.",
+                                excerpt="e", source_url="https://x.example.com/1")
+        if decided:
+            db.decide(r["id"], **decided)
+
+    def slack(at):
+        return f"C1:{int(datetime.fromisoformat(at).timestamp())}.000100"
+
+    def gmail(at):
+        return f"{int(datetime.fromisoformat(at).timestamp() * 1000) << 20:016x}"
+
+    sweep = run("schedule", "2026-11-03T12:00:00+00:00")
+    card(sweep, "grain", "meet-1", "Send the notes")
+    db.mark_seen("grain", "meet-2")
+    with db.connect() as c:
+        c.execute("UPDATE candidates SET created_at = '2026-11-03T12:00:00+00:00'")
+        c.execute("UPDATE seen SET seen_at = '2026-11-03T12:00:00+00:00'")
+    run("schedule", "2026-11-03T16:00:00+00:00", ok=False)                 # read nothing
+    for source, source_id, title, decided in [
+        ("slack", slack("2026-11-03T09:00:00+00:00"), "Read in Slack", {"status": "approved"}),
+        ("slack", slack("2026-11-03T13:00:00+00:00"), "Newer than the last read", {}),
+        ("slack", slack("2026-11-01T09:00:00+00:00"), "Older than the first read", {}),
+        ("slack", slack("2026-11-03T10:00:00+00:00"), "No task", {"status": "dropped", "drop_reason": "noise"}),
+        ("gmail", gmail("2026-11-03T09:00:00+00:00"), "Read in Gmail", {"status": "dropped", "drop_reason": "delegated"}),
+        ("gmail", gmail("2026-11-03T13:00:00+00:00"), "Newer email", {}),
+        ("grain", "meet-1#2", "Read in a meeting with a card", {}),
+        ("grain", "meet-2", "Read in a meeting with no card", {}),
+        ("grain", "meet-3", "Meeting never read", {}),
+    ]:
+        rid = run("capture", "2026-11-03T17:00:00+00:00")
+        card(rid, source, source_id, title, **decided)
+        if title == "Read in Slack":
+            card(rid, source, source_id + "#2", "A second task of the same message")
+    card(None, "manual", "manual:1", "A typed note")
+    missed = db.missed()
+    assert [m["title"] for m in missed] == [
+        "Read in a meeting with no card", "Read in a meeting with a card", "Read in Gmail", "Read in Slack"]
+    assert "Missed:\n  - [grain, ask] Read in a meeting with no card (Sam asks.)" in feedback_section(db.recent_decisions())
+
+    week = stats.approval_rate(missed, weeks=1, today=date(2026, 11, 4))["weeks"][0]
+    assert week["missed"] == {"grain": 2, "gmail": 1, "slack": 1, "all": 4}
+    assert week["sources"]["all"] == {"approved": 0, "dropped": 0, "rate": None}          # the rate does not change

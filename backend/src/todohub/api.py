@@ -1787,7 +1787,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def approval_stats(weeks: int = 8, end: date | None = None) -> dict:
         """The approval rate (stats.approval_rate) of all cards, and of the cards of each list."""
         weeks = max(1, min(weeks, 26))
-        decisions = [{**d, "list": list_of(d["client"], settings)} for d in db.decisions_since(utc(stats.first_day(weeks, end)))]
+        decisions = [{**d, "list": list_of(d["client"], settings)} for d in [*db.decisions_since(utc(stats.first_day(weeks, end))), *db.missed()]]
         return stats.by_list(decisions, lambda found: stats.approval_rate(found, weeks, end))
 
     @app.post("/api/candidates/{cid}/undo", dependencies=auth)
