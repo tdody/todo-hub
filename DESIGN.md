@@ -58,6 +58,9 @@ colors:
   moon-day: "#fff1d6"
   earthshine: "#57507f"
   earthshine-edge: "#241d40"
+  run-plan: "#d08a12"
+  run-note: "#2a8a78"
+  run-wrap: "#7b4fbf"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif"
@@ -86,6 +89,17 @@ typography:
     fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.35
+  group:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif"
+    fontSize: "16px"
+    fontWeight: 700
+    lineHeight: 1.3
+  night-figure:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif"
+    fontSize: "40px"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.01em"
   figure:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif"
     fontSize: "24px"
@@ -120,6 +134,7 @@ typography:
     fontWeight: 400
     lineHeight: 1.45
 rounded:
+  mark: "2px"
   kbd: "4px"
   control: "6px"
   row: "7px"
@@ -351,10 +366,11 @@ A cool, low-contrast paper palette with one navy accent and one amber, plus smal
 
 - **Sources** (`slack`, `gmail`, `grain`, `linear`, `hubspot`): text color in a source chip only. Calendar uses the accent and GitHub uses ink.
 - **Task types** (`cat-code`, `cat-analysis`, `cat-model`, `cat-review`, `cat-meeting`, `cat-email`, `cat-writing`, `cat-admin`): the icon in a task avatar and its badge, on a 15–18% tint of the same color.
+- **Runs** (`run-plan`, `run-note`, `run-wrap`): the cells of the week in Settings → Schedule, in every theme: the sweep with the morning plan, the midday note or the wrap-up. A plain sweep is the accent.
 
 ### Sky
 
-- **Morning Sky** (`sky-morning`), **Dusk Violet** (`sky-dusk`), **Night Indigo** (`sky-night`), and the sun (`sun-core` to `sun-rim`): fixed colors painted only in Today's sky (the morning cover, the band through the day, the wrap-up's dusk) and the Daylight swatch on the theme button. They do not change with the theme, because the sky is a picture, not paper. Through the day the band dims to 82% brightness on a dark page so it doesn't glare.
+- **Morning Sky** (`sky-morning`), **Dusk Violet** (`sky-dusk`), **Night Indigo** (`sky-night`), and the sun (`sun-core` to `sun-rim`): fixed colors painted only in Today's sky (the morning cover, the band through the day, the wrap-up's dusk) and the Daylight swatch on the theme button. They do not change with the theme, because the sky is a picture, not paper. The other stops of its gradients in `styles.css` are part of the picture and are not colors to use elsewhere. The same holds for the small theme pictures in Settings → Appearance. Through the day the band dims to 82% brightness on a dark page so it doesn't glare.
 - **Sky Amber** (`sky-amber`): the warm text on a night or dusk sky: "Yesterday" and "Today" in the morning brief, Claude's name, due-soon dates on the cover, and tomorrow's weekday at the wrap-up. Everything else on a dark sky is white, at 76–92% for secondary text.
 - **The moons** (`moon-ink`, `moon-light`, `moon-day`, `earthshine` to `earthshine-edge`): the morning cover's moons on the horizon. Moon Ink is their labels and focus ring, because white fails on the bright dawn (Moon Ink measures 4.8:1 or more there). Moon Light is a moon's lit part and Earthshine its dark part. At Start my day a warm dawn glow (`rgb(255 206 150)`, 85% to 0) spreads from the last moon, and each checked moon fills with Moon Day under a warm rim (`rgb(150 86 60 / .8)`).
 
@@ -398,7 +414,8 @@ Daylight's Day phase is the Light theme. Night sits on the Dark base, so its sta
 - **Headline** (700, 22px, 1.3, −0.01em): the score heading on the wrap-up's dusk sky.
 - **Page title** (700, 20px): every page's title, followed by its count in Pencil ("12 to review").
 - **Title** (700, 18px, 1.3): the selected issue's title in the reading pane.
-- **Title small** (600, 15px): Inbox card titles (an inline-editable field), dialog headings, list headings. Group names in Client and Internal use 16px at 700.
+- **Title small** (600, 15px): Inbox card titles (an inline-editable field), dialog headings, list headings.
+- **Group** (700, 16px, 1.3): group names in Client and Internal, and the day numbers of Calendar.
 - **Figure** (700, 24px, tabular): the number on an Insights tile.
 - **Night figure** (700, 40px, 1.15, −0.01em, tabular): the day's four numbers on the night cover; 28px on a narrow page.
 - **Body** (400, 14px, 1.45): list titles, nav, buttons, digest prose (1.6 there, at a 680px column).
@@ -451,7 +468,7 @@ Flat by default. Depth comes from three tonal steps (Desk, Paper, Shaded Paper) 
 
 ## Shapes
 
-Soft, friendly corners scaled to the size of the thing: 4px for keyboard keys and inline code, 6px for buttons, inputs and menu items, 7px for sidebar client rows, 8px for cards, list groups, nav items and tiles, 9px for list items and task avatars, 10px for dialogs, and 12px for the reading pane, Today's sky and checklist panel, and popovers. Status, priority, chips, counts and the "Start my day" button are full pills; source dots, the help and theme buttons are circles.
+Soft, friendly corners scaled to the size of the thing: 2px for marks of 10px or less and for a highlight in text, 4px for keyboard keys, inline code and marks of 14–20px, 6px for buttons, inputs and menu items, 7px for sidebar client rows, 8px for cards, list groups, nav items and tiles, 9px for list items and task avatars, 10px for dialogs, and 12px for the reading pane, Today's sky and checklist panel, and popovers. Status, priority, chips, counts and the "Start my day" button are full pills; source dots, the help and theme buttons are circles.
 
 Borders are 1px Hairline everywhere. A dashed border means Backlog. A 3px inset stripe on the left edge means Urgent (red, with a light red tint) or High (orange), or marks the row the weekly digest just sent you to (amber, with a brief pulse); there are no other stripes.
 
@@ -481,7 +498,7 @@ Soft and friendly, small and calm.
 
 ### Chips
 
-- **Style:** full-pill, Shaded Paper, 12px at 500. Source chips color only their text. Warning chips use Morning Amber; the kind chip (Close, Update) uses the accent fill.
+- **Style:** full-pill, Shaded Paper, 12px at 400. Source chips color only their text. Warning chips use Morning Amber; the kind chip (Close, Update) uses the accent fill.
 - **Issue chips:** every issue Claude names in its text is a chip, not a link: a 6px rounded box in Shaded Paper with a Hairline border, the ID at 12px tabular in a softened Pencil, then a short label at 13px. Hover tints the border 45% toward the accent; an issue already done is struck through in Pencil and not clickable. On a sky the chip turns light-on-dark: 12% white fill, 30% white border, white text.
 - **Blocker chip:** "Blocked by ENG-123" (11px, 600) starts the meta line of an issue that an open issue blocks, and follows the slips in the reading pane. It is Shaded Paper with Pencil text, because you cannot act on the issue yet. "Unblocked" has the Done pill's colors.
 - **New client chip:** in an Inbox list item, "Hooli (new)": the client chip's accent text, with a 1px accent-tinted outline in place of its fill. It shows only when the card's action creates an issue.
