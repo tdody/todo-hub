@@ -2,6 +2,14 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.30.0
+
+- **Setup, complete:** the first-run setup now asks what you do, whether you work for clients or write code, your Slack groups, your sources and your repos. Each of these steps can wait.
+- **Connector check:** the **Sources** step asks your sweep agent which sources it can open, before the first sweep. If one says **not connected**, the step says where to connect it.
+- **Install Claude Code from the setup:** if your Mac does not have it, **Install Claude Code…** opens Terminal with Anthropic's installer, then the sign-in.
+- **The Keychain question:** after an update, macOS can ask for your Mac password, so that `todohub-backend` (a part of TodoHub) can use your Linear key. Type it and choose **Always Allow**. The update panel now says this each time.
+- **First open:** the guide shows how to open TodoHub with **Open Anyway** in System Settings, without Terminal.
+
 ## v0.29.0
 
 - **Waiting:** a new tab on Today for the work that waits on another person, the oldest first: your issues in the waiting status, the issues that you delegated, and your pull requests that wait on a review. **n** copies a nudge. TodoHub sends nothing.
