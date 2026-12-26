@@ -566,6 +566,16 @@ td.run-error { color: var(--bad); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; }
 .dialog-head h3 { margin: 0; font-size: 15px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* The tour: the ring's shadow is the backdrop, so the part it holds stays bright. */
+.overlay:has(> .tour) { background: none; }
+.tour-ring { position: fixed; border-radius: 10px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 200vmax rgba(10, 15, 25, 0.45); }
+.tour-ring::before { content: ""; position: fixed; inset: 0; }      /* takes the clicks, so they do not end the tour */
+.dialog.tour { position: fixed; width: min(340px, calc(100vw - 120px)); }
+.tour .dialog-head { display: none; }      /* Skip and Esc end it */
+.tour-text h4 { margin: 0 0 4px; font-size: 15px; }
+.tour-text p { margin: 0; font-size: 13px; line-height: 1.5; }
+.tour .dialog-actions { align-items: center; gap: 12px; }
+@media (prefers-reduced-motion: no-preference) { .tour-ring { transition: left .2s, top .2s, width .2s, height .2s; } }
 .shortcuts { overflow: auto; min-height: 0; }     /* the list scrolls; the doc links stay in view */
 .sc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
 @media (max-width: 640px) { .sc-grid { grid-template-columns: 1fr; } }

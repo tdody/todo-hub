@@ -32,6 +32,8 @@ import type { InboxGroup } from "./meetings";
 import type { SettingsCtx } from "./settings";
 import { showMissionWrapup } from "./mission-wrapup";
 import { showSetup } from "./setup";
+import { isTourDue, openTour } from "./tour";
+import { tourSteps } from "./tour-steps";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
 import { DEFAULT_MINUTES, nextWeek, weekAhead, weekText } from "./week";
@@ -5894,6 +5896,12 @@ function focusedCard(): HTMLElement | null {
 
 const DOCS_URL = "https://github.com/tdody/todo-hub/blob/main/docs";
 
+function showTour() {
+  api.count("tour");
+  const from = state.tab, { client_side: client, dev_tools: dev } = currentSides();
+  openTour(tourSteps({ client, dev, empty: !state.candidates.length }), goTab, () => goTab(from));
+}
+
 function showShortcuts() {
   api.count("shortcuts");
   const activeKey: Tab | "global" = state.tab === "internal" ? "client" : state.tab;
@@ -5901,14 +5909,15 @@ function showShortcuts() {
     .map((g) => ({ ...g, items: g.items.filter(([, , isOn]) => !isOn || isOn()) }))
     .filter((g) => g.items.length > 0)
     .sort((a, b) => (a.id === activeKey ? -1 : b.id === activeKey ? 1 : a.id === "global" ? -1 : b.id === "global" ? 1 : 0));
-  modal("Keyboard shortcuts", h("div", { class: "shortcuts" },
+  const close = modal("Keyboard shortcuts", h("div", { class: "shortcuts" },
     h("div", { class: "sc-grid" }, ...groups.map((g) =>
       h("section", { class: `sc-sec${g.id === activeKey ? " sc-cur" : ""}` },
         h("h4", {}, g.id === activeKey ? `${g.title} · current view` : g.title),
         ...g.items.map(([k, v]) => h("div", { class: "sc-row" },
           h("span", {}, typeof v === "function" ? v() : v),
           h("span", { class: "sc-keys" }, h("kbd", {}, k)))))))),
-    [link("Guide ↗", `${DOCS_URL}/guide.md`, "ghost-btn small-btn"),
+    [h("button", { type: "button", class: "ghost small-btn", onclick: () => { close(); showTour(); } }, "Take the tour"),
+     link("Guide ↗", `${DOCS_URL}/guide.md`, "ghost-btn small-btn"),
      link("Where your data goes ↗", `${DOCS_URL}/data-flow.md`, "ghost-btn small-btn")]);
 }
 
@@ -6265,6 +6274,7 @@ async function start() {
   watchForUpdates(() => { if (state.tab === "settings" && !editing()) settingsCtx.rerender(); else renderHeader(); });
   await settingsRead;            // the sides decide which tabs show
   await refresh(true);
+  if (isTourDue()) showTour();
   if (currentSides().dev_tools) void loadPulls();          // for the sidebar's count
   pollWhileRunning();
   setInterval(() => void refresh(state.tab !== "inbox").then(pollWhileRunning), 60_000);

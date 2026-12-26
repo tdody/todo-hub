@@ -60,7 +60,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "Settings": ("settings_you", "settings_appearance", "settings_agent", "settings_sources", "settings_linear",
                  "settings_schedule", "settings_notifications", "settings_tools", "settings_start"),
     "Every page": (
-        "undo", "filter", "sources", "run_log", "report_problem", "export_preset", "import_preset", "sidebar", "shortcuts",
+        "undo", "filter", "sources", "run_log", "report_problem", "export_preset", "import_preset", "sidebar", "shortcuts", "tour",
         "key_tab", "key_palette", "key_filter", "key_undo", "key_reload", "key_sidebar", "key_sources", "key_zoom",
         "key_shortcuts"),
 }

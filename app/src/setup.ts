@@ -7,6 +7,7 @@ import { hourLabel } from "./locale";
 import { importPreset } from "./preset";
 import { reportButton } from "./report";
 import { badge, clientTargets, CONNECTORS_URL } from "./settings";
+import { planTour } from "./tour";
 import { KEYCHAIN_NOTE } from "./update";
 
 type StepId = "key" | "team" | "you" | "agent" | "sources" | "desktop" | "gh" | "repos" | "schedule";
@@ -491,7 +492,7 @@ function render() {
     h("div", { class: "su-list" }, ...list.map((y) => h("div", { class: "su-row" }, icon(y.mark), h("b", {}, y.name), h("span", {}, y.status)))),
     h("div", { class: "su-nav" },
       h("span", { class: "su-count" }, `${needed.filter((y) => y.mark === "ok").length} of ${needed.length} needed steps done`),
-      h("span", {}, back, h("button", { type: "button", class: "primary", disabled: !ready, onclick: () => location.reload() }, "Open TodoHub"))),
+      h("span", {}, back, h("button", { type: "button", class: "primary", disabled: !ready, onclick: () => { planTour(); location.reload(); } }, "Open TodoHub"))),
   ];
   root.replaceChildren(h("div", { class: "su-page" },
     h("div", { class: "su-top" }, h("img", { src: "logo.svg", alt: "" }),
