@@ -2,6 +2,10 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.31.0
+
+- **A short tour:** after the setup, six steps show the parts of TodoHub in the order of a normal day. It shows one time. To see it now, press **?**, then click **Take the tour**.
+
 ## v0.30.0
 
 - **Setup, complete:** the first-run setup now asks what you do, whether you work for clients or write code, your Slack groups, your sources and your repos. Each of these steps can wait.
