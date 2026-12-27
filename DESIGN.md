@@ -707,6 +707,10 @@ Under the band, Claude's note (a 15px 600 lead sentence, then 14px prose with is
 - **Folds:** under a hairline, "N not on Today" (Claude's picks and late issues left out) and "N done today", each a plain 13px Pencil summary with a chevron that turns when open.
 - **Pane:** Paper, 12px corners, 16px × 18px padding — unified across Today, Client, Internal, and Calendar. The ID, client/project, slips, and **Open in Linear** (`o`) sit on the top line; the title sits at 18px and 700 (click or `e` to edit inline); then the action bar (**Mark done** `⌘↵`, **Block time ▾** or **☆ Add to Today**, **⋯**), then Linear's fields under a hairline (with text-first `.qdate`), and the description, sub-issues, and comments. On Today, "Up next" stays pinned to the pane's bottom edge on a hairline with its `j` key.
 
+### Demo strip
+
+In the demo only, 36px in Morning Amber across the top of the window, above the sidebar and the page: **Demo data**, one line that says the names are fictional, and **Leave demo** as an underlined text button at the right. It stays in view on scroll. `--strip` holds its height, and `--vh` the height under it: use `--vh` in place of `100vh`.
+
 ### Sweep agent picker (Settings)
 
 A dedicated **Sweep agent** card sits above **Sources** in Settings:

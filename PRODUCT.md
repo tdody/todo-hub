@@ -65,7 +65,7 @@ A read-only sweep, run by Claude Code or Antigravity, reads every source on a sc
 ## Evidence on Hand
 
 - Real client names, domains, logos, issues and messages exist only in `~/Library/Application Support/TodoHub/`. They never go in the repo, screenshots, fixtures or docs.
-- The repo has no demo dataset, screenshots or marketing material. Examples use fictional names (Globex, Hooli, `ENG-123`, `example.slack.com`, `me@example.com`).
+- The repo has one demo dataset (`backend/src/todohub/demo_data.py`), fictional like every example, and no screenshots or marketing material. Examples use fictional names (Globex, Hooli, `ENG-123`, `example.slack.com`, `me@example.com`).
 
 ## Product Principles
 

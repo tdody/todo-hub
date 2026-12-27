@@ -45,6 +45,16 @@ xattr -dr com.apple.quarantine /Applications/TodoHub.app
 
 After an update, macOS can ask for your Mac password, so that `todohub-backend` can use the Linear key in your Keychain. `todohub-backend` is a part of TodoHub. Type the password and choose **Always Allow**.
 
+### Look at TodoHub with demo data
+
+The demo shows TodoHub on fictional data: cards, issues, pull requests, a plan for the day and half a year of history. It needs no Linear key and no agent. Quit TodoHub, then run this in Terminal:
+
+```bash
+/Applications/TodoHub.app/Contents/MacOS/todohub-backend cli demo
+```
+
+A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing goes to Linear. What needs an agent or another app, such as **Run now**, says that it is not in the demo. **Leave demo** deletes the demo and shows your own data.
+
 ## A normal day
 
 - **Inbox:** each card shows the task, why it is a task, and a link to its source. The cards of one Grain meeting are together under its title, and **Select all** (**⇧X**) selects them. After a call with people from outside, **Draft recap** on its title (**⇧N**) opens a recap to copy and send.

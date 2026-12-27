@@ -3,11 +3,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { demoUrl } from "./demo";
 
 export const inTauri = () => "__TAURI_INTERNALS__" in window;
 
+// The menu bar and the notifications are about your own tasks, so the demo leaves both as they are.
 export function setTrayCount(count: number) {
-  if (inTauri()) void invoke("set_tray_count", { count }).catch(() => undefined);
+  if (inTauri() && !demoUrl) void invoke("set_tray_count", { count }).catch(() => undefined);
 }
 
 /** The tab that Update and restart asked for, if any. */
@@ -44,6 +46,7 @@ async function canNotify(): Promise<boolean> {
 
 /** A Mac notification at most once per key (e.g. "brief-morning-2026-11-04"). */
 export async function notifyOnce(key: string, title: string, body: string) {
+  if (demoUrl) return;
   try {
     if (localStorage.getItem(`notified:${key}`)) return;
     if (!(await canNotify())) return;

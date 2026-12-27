@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import sys
 
-MODULES = {"api": "todohub.api", "sweep": "todohub.sweep", "mcp": "todohub.mcp_server", "cli": "todohub.cli"}
+MODULES = {"api": "todohub.api", "sweep": "todohub.sweep", "mcp": "todohub.mcp_server", "cli": "todohub.cli",
+           "demo-api": "todohub.demo"}
 
 
 def frozen() -> bool:

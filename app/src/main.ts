@@ -1,6 +1,6 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, ApiError, isOff, needsSetup, waitForBackend } from "./api";
-import { copyText, h, link, listWords, loadPref, modal, pageHead, savePref, svg } from "./dom";
+import { api, ApiError, isOff, leaveDemo, needsSetup, startDemo, waitForBackend } from "./api";
+import { demoUrl } from "./demo";
+import { copyText, h, link, listWords, loadPref, modal, openUrl, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
 import { closeDisconnectedPicker, closePicker, picker } from "./picker";
 import type { Groups } from "./picker-filter";
@@ -32,7 +32,7 @@ import type { InboxGroup } from "./meetings";
 import type { SettingsCtx } from "./settings";
 import { showMissionWrapup } from "./mission-wrapup";
 import { showSetup } from "./setup";
-import { isTourDue, openTour } from "./tour";
+import { isTourDue, openTour, planTour } from "./tour";
 import { tourSteps } from "./tour-steps";
 import { hoursStep } from "./hours";
 import type { HoursCtx } from "./hours";
@@ -543,7 +543,7 @@ async function approve(c: Candidate, opts: { quiet?: boolean; delegate?: Teammat
       : `${ident} moved to Linear's trash, task back in the Inbox`;
     const to = opts.delegate ? ` to ${opts.delegate.name}` : "";
     if (!opts.quiet) offerUndo(`${verb} ${ident}${to}${dueNote}${extra}`, done, () => undoDecisions([c.id], true),
-      { label: "Open", run: () => void openUrl(candidate.linear_url!) });
+      { label: "Open", run: () => openUrl(candidate.linear_url!) });
     for (const w of warnings) toast(w, undefined, true);
   } catch (e) {
     // After a refused new client label, Linear can have labels that the select does not list yet.
@@ -594,7 +594,7 @@ async function merge(c: Candidate) {
     ].filter(Boolean).join(", ");
     offerUndo(`Merged into ${issue.identifier}: ${did}`,
       `merge into ${issue.identifier} removed, task back in the Inbox`, () => undoDecisions([c.id], true),
-      { label: "Open", run: () => void openUrl(issue.url) });
+      { label: "Open", run: () => openUrl(issue.url) });
     for (const w of warnings) toast(w, undefined, true);
   } catch (e) {
     fail(e);
@@ -1581,7 +1581,7 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
       api.count(thenOpen ? "copy_reply_open_slack" : "copy_reply");
       toast(thenOpen ? "Message copied. Paste it in Slack." : "Message copied");
     } else toast("Couldn't copy the message", undefined, true);
-    if (thenOpen && c.source_url) void openUrl(c.source_url);
+    if (thenOpen && c.source_url) openUrl(c.source_url);
   };
   const first = (c.reply_draft ?? "").split("\n")[0];
   const isOpen = isFollowup ? !closedFollowupReplies.has(c.id) : openReplies.has(c.id);
@@ -1965,7 +1965,7 @@ async function actOnStale(c: Candidate): Promise<void> {
       priorityName: priorityName(issue.priority),
     });
     offerUndo(outcome.banner, outcome.undone, () => undoDecisions([c.id], true),
-      candidate.linear_url ? { label: "Open", run: () => void openUrl(candidate.linear_url!) } : undefined);
+      candidate.linear_url ? { label: "Open", run: () => openUrl(candidate.linear_url!) } : undefined);
     for (const w of warnings) toast(w, undefined, true);
   } catch (e) {
     fail(e);
@@ -3549,7 +3549,7 @@ function weekLines(w: WeekAhead, b: Brief): HTMLElement[] {
       ...rows.map(({ issue, minutes }) => {
         const to = w.toMove.includes(issue) ? nextWeek(issue.due_date!, isWorkday) : null;
         return h("div", { class: "wk-row" },
-          h("button", { type: "button", class: "wk-name", title: `${issue.identifier}: open in Linear`, onclick: () => void openUrl(issue.url) }, issue.title),
+          h("button", { type: "button", class: "wk-name", title: `${issue.identifier}: open in Linear`, onclick: () => openUrl(issue.url) }, issue.title),
           h("span", { class: "wk-due n" }, `${minutes ? `~${formatDuration(minutes)}` : "no estimate"} · `, coverDue(issue, b)),
           to ? h("button", { type: "button", class: "td-reopen", "data-focus": `week-${issue.id}`,
             onclick: () => void editIssue(issue, { due_date: to }, true, "set_claude_date") }, `Set due ${shortDay(to)}`) : "");
@@ -3570,7 +3570,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
     h("span", { class: "pd n" }, coverDue(i, b), minutes ? h("span", {}, `~${formatDuration(minutes)}`) : ""));
   const focusRow = (i: Issue) => {
     const el = document.querySelector<HTMLElement>(`.pk[data-id="${i.id}"]`);
-    if (!el) return void openUrl(i.url);
+    if (!el) return openUrl(i.url);
     el.scrollIntoView({ block: "nearest" });
     el.focus({ preventScroll: true });
   };
@@ -3724,7 +3724,7 @@ function duskView(ctx: TodayCtx): HTMLElement {
           onclick: () => hoursStep(b.day, hoursCtx()) }, "Hours") : "",
         ...checkinButtons(b, "td-redo")),
       h("div", { class: "tmr" }, h("b", {}, dayName(tomorrow)),
-        startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => void openUrl(startWith.url), title: w!.start_with!.why },
+        startWith ? h("span", {}, "start with ", h("button", { class: "ref", onclick: () => openUrl(startWith.url), title: w!.start_with!.why },
           h("span", { class: "k" }, startWith.identifier), startWith.title)) : "",
         bits.length ? h("span", { class: "n" }, `${startWith ? "· " : ""}${bits.join(" · ")}`)
           : !startWith ? h("span", {}, b.next_agenda === null ? "Calendar comes in with the first sweep of the day." : "No meetings and nothing due.") : "",
@@ -3836,7 +3836,8 @@ const HILL = 60;                          // the cover's hill (56px in styles.cs
 function nightView(ctx: TodayCtx): HTMLElement {
   const { b } = ctx;
   readWrapStats();
-  const s = state.wrapStats, elapsed = Date.now() - state.nightAt, height = Math.max(420, innerHeight - 92);
+  const s = state.wrapStats, elapsed = Date.now() - state.nightAt;
+  const height = Math.max(420, document.querySelector(".sidebar")!.clientHeight - 92);      // the sidebar is as high as the page's space
   const moved = movedRows(ctx), back = state.wrapMoved;
   const group = (name: string, ...figs: HTMLElement[]) => h("div", { class: "nl-g" }, h("span", { class: "nl-l" }, name), h("div", { class: "nl-r" }, ...figs));
   const cv = h("div", { class: "cv" },
@@ -4061,7 +4062,7 @@ function stageTop(i: Issue, note: Node | string): HTMLElement {
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
     slipTag(state.slips?.slips[i.id]), blockerTag(i),
-    h("button", { class: "td-open", "data-focus": `open-${i.id}`, onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
+    h("button", { class: "td-open", "data-focus": `open-${i.id}`, onclick: () => openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
 }
 
 function stageBody(i: Issue, onToday: boolean): Node[] {
@@ -4438,7 +4439,7 @@ function waitingStage(r: WaitingRow, b: Brief): HTMLElement {
   const since = from ? ` since ${from === localToday() ? "today" : dateText(from)}${days ? ` (${plural(days, "day")})` : ""}` : "";
   return (i && subStage(i)) || h("article", { class: "td-st", "aria-label": r.ref },
     i ? stageTop(i, "") : h("div", { class: "td-top" }, link(r.ref, r.url, "ident"),
-      h("button", { class: "td-open", "data-focus": `open-${r.id}`, onclick: () => void openUrl(r.url) }, `Open in ${r.on}`, h("kbd", {}, "o"))),
+      h("button", { class: "td-open", "data-focus": `open-${r.id}`, onclick: () => openUrl(r.url) }, `Open in ${r.on}`, h("kbd", {}, "o"))),
     i ? titleField(i, "h2") : h("h2", {}, r.title),
     h("p", { class: "td-why" }, r.person ? `Waiting on ${r.person}${since}.` : `Waiting${since}. To name the person, start the title with "Waiting on Sam:".`),
     draftBox(r.nudge, "A nudge to send"),
@@ -4502,7 +4503,7 @@ function todayView(): HTMLElement {
         ...skyLayers(), bandText(b, sun.x < 50));
   const go = (i: Issue) => {
     if (ctx.off.includes(i)) state.todayOffOpen = true;
-    if (ctx.list.includes(i) || ctx.off.includes(i)) selectToday(i.id); else void openUrl(i.url);
+    if (ctx.list.includes(i) || ctx.off.includes(i)) selectToday(i.id); else openUrl(i.url);
   };
   const note = b.note ?? (b.plan ? { made_at: b.plan.made_at, headline: b.plan.headline, summary: b.plan.summary } : null);
   const noteBlock = ctx.moment === "wrapup" ? "" : h("section", { class: "td-note", "aria-label": `${agentName()}'s note` },
@@ -4544,7 +4545,7 @@ function issuePane(root: Issue): HTMLElement {
     h("div", { class: "td-top tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"),
       [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
       state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]), blockerTag(i),
-      h("button", { type: "button", class: "td-open", "data-pane": "linear", onclick: () => void openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
+      h("button", { type: "button", class: "td-open", "data-pane": "linear", onclick: () => openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
     titleField(i, "h3"),
     h("div", { class: "tl-pane-acts" },
       isOpen(i) ? h("button", { type: "button", class: "primary td-btn small-btn", onclick: () => void completeIssue(i) },
@@ -6230,15 +6231,24 @@ document.addEventListener("keydown", (e) => {
 // ---- start ----------------------------------------------------------------------------------
 async function start() {
   setLocale(await macLocale());
-  const tab = savedName(await startTab());
+  const given = await startTab(), tab = savedName(given);
   state.tab = TAB_ORDER.find((t) => t === tab) ?? state.tab;      // a tab this version still has
   document.querySelector("#app")!.replaceChildren(h("aside", { class: "sidebar" }), sidebarEdge(), h("main", {}),
     h("div", { class: "vh sweep-live", role: "status" }),       // the sidebar's sweep line, for a screen reader
     h("div", { class: "toasts", role: "status", "aria-atomic": "false" }));
+  if (demoUrl) {
+    document.documentElement.classList.add("demo");
+    document.body.prepend(h("div", { class: "demo-strip", role: "region", "aria-label": "Demo" },
+      h("strong", {}, "Demo data"), h("span", {}, "Every name and task here is fictional. Nothing goes to Linear."),
+      h("button", { type: "button", class: "link-btn", onclick: () => void leaveDemo() }, "Leave demo")));
+    addEventListener("demo-link", () => toast("Links do not open in the demo."));
+    planTour();
+  }
   setupSidebar({ rerender: renderHeader });
   render();
   try {
     await waitForBackend();
+    if (given === "demo") return await startDemo();
   } catch (e) {
     state.error = e instanceof ApiError ? e.message : String(e);
     render();
