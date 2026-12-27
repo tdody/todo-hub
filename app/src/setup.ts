@@ -1,6 +1,6 @@
 // The first-run setup (layout A): the steps in a rail, one step in the pane. It shows when needsSetup (api.ts) says so;
 // Open TodoHub waits for the Linear key, your team and a sweep agent. Nothing here sends a message.
-import { api, ApiError } from "./api";
+import { api, ApiError, startDemo } from "./api";
 import type { AgentSourceStatus, AppSettings, SettingsSource, SetupState, Sides, Team } from "./api";
 import { h, link, listWords, svg } from "./dom";
 import { hourLabel } from "./locale";
@@ -473,11 +473,12 @@ function render() {
     ...list.map((x) => railItem(x.id, x.mark, x.short, !x.need)), railItem("ready", ready ? "ok" : "off", "Ready", false));
   const x = list.find((y) => y.id === cur);
   const back = i ? h("button", { type: "button", class: "ghost", onclick: () => leave(order[i - 1]) }, "Back") : "";
-  const pane: Node[] = x ? [
+  const problem = error ? h("div", { class: "su-error", role: "alert" }, error) : "";
+  const pane: (Node | string)[] = x ? [
     h("h2", { tabindex: -1 }, x.name),
     h("p", { class: "su-why" }, x.why),
     h("div", { class: `su-status ${x.mark}`, role: "status" }, icon(x.mark), h("span", {}, x.status)),
-    h("div", { class: "su-body" }, ...x.body(), error ? h("div", { class: "su-error", role: "alert" }, error) : ""),
+    h("div", { class: "su-body" }, ...x.body(), problem),
     h("div", { class: "su-nav" }, h("span", { class: "su-count" }, `Step ${i + 1} of ${list.length}`),
       h("span", {}, back,
         !x.need && x.mark !== "ok" ? h("button", { type: "button", class: "link-btn", onclick: () => go(order[i + 1]) }, "Skip for now") : "",
@@ -489,6 +490,7 @@ function render() {
     h("h2", { tabindex: -1 }, ready ? "TodoHub is ready" : "Not ready yet"),
     h("p", { class: "su-why" }, ready ? "You can change all of this later in Settings."
       : "Finish the needed steps first: the Linear key, your team and a sweep agent."),
+    problem,
     h("div", { class: "su-list" }, ...list.map((y) => h("div", { class: "su-row" }, icon(y.mark), h("b", {}, y.name), h("span", {}, y.status)))),
     h("div", { class: "su-nav" },
       h("span", { class: "su-count" }, `${needed.filter((y) => y.mark === "ok").length} of ${needed.length} needed steps done`),
@@ -496,7 +498,9 @@ function render() {
   ];
   root.replaceChildren(h("div", { class: "su-page" },
     h("div", { class: "su-top" }, h("img", { src: "logo.svg", alt: "" }),
-      h("div", {}, h("h1", {}, "Set up TodoHub"), h("p", {}, "About 5 minutes. TodoHub only reads your sources: it never sends a message. ", reportButton()))),
+      h("div", {}, h("h1", {}, "Set up TodoHub"), h("p", {}, "About 5 minutes. TodoHub only reads your sources: it never sends a message. ", reportButton()),
+        h("p", {}, "Want to look first? ", h("button", { type: "button", class: "link-btn", "data-focus": "su-demo", disabled: !!busy,
+          onclick: () => void act("demo", startDemo, '[data-focus="su-demo"]') }, busy === "demo" ? "Starting…" : "Try with demo data")))),
     h("div", { class: "su-wiz" }, rail, h("section", { class: "su-pane", "aria-label": x?.name ?? "Ready" }, ...pane))));
   const focus = (focusTarget ? root.querySelector<HTMLElement>(focusTarget) : null)
     ?? root.querySelector<HTMLElement>("[data-autofocus]")

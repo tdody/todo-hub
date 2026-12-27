@@ -33,7 +33,7 @@ xattr -dr com.apple.quarantine /Applications/TodoHub.app
 
 ## Set up
 
-1. Open TodoHub. The setup shows one step at a time. Click **Continue** after each step, or **Skip for now** on a step that can wait.
+1. Open TodoHub. The setup shows one step at a time. Click **Continue** after each step, or **Skip for now** on a step that can wait. To look at TodoHub before you set it up, click **Try with demo data** under the title.
    - **Linear key:** paste your Linear personal API key, then click **Check and save**. TodoHub keeps it in your Mac's Keychain.
    - **Your team:** pick the Linear team where approved tasks go.
    - **Claude Code:** TodoHub checks that it is installed and signed in. **Install Claude Code…** opens Terminal with Anthropic's installer, then the sign-in. **Sign in…** opens only the sign-in.
@@ -47,13 +47,13 @@ After an update, macOS can ask for your Mac password, so that `todohub-backend` 
 
 ### Look at TodoHub with demo data
 
-The demo shows TodoHub on fictional data: cards, issues, pull requests, a plan for the day and half a year of history. It needs no Linear key and no agent. Quit TodoHub, then run this in Terminal:
+The demo shows TodoHub on fictional data: cards, issues, pull requests, a plan for the day and half a year of history. It needs no Linear key and no agent. The setup opens it with **Try with demo data**. After the setup, quit TodoHub, then run this in Terminal:
 
 ```bash
 /Applications/TodoHub.app/Contents/MacOS/todohub-backend cli demo
 ```
 
-A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing goes to Linear. What needs an agent or another app, such as **Run now**, says that it is not in the demo. **Leave demo** deletes the demo and shows your own data.
+A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing goes to Linear. What needs an agent or another app, such as **Run now**, says that it is not in the demo. **Leave demo** deletes the demo and shows your own data, or the setup if it is not finished.
 
 ## A normal day
 

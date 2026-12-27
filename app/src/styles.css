@@ -2678,7 +2678,7 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .su-top p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 /* The panel fits the window: the step scrolls inside it, and Back and Continue stay in view. */
 .su-wiz { width: 100%; max-width: 740px; box-sizing: border-box; display: grid; grid-template-columns: 216px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr); min-height: 380px; max-height: calc(100vh - 124px); margin-bottom: 24px;
+  grid-template-rows: minmax(0, 1fr); min-height: 376px; max-height: calc(100vh - 144px); margin-bottom: 24px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
 .su-rail { border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; overflow: auto;
   background: var(--surface-2); border-radius: 12px 0 0 12px; }
