@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.32.0
+
+- **Demo data:** look at TodoHub before you set it up. On the setup, click **Try with demo data**. Each name and task in the demo is fictional, and nothing goes to Linear. **Leave demo**, at the top right, brings you back. After the setup, run `todohub demo` in a terminal to open it.
+- **What is this?** Each card in the Inbox, and each issue, has a **?** button. It says what the card is, and what each of its buttons does.
+
 ## v0.31.0
 
 - **A short tour:** after the setup, six steps show the parts of TodoHub in the order of a normal day. It shows one time. To see it now, press **?**, then click **Take the tour**.
