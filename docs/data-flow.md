@@ -7,6 +7,7 @@ This page tells what TodoHub reads, what it keeps, and where each piece goes. It
 - TodoHub runs on your Mac. It has no server of its own.
 - It reads your apps through Claude Code, with your own Claude sign-in. Claude reads them, so their content goes through Anthropic, under your Claude plan.
 - A task goes to Linear only when you click **Approve**. TodoHub never sends a message, and it never posts to Slack.
+- The demo has its own fictional data in a temporary folder. It reads none of your apps, sends nothing, and deletes the folder when you leave it.
 
 ## For each source
 

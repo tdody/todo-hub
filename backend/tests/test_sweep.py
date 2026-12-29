@@ -248,7 +248,8 @@ def test_linear_mentions_are_updates_to_your_own_issues_only(settings):
     assert "add_candidate" not in text
 
 
-def test_meeting_prep_off_still_reads_the_agenda(settings):
+def test_meeting_prep_off_still_reads_the_agenda(settings, monkeypatch):
+    monkeypatch.setattr(sweep, "week_agenda", lambda settings, today: "")      # early in the week it adds a line
     now = datetime.now(timezone.utc)
     settings.meeting_prep = True
     assert sweep.PREP_OFF not in sweep.source_sections(settings.only("calendar"), ADA, now)

@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse, Response
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import agents, calendar_block, connectors, digest, handled, hours, mission_wrapup
+from . import agents, calendar_block, connectors, demo, digest, handled, hours, mission_wrapup
 from . import capture as capture_mod
 from . import claude_code, claude_desktop, cursor, logos, mutes, places, preset, pulls, report, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
@@ -629,6 +629,25 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.get("/api/health")
     def health() -> dict:
+        return {"ok": True}
+
+    demos: list[subprocess.Popen] = []
+
+    @app.post("/api/demo", dependencies=auth)
+    def start_demo() -> dict:
+        """Start a demo and give its address (demo.py). There is one demo at a time."""
+        stop_demo()
+        try:
+            process, url = demo.start()
+        except RuntimeError as exc:
+            raise HTTPException(500, str(exc))
+        demos.append(process)
+        return {"url": url}
+
+    @app.delete("/api/demo", dependencies=auth)
+    def stop_demo() -> dict:
+        while demos:
+            demo.stop(demos.pop())
         return {"ok": True}
 
     @app.get("/api/problem-report", dependencies=auth)

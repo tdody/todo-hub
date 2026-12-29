@@ -33,7 +33,7 @@ xattr -dr com.apple.quarantine /Applications/TodoHub.app
 
 ## Set up
 
-1. Open TodoHub. The setup shows one step at a time. Click **Continue** after each step, or **Skip for now** on a step that can wait.
+1. Open TodoHub. The setup shows one step at a time. Click **Continue** after each step, or **Skip for now** on a step that can wait. To look at TodoHub before you set it up, click **Try with demo data** under the title.
    - **Linear key:** paste your Linear personal API key, then click **Check and save**. TodoHub keeps it in your Mac's Keychain.
    - **Your team:** pick the Linear team where approved tasks go.
    - **Claude Code:** TodoHub checks that it is installed and signed in. **Install Claude Code…** opens Terminal with Anthropic's installer, then the sign-in. **Sign in…** opens only the sign-in.
@@ -44,6 +44,16 @@ xattr -dr com.apple.quarantine /Applications/TodoHub.app
 3. To capture from your phone, tick the boxes under Slack and Email in **Settings → Sources**: the messages that you save for Later and the emails that you star then become cards. Click **Run now** for a first read. If a teammate sent you a preset, import it in the setup or in **Settings → Linear → Team preset**: it sets the team, the schedule and the prompts for you.
 
 After an update, macOS can ask for your Mac password, so that `todohub-backend` can use the Linear key in your Keychain. `todohub-backend` is a part of TodoHub. Type the password and choose **Always Allow**.
+
+### Look at TodoHub with demo data
+
+The demo shows TodoHub on fictional data: cards, issues, pull requests, a plan for the day and half a year of history. It needs no Linear key and no agent. The setup opens it with **Try with demo data**. After the setup, quit TodoHub, then run this in Terminal:
+
+```bash
+/Applications/TodoHub.app/Contents/MacOS/todohub-backend cli demo
+```
+
+A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing goes to Linear. What needs an agent or another app, such as **Run now**, says that it is not in the demo. **Leave demo** deletes the demo and shows your own data, or the setup if it is not finished.
 
 ## A normal day
 
@@ -71,7 +81,8 @@ After an update, macOS can ask for your Mac password, so that `todohub-backend` 
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.
 - **Run now:** press **r**, then **↵**, to read all your sources now.
 - **Find:** press **⌘K** on any page, then type to find an issue, a client, a page or an action. **↑** **↓** and **↵** pick, and **esc** closes.
-- **?** shows every keyboard shortcut.
+- **? on a card or an issue** says what it is, and what each of its buttons does.
+- **?** in the sidebar, or the **?** key, shows every keyboard shortcut.
 
 TodoHub never sends a message for you. You copy a drafted reply and send it yourself.
 

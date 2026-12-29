@@ -7,6 +7,7 @@
     todohub install-schedule     run the sweep on weekdays at 8, 10, 12, 14 and 16 (launchd)
     todohub uninstall-schedule   stop the scheduled sweep
     todohub usage                how many times you used each page, action and key (--days 7: default 30)
+    todohub demo                 open TodoHub on fictional data, with no key and no agent
 """
 
 from __future__ import annotations
@@ -245,6 +246,11 @@ def cmd_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_demo(_: argparse.Namespace) -> int:
+    print("If TodoHub is open already, quit it first: an open app only comes to the front.")
+    return subprocess.run(["open", "-a", "TodoHub", "--args", "--tab=demo"]).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="todohub", description="TodoHub setup and checks.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -265,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     us = sub.add_parser("usage", help="how many times you used each page, action and key")
     us.add_argument("--days", type=int, default=30)
     us.set_defaults(fn=cmd_usage)
+    sub.add_parser("demo", help="open TodoHub on fictional data").set_defaults(fn=cmd_demo)
     args = parser.parse_args(argv)
     return args.fn(args)
 

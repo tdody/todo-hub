@@ -4,6 +4,7 @@
     todohub-backend sweep [--trigger ...] one sweep, or --capture TEXT
     todohub-backend mcp                   the todo-db MCP server (started by Claude Code)
     todohub-backend cli <command>         init, set-linear-key, check, install-schedule, usage, ...
+    todohub-backend demo-api              the API of the demo, on fictional data (started by the app)
 
 From a checkout, `python -m todohub <command>` does the same.
 """
@@ -36,6 +37,10 @@ def main(argv: list[str] | None = None) -> int:
     if command == "cli":
         from .cli import main as cli_main
         return cli_main(rest)
+    if command == "demo-api":
+        from .demo import serve as demo_serve
+        demo_serve()
+        return 0
     print(f"Unknown command {command!r}.\n{USAGE}", file=sys.stderr)
     return 2
 

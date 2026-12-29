@@ -261,6 +261,7 @@ In `config.toml` there, set `team_key` (for example `"ENG"`) under `[linear]`. T
 uv run todohub set-linear-key    # Linear personal API key (hidden input, saved in Keychain)
 uv run todohub check             # Linear, Claude Code, gh, schedule, settings
 uv run todohub usage             # optional: how many times you used the pages, actions and keys
+uv run todohub demo              # optional: open TodoHub.app on fictional data
 ```
 
 Create the Linear key in your team's workspace, under Settings → Account → Security & Access → Personal API keys. The sweep looks for tasks for the person that key belongs to: **Settings → You** and `todohub check` show the name. Write what you do under **About you** on the same page.

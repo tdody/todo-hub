@@ -1,6 +1,7 @@
 // Talks to the local Python backend. The Rust shell started it and knows its port and token.
 import { invoke } from "@tauri-apps/api/core";
 import type { Category } from "./avatars";
+import { DEMO, demoUrl } from "./demo";
 import type { UsageEvent } from "./usage";
 
 export type Source = "slack" | "gmail" | "grain" | "calendar" | "linear" | "github" | "hubspot" | "manual";
@@ -934,7 +935,7 @@ export class ApiError extends Error {}
 async function info(): Promise<BackendInfo> {
   if (!backend) backend = await invoke<BackendInfo>("backend_info");
   if (backend.error) throw new ApiError(backend.error);
-  return backend;
+  return demoUrl ? { ...backend, url: demoUrl } : backend;
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -948,6 +949,21 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const data = text ? JSON.parse(text) : null;
   if (!resp.ok) throw new ApiError(data?.error ?? data?.detail?.[0]?.msg ?? `HTTP ${resp.status}`);
   return data as T;
+}
+
+/** Show the demo in this window. The backend starts another one for it, with the same token. */
+export async function startDemo(): Promise<void> {
+  api.count("demo");
+  const { url } = await call<{ url: string }>("POST", "/api/demo");
+  sessionStorage.setItem(DEMO, url);
+  location.reload();
+}
+
+/** Stop the demo, forget what you did in it, and show your own data. */
+export async function leaveDemo(): Promise<void> {
+  await fetch(`${backend!.url}/api/demo`, { method: "DELETE", headers: { "X-TodoHub-Token": backend!.token } }).catch(() => undefined);
+  sessionStorage.clear();
+  location.reload();
 }
 
 /** An image pasted into Linear, fetched by the backend with the Linear key, as a data: URL (the
@@ -979,7 +995,8 @@ export async function waitForBackend(): Promise<void> {
       const r = await fetch(b.url + "/api/health");
       if (r.ok) return;
     } catch {
-      /* not up yet */
+      if (demoUrl) return leaveDemo();        // it answered before this page used it, so it has stopped
+      /* else not up yet */
     }
     await new Promise((r) => setTimeout(r, 250));
   }

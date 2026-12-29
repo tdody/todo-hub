@@ -20,6 +20,7 @@
   --linear: #4b55c4;
   --hubspot: #9b2c6f;
   --radius: 8px;
+  --strip: 0px; --vh: calc(100vh - var(--strip));      /* the demo's strip, and the height under it */
   --shadow: 0 1px 2px rgba(20, 30, 45, 0.06);
   /* status and priority pills */
   --s-todo-bg: #eef1f5; --s-todo-ink: #3d4756;
@@ -115,10 +116,17 @@ button, input, select { font: inherit; color: inherit; }
 
 /* App frame: sidebar on the left, the page on the right. sidebar.ts sets --side-w (the dragged width) and
    .side-icons (the icon column). --side is the shown width: capped so the page keeps 600px of the window, and 60px in the icon column. */
-#app { --side: min(var(--side-w), 100vw - 600px); display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
+/* Demo mode: the strip stays in view along the top of the window. */
+.demo { --strip: 36px; scroll-padding-top: var(--strip); }
+.demo-strip { position: sticky; top: 0; z-index: 7; height: var(--strip); box-sizing: border-box; padding: 0 16px;
+  display: flex; align-items: center; gap: 10px; font-size: 13px; background: var(--warn-bg); color: var(--warn-ink);
+  border-bottom: 1px solid var(--border); }
+.demo-strip .link-btn { margin-left: auto; color: inherit; text-decoration: underline; }
+
+#app { --side: min(var(--side-w), 100vw - 600px); display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: var(--vh); }
 #app.side-icons { --side: 60px; }
 .sidebar {
-  position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; z-index: 5;
+  position: sticky; top: var(--strip); height: var(--vh); overflow-y: auto; box-sizing: border-box; z-index: 5;
   display: flex; flex-direction: column; gap: 2px; padding: 14px 10px 12px;
   background: var(--surface); border-right: 1px solid var(--border);
 }
@@ -133,7 +141,7 @@ button, input, select { font: inherit; color: inherit; }
   justify-content: center; border-radius: 7px; }
 .side-brand .side-toggle:hover { color: var(--ink); background: var(--surface-2); }
 /* The drag edge: 6px over the sidebar's hairline, with a 2px accent line on hover and while dragging. */
-.side-edge { position: fixed; top: 0; bottom: 0; left: calc(var(--side) - 3px); width: 6px; z-index: 6; cursor: col-resize; touch-action: none; }
+.side-edge { position: fixed; top: var(--strip); bottom: 0; left: calc(var(--side) - 3px); width: 6px; z-index: 6; cursor: col-resize; touch-action: none; }
 .side-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: var(--accent);
   opacity: 0; transition: opacity .12s; }
 .side-edge:hover::after, body.side-drag .side-edge::after { opacity: 1; }
@@ -593,7 +601,7 @@ pre.log { margin: 0; overflow: auto; max-height: 65vh; font: 12px/1.45 ui-monosp
 .card.selected { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
 input.select { margin: 0 2px 0 0; width: 14px; height: 14px; accent-color: var(--accent); }
 .bulk {
-  position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  position: sticky; top: calc(var(--strip) + 8px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
   padding: 8px 10px; margin-bottom: 10px; border-radius: var(--radius);
   background: var(--surface); border: 1px solid var(--accent); box-shadow: var(--shadow);
 }
@@ -938,9 +946,9 @@ button.theme:hover { color: var(--ink); }
 .td-top:has(.blocker) { flex-wrap: wrap; row-gap: 4px; }
 
 .tl-pane {
-  position: sticky; top: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  position: sticky; top: calc(var(--strip) + 12px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
-  max-height: calc(100vh - 24px); overflow-y: auto;
+  max-height: calc(var(--vh) - 24px); overflow-y: auto;
 }
 .tl-pane h3 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; }
 .tl-pane h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
@@ -1092,7 +1100,7 @@ button.src-act:disabled { opacity: .4; cursor: default; }
 .sweep-actions .secondary { white-space: nowrap; }
 
 /* ---- Today: the sky (cover, band, dusk), Claude's note, the list and the selected issue ----------- */
-.td { display: flex; flex-direction: column; height: calc(100vh - 32px); min-height: 480px; }
+.td { display: flex; flex-direction: column; height: calc(var(--vh) - 32px); min-height: 480px; }
 main.fit { padding-bottom: 16px; }
 .td .page-head { margin-bottom: 12px; }
 
@@ -1142,7 +1150,7 @@ main.fit { padding-bottom: 16px; }
 .td-sky.night .td-reopen:hover { background: rgba(255,255,255,.22); }
 
 /* The morning cover: night until Start my day; then dawn, the sun rises and the sky folds into the band. */
-.td-sky.cover { min-height: calc(100vh - 92px); height: auto; align-items: stretch; padding: 0; color: #fff; }
+.td-sky.cover { min-height: calc(var(--vh) - 92px); height: auto; align-items: stretch; padding: 0; color: #fff; }
 .td-sky.cover .s-night, .td-sky.cover .s-stars { opacity: 1; }
 .td-sky.cover .s-noon { opacity: 0; }
 .td-sky.cover .s-stars { top: 12px; left: 260px;
@@ -1211,7 +1219,7 @@ main.fit { padding-bottom: 16px; }
 .td-sky.rising .s-hill { animation-name: td-hill; }
 .td-sky.rising .cv { animation-name: td-cover-out; }
 .td-sky.rising .td-bt { animation-name: td-band-in; }
-@keyframes td-fold { 0%, 70% { height: max(560px, calc(100vh - 92px)); animation-timing-function: cubic-bezier(.2, .7, .2, 1); } 100% { height: 46px; } }
+@keyframes td-fold { 0%, 70% { height: max(560px, calc(var(--vh) - 92px)); animation-timing-function: cubic-bezier(.2, .7, .2, 1); } 100% { height: 46px; } }
 @keyframes td-night-out { 0% { opacity: 1; } 60%, 100% { opacity: 0; } }
 @keyframes td-stars-out { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
 @keyframes td-dawn { 0% { opacity: 0; } 25% { opacity: 1; } 68%, 100% { opacity: 0; } }
@@ -1545,7 +1553,7 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
 
 /* A narrow page: the list, then the selected issue under it. */
 @container (max-width: 720px) {
-  .td { height: auto; min-height: calc(100vh - 32px); }
+  .td { height: auto; min-height: calc(var(--vh) - 32px); }
   .td-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
   .td-qp { max-height: min(210px, 34vh); }
   .td-st { min-height: 240px; }
@@ -1557,7 +1565,7 @@ button.ref:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bor
   .nl-g + .nl-g { padding-left: 20px; }
 }
 @media (max-height: 620px) {
-  .td { height: auto; min-height: calc(100vh - 32px); }
+  .td { height: auto; min-height: calc(var(--vh) - 32px); }
   .td-st { min-height: 240px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1659,7 +1667,7 @@ select.hours-add { max-width: 100%; font: inherit; font-size: 12px; color: var(-
 .src-err { color: var(--bad); font-weight: 600; }
 .src-menu .menu.src-pop { left: -8px; right: -8px; bottom: calc(100% + 8px); min-width: 0; padding: 10px 10px 8px; gap: 2px;
   border-radius: 12px; box-shadow: 0 14px 34px rgba(0, 0, 0, .16); font-size: 12px; color: var(--ink);
-  max-height: calc(100vh - 32px); overflow-y: auto; }
+  max-height: calc(var(--vh) - 32px); overflow-y: auto; }
 .src-pop-head { display: flex; flex-direction: column; gap: 1px; padding: 0 2px 6px; }
 .src-pop-head b { font-size: 13px; }
 .src-pop .src-list { margin: 0 -4px; }
@@ -1803,6 +1811,19 @@ details.more[open] > summary { margin-bottom: 10px; }
 .pane-menu .menu .menu-link { display: block; padding: 6px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 13px; }
 .pane-menu .menu .menu-link:hover { background: var(--surface-2); }
 .pane-menu .menu .menu-head, .pick-head { padding: 6px 10px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* The ? menu spans the card, under the line that holds its button. */
+.card-meta, .td-top { position: relative; }
+.drop-menu.explain-menu { position: static; }
+.td-top .explain-menu { margin-left: auto; }
+.explain-menu + .td-open { margin-left: 0; }
+.explain-menu .menu { left: 0; min-width: 0; padding: 12px 14px; font-size: 13px; line-height: 1.4; color: var(--ink); cursor: default; }
+.explain-menu h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.explain-menu p { margin: 0 0 8px; color: var(--muted); }
+.explain-menu dl { margin: 0; }
+.explain-menu dl > div { display: grid; grid-template-columns: 124px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.explain-menu dt { font-weight: 600; }
+.explain-menu dt kbd { margin-left: 6px; }
+.explain-menu dd { margin: 0; }
 .block-pop { gap: 8px; padding: 10px; min-width: 200px; }
 .block-pop label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .drop-menu .menu.block-pop button.primary { justify-content: center; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
@@ -1880,8 +1901,8 @@ details.more[open] > summary { margin-bottom: 10px; }
 .ib-why { display: none; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (min-width: 1000px) { .ib-why { display: block; } }
 /* The padding keeps the selected card's accent ring inside the scroll box, so its corners aren't clipped. */
-.ib-pane { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; padding: 2px; margin: -2px; }
-.bulk ~ .ib .ib-pane { top: 72px; max-height: calc(100vh - 82px); }     /* under the sticky "N selected" bar */
+.ib-pane { position: sticky; top: calc(var(--strip) + 10px); max-height: calc(var(--vh) - 20px); overflow: auto; padding: 2px; margin: -2px; }
+.bulk ~ .ib .ib-pane { top: calc(var(--strip) + 72px); max-height: calc(var(--vh) - 82px); }     /* under the sticky "N selected" bar */
 .ib-pane .card { margin: 0; padding: 16px 18px; border-radius: 12px; }
 .ib-pane .card.focused { border-color: var(--border); box-shadow: none; }
 /* In the pane the fields sit on one line and the decision on the next, right-aligned. */
@@ -1967,7 +1988,7 @@ details.more[open] > summary { margin-bottom: 10px; }
 
 /* ---- Calendar: open issues by due day, as a list beside the pane (List) or a grid (Month) ------------ */
 /* The page fits the window: the head stays, and the work area scrolls inside it. */
-main.cal-main { height: 100vh; display: flex; flex-direction: column; }
+main.cal-main { height: var(--vh); display: flex; flex-direction: column; }
 main.cal-main > .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 main.cal-main .page-head { margin-bottom: 12px; }
 .cal { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -2122,7 +2143,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .nav-gap { height: 8px; }
 .settings .page-sub { font-size: 13px; }
 .set-wrap { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 24px; align-items: start; }
-.set-toc { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; }
+.set-toc { position: sticky; top: calc(var(--strip) + 16px); display: flex; flex-direction: column; gap: 2px; }
 .set-toc button { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; font: inherit;
   font-size: 13px; color: var(--muted); padding: 6px 10px; border-radius: 7px; cursor: pointer; }
 .set-toc button:hover { background: var(--surface-2); color: var(--ink); }
@@ -2670,7 +2691,7 @@ textarea.start-input { resize: vertical; line-height: 1.5; }
 .su-top p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 /* The panel fits the window: the step scrolls inside it, and Back and Continue stay in view. */
 .su-wiz { width: 100%; max-width: 740px; box-sizing: border-box; display: grid; grid-template-columns: 216px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr); min-height: 380px; max-height: calc(100vh - 124px); margin-bottom: 24px;
+  grid-template-rows: minmax(0, 1fr); min-height: 376px; max-height: calc(100vh - 144px); margin-bottom: 24px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
 .su-rail { border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; overflow: auto;
   background: var(--surface-2); border-radius: 12px 0 0 12px; }

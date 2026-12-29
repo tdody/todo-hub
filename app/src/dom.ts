@@ -1,5 +1,6 @@
 // Tiny DOM helpers: text is always set as text, never parsed as HTML.
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl as openInBrowser } from "@tauri-apps/plugin-opener";
+import { demoUrl, opensInDemo } from "./demo";
 
 export type Child = Node | string | null | undefined | false;
 
@@ -37,9 +38,15 @@ export function listWords(parts: string[]): string {
   return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
 
+/** Open a page in the browser. In the demo, main.ts shows a message instead. */
+export function openUrl(url: string) {
+  if (demoUrl && !opensInDemo(url)) dispatchEvent(new Event("demo-link"));
+  else void openInBrowser(url);
+}
+
 export function link(text: string, url: string | null, cls = "link"): HTMLElement {
   if (!url) return h("span", { class: cls }, text);
-  return h("a", { class: cls, href: url, onclick: (e: Event) => { e.preventDefault(); void openUrl(url); } }, text);
+  return h("a", { class: cls, href: url, onclick: (e: Event) => { e.preventDefault(); openUrl(url); } }, text);
 }
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -125,12 +132,13 @@ export function pageHead(title: string, opts: { sub?: string; tabs?: PageTab[]; 
       opts.right ? h("span", { class: "page-right" }, opts.right) : ""));
 }
 
-/** Per-machine UI choices. Storage can be unavailable; the app then uses the defaults. */
+/** Per-machine UI choices, the demo's apart from yours. Storage can be unavailable; the app then uses the defaults. */
+const prefs = () => demoUrl ? sessionStorage : localStorage;
 export function loadPref(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try { return prefs().getItem(key); } catch { return null; }
 }
 export function savePref(key: string, value: string) {
-  try { localStorage.setItem(key, value); } catch { /* not remembered */ }
+  try { prefs().setItem(key, value); } catch { /* not remembered */ }
 }
 
 /** Copy ``text``: the Clipboard API, else a hidden textarea and execCommand. */
