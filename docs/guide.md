@@ -81,7 +81,8 @@ A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing 
 - **Reading pane:** click a sub-issue to open it in the same pane. Press **esc**, or click **← parent**, to go back.
 - **Run now:** press **r**, then **↵**, to read all your sources now.
 - **Find:** press **⌘K** on any page, then type to find an issue, a client, a page or an action. **↑** **↓** and **↵** pick, and **esc** closes.
-- **?** shows every keyboard shortcut.
+- **? on a card or an issue** says what it is, and what each of its buttons does.
+- **?** in the sidebar, or the **?** key, shows every keyboard shortcut.
 
 TodoHub never sends a message for you. You copy a drafted reply and send it yourself.
 

@@ -59,6 +59,9 @@ import { calendarHead, calendarKey, calendarView, countCalendarView, setupCalend
 import { drawMoons } from "./moons";
 import type { Moon } from "./moons";
 import type { Box as SkyBox, SkyDay } from "./sky";
+import { explainMenu } from "./explain";
+import { cardText, explained, ISSUE_TEXT } from "./explain-text";
+import type { Action } from "./explain-text";
 import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
@@ -1496,7 +1499,7 @@ function mutedList(): HTMLElement | "" {
 /** Drop asks why, so the sweep can learn what to stop proposing. */
 function dropMenu(c: Candidate, busy: boolean): HTMLElement {
   const summary = h("summary", { class: `ghost-btn${busy ? " disabled" : ""}`, title: "Drop, and say why",
-    "data-focus": `drop-${c.id}` }, "Drop ▾");
+    "data-focus": `drop-${c.id}`, ...explained("drop") }, "Drop ▾");
   const { input: noteInput, row: noteRow } = dropNoteControls(
     (note) => { closeMenu(menu); void drop(c, "other", note); },
     () => { menu.open = false; summary.focus({ preventScroll: true }); },
@@ -1600,7 +1603,7 @@ function replyBox(c: Candidate, d: CandidateEdit): HTMLElement {
       h("span", { class: "reply-snippet muted" }, first.length > 90 ? first.slice(0, 90) + "…" : first)),
     area,
     h("div", { class: "reply-actions" },
-      h("button", { class: "ghost-btn", "data-copy": "reply", onclick: (e: Event) => { e.stopPropagation(); void copy(false); } }, "Copy", h("kbd", {}, "n")),
+      h("button", { class: "ghost-btn", "data-copy": "reply", ...explained("copy"), onclick: (e: Event) => { e.stopPropagation(); void copy(false); } }, "Copy", h("kbd", {}, "n")),
       c.source === "slack" && h("button", { class: "ghost-btn", onclick: (e: Event) => { e.stopPropagation(); void copy(true); } },
         "Copy and open in Slack"),
       h("span", { class: "muted small" }, isFollowup
@@ -1696,9 +1699,9 @@ function handledPanel(c: Candidate, busy: boolean): HTMLElement {
         `${handledLine(hd)}: `, link(hd.title ?? "", hd.url ?? null, "link"),
         hd.why && hd.why !== "similar title" ? h("span", { class: "muted small" }, ` (${hd.why})`) : ""),
     h("div", { class: "handled-actions" },
-      h("button", { class: "ghost small-btn", disabled: busy, onclick: () => void drop(c, handledReason(hd)) },
+      h("button", { class: "ghost small-btn", disabled: busy, ...explained("dropHandled"), onclick: () => void drop(c, handledReason(hd)) },
         hd.how === "opened" ? "Drop as duplicate" : "Drop as already done"),
-      h("button", { class: "ghost-btn small-btn", disabled: busy, title: done ? "It is not done: remove this note" : `${hd.identifier} doesn't cover this; don't suggest it again`,
+      h("button", { class: "ghost-btn small-btn", disabled: busy, ...explained("keep"), title: done ? "It is not done: remove this note" : `${hd.identifier} doesn't cover this; don't suggest it again`,
         onclick: () => void keepCandidate(c) }, "Keep")));
 }
 
@@ -1727,8 +1730,9 @@ function handledBanner(): HTMLElement | "" {
 
 // ---- linked issues: Merge, Create new or Drop ---------------------------------------------------
 type LinkPick = NonNullable<Candidate["duplicate_advice"]>;
-const PICKS: { value: LinkPick; label: string }[] = [
-  { value: "merge", label: "Merge" }, { value: "new", label: "Create new" }, { value: "drop", label: "Drop" },
+const PICKS: { value: LinkPick; label: string; action: Action }[] = [
+  { value: "merge", label: "Merge", action: "merge" }, { value: "new", label: "Create new", action: "create" },
+  { value: "drop", label: "Drop", action: "dropPick" },
 ];
 /** Claude's advice in words: the list chip ("Adds to ENG-123") and the box heading. */
 const ADVICE_WORDS: Record<LinkPick, string> = { merge: "Adds to", drop: "Same as", new: "Related to" };
@@ -1829,7 +1833,7 @@ function linkBox(c: Candidate, busy: boolean): HTMLElement {
     h("div", { class: "segmented link-switch", role: "group", "aria-label": `What to do with ${ident}` },
       ...PICKS.map((p) => h("button", {
         class: `seg${ch.pick === p.value ? " on" : ""}`, "aria-pressed": String(ch.pick === p.value), disabled: busy,
-        "data-focus": `link-${c.id}-${p.value}`,
+        "data-focus": `link-${c.id}-${p.value}`, ...explained(p.action),
         onclick: () => { ch.pick = p.value; render(); },
       }, p.label, p.value === advice ? h("span", { class: "rec-dot", title: `${agentName()}'s recommendation` }) : ""))),
     h("div", { class: "link-reason" },
@@ -2026,11 +2030,18 @@ function staleBox(c: Candidate, d: ApproveIn, busy: boolean): HTMLElement {
       ...STALE_ACTIONS.map((a) => h("button", {
         type: "button",
         class: `stale-opt${action === a.value ? " on" : ""}`, "aria-pressed": String(action === a.value), disabled: busy,
-        "data-focus": `stale-${c.id}-${a.value}`,
+        "data-focus": `stale-${c.id}-${a.value}`, ...explained(STALE_EXPLAINED[a.value]),
         onclick: () => { staleChoices.set(c.id, a.value); render(); },
       }, a.label, a.value === rec ? h("span", { class: "rec-dot", title: "Suggested action" }) : ""))),
     control);
 }
+
+const DECIDE: Record<Candidate["kind"], Action> = {
+  task: "approve", waiting: "track", close: "closeIssue", comment: "comment", followup: "followup", stale: "pick",
+};
+const STALE_EXPLAINED: Record<StaleAction, Action> = {
+  close: "staleClose", cancel: "staleCancel", redate: "staleDate", lower_priority: "stalePriority", ping: "stalePing",
+};
 
 /** Exhaustive primary button label for every Inbox card kind and linked-card pick. */
 function primaryActionLabel(c: Candidate, d: ApproveIn, refIssue: Issue | undefined, pick: LinkPick | null): string {
@@ -2193,10 +2204,10 @@ function candidateCardBody(c: Candidate): HTMLElement {
     h("summary", { class: `ghost-btn small-btn icon-more${busy ? " disabled" : ""}`, title: "More actions", "aria-label": "More actions",
       "data-focus": `more-${c.id}` }, "⋯"),
     h("div", { class: "menu", role: "menu" },
-      h("button", { type: "button", role: "menuitem", disabled: busy, onclick: () => void replied(c),
+      h("button", { type: "button", role: "menuitem", disabled: busy, ...explained("replied"), onclick: () => void replied(c),
         title: "You answered it: approve the card with no Linear issue. ⇧R" }, h("span", {}, "Replied"), h("kbd", {}, "⇧R")),
       c.kind === "task" ? h("button", { type: "button", role: "menuitem", disabled: busy, "aria-haspopup": "dialog",
-        "data-focus": `delegate-${c.id}`, onclick: () => void delegateDialog(c),
+        "data-focus": `delegate-${c.id}`, ...explained("delegate"), onclick: () => void delegateDialog(c),
         title: "Make the issue for a teammate, and follow it in Linear" }, h("span", {}, "Delegate…")) : "")) : "";
 
   return h(
@@ -2221,6 +2232,8 @@ function candidateCardBody(c: Candidate): HTMLElement {
       c.who && h("span", { class: "muted" }, c.who),
       h("span", { class: "muted" }, when(c.created_at)),
       h("span", { class: "spacer" }),
+      explainMenu({ title: KIND_NAME[c.kind] ?? SIGNAL_NAME[c.signal], box: ".card", id: c.id, onOpen: () => api.count("explain"),
+        text: cardText({ signal: c.signal, kind: c.kind, linked, handled: !!c.handled?.how }) }),
     ),
     titleEl,
     c.why && h("p", { class: "why" }, c.why),
@@ -2260,7 +2273,7 @@ function candidateCardBody(c: Candidate): HTMLElement {
       showFields && c.kind === "waiting" && h("span", { class: "muted small" }, "Follow up"),
       // A task with no date shows the date approve gives it (today, unless Settings says none). A cleared field stays empty.
       showFields && dateInput(dueVal, (v) => { d.due_date = v; }, "", `due-${c.id}`),
-      !acting && !isStale && !isFollowup && pick !== "drop" && h("label", { class: "for-today", title: "Also put the issue on today's Today list" },
+      !acting && !isStale && !isFollowup && pick !== "drop" && h("label", { class: "for-today", ...explained("forToday"), title: "Also put the issue on today's Today list" },
         h("input", { type: "checkbox", checked: !!d.for_today, disabled: busy, "data-focus": `today-${c.id}`,
           onchange: (e: Event) => { d.for_today = (e.target as HTMLInputElement).checked; } }),
         "For today"),
@@ -2280,13 +2293,13 @@ function candidateCardBody(c: Candidate): HTMLElement {
         extraActions,
         isStale
           ? h("button", {
-              type: "button", class: "ghost-btn", disabled: busy, "data-focus": `drop-${c.id}`,
+              type: "button", class: "ghost-btn", disabled: busy, "data-focus": `drop-${c.id}`, ...explained("leave"),
               title: "Dismiss this check-in and leave the issue untouched in Linear (d)",
               onclick: () => void drop(c, "other"),
             }, "Leave as is")
           : pick !== "drop" && dropMenu(c, busy),
         h("button", {
-          class: "primary", "aria-disabled": busy ? "true" : null, "data-focus": `decide-${c.id}`, onclick: () => decide(c),
+          class: "primary", "aria-disabled": busy ? "true" : null, "data-focus": `decide-${c.id}`, ...explained(linked ? "pick" : DECIDE[c.kind]), onclick: () => decide(c),
           title: newClient ? `Creates the client label ${newClient} in Linear, then the issue. ⌘↩` : "⌘↩",
         }, busy ? "Working…" : action),
       ),
@@ -2798,7 +2811,7 @@ function blockControls(t: TodayItem, estimateMinutes: number | null = null): HTM
     },
   }, "Block");
   return h("details", { class: "drop-menu pane-menu block-menu" },
-    h("summary", { class: "ghost-btn small-btn", title: "Put a focus block on your calendar", "data-focus": `block-${t.issue_id}` }, "Block time ▾"),
+    h("summary", { class: "ghost-btn small-btn", title: "Put a focus block on your calendar", ...explained("block"), "data-focus": `block-${t.issue_id}` }, "Block time ▾"),
     h("div", { class: "menu block-pop" },
       h("label", {}, h("span", { class: "muted small" }, "Start"), time),
       h("label", {}, h("span", { class: "muted small" }, "Length"), len),
@@ -4051,18 +4064,22 @@ function fitFor(minutes: number, agenda: AgendaEvent[] | null, day?: string) {
   return workdayFitFor(minutes, agenda, currentWorkday(), new Date(), blocksFromToday(state.today, day));
 }
 
-function actButton(label: string, key: string, run: (btn: HTMLButtonElement) => void, primary = false): HTMLElement {
-  return h("button", { class: primary ? "primary td-btn" : "td-btn", "data-focus": `act-${state.waitingOpen ? state.waitingSel : state.todaySel}-${key}`,
+function actButton(label: string, key: string, action: Action, run: (btn: HTMLButtonElement) => void, primary = false): HTMLElement {
+  return h("button", { class: primary ? "primary td-btn" : "td-btn", ...explained(action), "data-focus": `act-${state.waitingOpen ? state.waitingSel : state.todaySel}-${key}`,
     onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) },
     label, h("kbd", {}, key));
 }
+
+const issueExplainMenu = (i: Issue) => explainMenu({ title: state.today.some((t) => t.issue_id === i.id) ? "An issue on your Today list" : "A Linear issue",
+  text: ISSUE_TEXT, box: ".td-st, .tl-pane", id: i.id, onOpen: () => api.count("explain") });
 
 function stageTop(i: Issue, note: Node | string): HTMLElement {
   const where = i.client ?? i.project ?? (i.list === "internal" ? "Internal" : "");
   return h("div", { class: "td-top" }, link(i.identifier, i.url, "ident"),
     where ? h("span", {}, "· ", where) : "", note ? h("span", {}, "· ", note) : "",
     slipTag(state.slips?.slips[i.id]), blockerTag(i),
-    h("button", { class: "td-open", "data-focus": `open-${i.id}`, onclick: () => openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
+    issueExplainMenu(i),
+    h("button", { class: "td-open", "data-focus": `open-${i.id}`, ...explained("open"), onclick: () => openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o")));
 }
 
 function stageBody(i: Issue, onToday: boolean): Node[] {
@@ -4071,8 +4088,8 @@ function stageBody(i: Issue, onToday: boolean): Node[] {
     h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions", "data-focus": `more-${i.id}` }, "⋯"),
     h("div", { class: "menu" },
       ...startItems(i, state.meta),
-      onToday ? h("button", { type: "button", onclick: () => void toggleToday(i.id) }, "Remove from Today") : "",
-      h("button", { type: "button", class: "menu-danger", onclick: (e: Event) => {
+      onToday ? h("button", { type: "button", ...explained("removeToday"), onclick: () => void toggleToday(i.id) }, "Remove from Today") : "",
+      h("button", { type: "button", class: "menu-danger", ...explained("delete"), onclick: (e: Event) => {
         (e.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
         confirmDelete(i);
       } }, "Delete…")));
@@ -4107,7 +4124,7 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
   // Always check slot fit against the rounded block length `len` so the event never overlaps the next meeting.
   const start = nextFreeSlot(len, b.agenda, currentWorkday(), new Date(), blocksFromToday(state.today, b.day)).start;
   const block = t && isBlocked(t) ? blockControls(t)
-    : actButton(`Block ${formatDuration(len)} at ${clock(start)}`, "b", (btn) => void blockFirst(i, btn, len, start));
+    : actButton(`Block ${formatDuration(len)} at ${clock(start)}`, "b", "block", (btn) => void blockFirst(i, btn, len, start));
   return [
     stageTop(i, pick ? `${agentName()}'s pick` : ""),
     titleField(i, "h2"),
@@ -4116,10 +4133,10 @@ function focusStage(i: Issue, ctx: TodayCtx): Child[] {
     fit ? h("div", { class: `td-fit n${fit.over ? " over" : ""}` }, fit.text,
       h("span", { class: "bar", role: "img", "aria-label": `${pick!.minutes} of the free minutes` }, h("i", { style: `width: ${fit.pct}%` }))) : "",
     h("div", { class: "td-acts" },
-      waiting ? actButton("Copy nudge", "n", () => void copyNudge(nudgeText(i)), true) : "",
-      actButton("Mark done", "⌘↵", () => void markDone(i, ctx), !waiting),
+      waiting ? actButton("Copy nudge", "n", "copy", () => void copyNudge(nudgeText(i)), true) : "",
+      actButton("Mark done", "⌘↵", "done", () => void markDone(i, ctx), !waiting),
       block,
-      actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", () => void moveToTomorrow(i, false))),
+      actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", "carry", () => void moveToTomorrow(i, false))),
     ...stageBody(i, true),
     upNext(i, ctx),
   ];
@@ -4138,10 +4155,10 @@ function wrapStage(i: Issue, ctx: TodayCtx): Child[] {
   const step = a?.action ?? "carry";
   const decided = outcome(i, b, a);
   const buttons: Record<string, (primary: boolean) => HTMLElement> = {
-    close: (p) => actButton("Mark done", "⌘↵", () => void markDone(i, ctx), p),
-    carry: (p) => actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", () => void moveToTomorrow(i, true), p),
-    move: (p) => actButton(`Set due ${shortDay(a!.move_to!)}`, "⇧D", () => void setClaudeDate(i, a!.move_to!), p),
-    ask: (p) => actButton("Copy message", "n", () => void copyMessage(i, a!.message ?? ""), p),
+    close: (p) => actButton("Mark done", "⌘↵", "done", () => void markDone(i, ctx), p),
+    carry: (p) => actButton(`Move to ${dayShort(b.next_day)}`, "⇧M", "carry", () => void moveToTomorrow(i, true), p),
+    move: (p) => actButton(`Set due ${shortDay(a!.move_to!)}`, "⇧D", "setDue", () => void setClaudeDate(i, a!.move_to!), p),
+    ask: (p) => actButton("Copy message", "n", "copy", () => void copyMessage(i, a!.message ?? ""), p),
   };
   return [
     stageTop(i, ""),
@@ -4162,9 +4179,9 @@ function offStage(i: Issue, ctx: TodayCtx): Child[] {
   const pick = planPick(b, i);
   const decided = outcome(i, b, a);
   const step = !a || decided ? ""
-    : a.action === "move" ? actButton(`Set due ${shortDay(a.move_to!)}`, "⇧D", () => void setClaudeDate(i, a.move_to!), true)
-    : a.action === "clear_date" ? actButton("Clear the date", "⇧D", () => void setClaudeDate(i, null), true)
-    : actButton("Copy message", "n", () => void copyMessage(i, a.message ?? ""), true);
+    : a.action === "move" ? actButton(`Set due ${shortDay(a.move_to!)}`, "⇧D", "setDue", () => void setClaudeDate(i, a.move_to!), true)
+    : a.action === "clear_date" ? actButton("Clear the date", "⇧D", "clearDue", () => void setClaudeDate(i, null), true)
+    : actButton("Copy message", "n", "copy", () => void copyMessage(i, a.message ?? ""), true);
   const fit = pick?.minutes ? fitFor(pick.minutes, b.agenda, b.day) : null;
   return [
     stageTop(i, a ? h("span", { class: "late" }, "not on Today") : `${agentName()}'s pick, not on Today`),
@@ -4173,7 +4190,7 @@ function offStage(i: Issue, ctx: TodayCtx): Child[] {
     a?.action === "ask" && a.message && !decided ? draftBox(a.message, `Drafted by ${agentName()}`) : "",
     fit ? h("div", { class: `td-fit n${fit.over ? " over" : ""}` }, fit.text) : "",
     decided ? h("p", { class: "td-okline" }, checkIcon(), decided) : "",
-    h("div", { class: "td-acts" }, step, actButton("Add to Today", "a", () => void addToToday(i), !step)),
+    h("div", { class: "td-acts" }, step, actButton("Add to Today", "a", "addToday", () => void addToToday(i), !step)),
     ...stageBody(i, false),
   ];
 }
@@ -4444,8 +4461,8 @@ function waitingStage(r: WaitingRow, b: Brief): HTMLElement {
     h("p", { class: "td-why" }, r.person ? `Waiting on ${r.person}${since}.` : `Waiting${since}. To name the person, start the title with "Waiting on Sam:".`),
     draftBox(r.nudge, "A nudge to send"),
     h("div", { class: "td-acts" },
-      actButton("Copy nudge", "n", () => void copyNudge(r.nudge), true),
-      i ? actButton("Mark done", "⌘↵", () => void markWaitingDone(r, b)) : ""),
+      actButton("Copy nudge", "n", "copy", () => void copyNudge(r.nudge), true),
+      i ? actButton("Mark done", "⌘↵", "done", () => void markWaitingDone(r, b)) : ""),
     ...(i ? stageBody(i, state.today.some((t) => t.issue_id === i.id)) : []));
 }
 
@@ -4535,8 +4552,8 @@ function issuePane(root: Issue): HTMLElement {
     h("div", { class: "menu" },
       link("Open in Linear ↗", i.url, "menu-link"),
       ...startItems(i, state.meta),
-      t ? h("button", { type: "button", onclick: () => void toggleToday(i.id) }, "Remove from Today") : "",
-      h("button", { type: "button", class: "menu-danger", onclick: (e: Event) => {
+      t ? h("button", { type: "button", ...explained("removeToday"), onclick: () => void toggleToday(i.id) }, "Remove from Today") : "",
+      h("button", { type: "button", class: "menu-danger", ...explained("delete"), onclick: (e: Event) => {
         (e.currentTarget as HTMLElement).closest("details")?.removeAttribute("open");
         confirmDelete(i);
       } }, "Delete…")));
@@ -4545,12 +4562,13 @@ function issuePane(root: Issue): HTMLElement {
     h("div", { class: "td-top tl-meta" }, link(`${i.identifier} ↗`, i.url, "ident"),
       [i.client ?? i.project].filter(Boolean).map((x) => ` · ${x}`).join(""),
       state.slips?.slips[i.id] ? " · " : "", slipTag(state.slips?.slips[i.id]), blockerTag(i),
-      h("button", { type: "button", class: "td-open", "data-pane": "linear", onclick: () => openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
+      issueExplainMenu(i),
+      h("button", { type: "button", class: "td-open", "data-pane": "linear", ...explained("open"), onclick: () => openUrl(i.url) }, "Open in Linear", h("kbd", {}, "o"))),
     titleField(i, "h3"),
     h("div", { class: "tl-pane-acts" },
-      isOpen(i) ? h("button", { type: "button", class: "primary td-btn small-btn", onclick: () => void completeIssue(i) },
+      isOpen(i) ? h("button", { type: "button", class: "primary td-btn small-btn", ...explained("done"), onclick: () => void completeIssue(i) },
         "Mark done", h("kbd", {}, "⌘↵")) : "",
-      t ? blockControls(t, todayBrief() ? planPick(todayBrief()!, i)?.minutes ?? null : null) : mine ? h("button", { type: "button", class: "ghost small-btn", title: "Star it for Today (then you can block time for it)",
+      t ? blockControls(t, todayBrief() ? planPick(todayBrief()!, i)?.minutes ?? null : null) : mine ? h("button", { type: "button", class: "ghost small-btn", ...explained("addToday"), title: "Star it for Today (then you can block time for it)",
         onclick: () => void toggleToday(i.id) }, "☆ Add to Today") : "",
       h("span", { class: "tl-actions" }, more, startPopover(i))),
     h("div", { class: "tl-fields" }, ...issueFields(i)),

@@ -653,6 +653,8 @@ Mine shows the client or project of each pull request: in a column when the grou
 
 Built on disclosure elements: Paper, Hairline border, 8px corners, 4px padding, the Menu shadow. Items are 6px × 10px with Shaded Paper on hover and their key shortcut right-aligned in a `kbd`. Destructive items sit last, in Alarm Red, under a hairline. A group of items can have a heading: 12px Pencil at 600, not clickable ("Start an agent in" in an issue's ⋯ menu, over the agent tools A to Z). ↑ and ↓ move in an open menu, ↵ picks and esc closes it; then the focus goes back to the menu's button. The list behind the menu does not move.
 
+The **? menu** of a card and of an issue explains it: a 14px heading, one Pencil line on what it is, then a row for each button that it has now, with its key. The main action is first, and "in ⋯" marks an action of the ⋯ menu. It is as wide as the card, and a short card grows while it is open.
+
 ### Toasts
 
 Inverted: Ink background with the desk color as text, 8px corners, 13px, bottom center. After an action, the toast carries an **Undo** ghost button with its shortcut (⌘Z). Errors use Alarm Red and stay until you close them with **×**; the same error again takes the place of the first. A toast that closes while it has the focus gives it to the selected row.

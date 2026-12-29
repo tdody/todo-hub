@@ -1811,6 +1811,19 @@ details.more[open] > summary { margin-bottom: 10px; }
 .pane-menu .menu .menu-link { display: block; padding: 6px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 13px; }
 .pane-menu .menu .menu-link:hover { background: var(--surface-2); }
 .pane-menu .menu .menu-head, .pick-head { padding: 6px 10px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* The ? menu spans the card, under the line that holds its button. */
+.card-meta, .td-top { position: relative; }
+.drop-menu.explain-menu { position: static; }
+.td-top .explain-menu { margin-left: auto; }
+.explain-menu + .td-open { margin-left: 0; }
+.explain-menu .menu { left: 0; min-width: 0; padding: 12px 14px; font-size: 13px; line-height: 1.4; color: var(--ink); cursor: default; }
+.explain-menu h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.explain-menu p { margin: 0 0 8px; color: var(--muted); }
+.explain-menu dl { margin: 0; }
+.explain-menu dl > div { display: grid; grid-template-columns: 124px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.explain-menu dt { font-weight: 600; }
+.explain-menu dt kbd { margin-left: 6px; }
+.explain-menu dd { margin: 0; }
 .block-pop { gap: 8px; padding: 10px; min-width: 200px; }
 .block-pop label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .drop-menu .menu.block-pop button.primary { justify-content: center; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }

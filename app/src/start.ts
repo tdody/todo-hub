@@ -7,6 +7,7 @@
 // periscope or Claude Code, a repo of the PR and the review prompt, and Start checks the PR out there. Open in
 // periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it. Periscope's toast has
 // Show, which brings periscope to the front with that Claude selected.
+import { explained } from "./explain-text";
 import { api } from "./api";
 import type { ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
 import { copyText, h } from "./dom";
@@ -123,7 +124,7 @@ export function startItems(i: Issue, meta: Meta | null): HTMLElement[] {
     type: "button", "aria-label": `Start in ${name}`, ...(key === "periscope" ? { "data-pane": "periscope" } : {}),
     onclick: (e: Event) => { closeMenu(e); void (key === "claude-desktop" ? openChat(i) : openFor(i, key)); },
   }, name, key === "periscope" ? h("kbd", {}, "p") : ""));
-  return items.length ? [h("div", { class: "menu-head", "aria-hidden": "true" }, "Start an agent in"), ...items] : [];
+  return items.length ? [h("div", { class: "menu-head", "aria-hidden": "true", ...explained("start") }, "Start an agent in"), ...items] : [];
 }
 
 async function openChat(i: Issue) {
