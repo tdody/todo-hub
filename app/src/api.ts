@@ -939,6 +939,7 @@ async function info(): Promise<BackendInfo> {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  await waitForBackend().catch(() => undefined);      // the first page asks while the backend starts: it loads, it did not fail
   const b = await info();
   const resp = await fetch(b.url + path, {
     method,
@@ -987,13 +988,19 @@ export async function linearImage(url: string): Promise<string> {
   });
 }
 
-/** Wait for the backend to answer, for up to ~15 seconds after launch. */
-export async function waitForBackend(): Promise<void> {
+/** The backend answered after launch. */
+export let backendUp = false;
+let started: Promise<void> | null = null;
+
+/** Wait for the backend to answer, for up to ~15 seconds after launch. Everyone waits for the same start. */
+export const waitForBackend = (): Promise<void> => started ??= untilUp();
+
+async function untilUp(): Promise<void> {
   const b = await info();
   for (let i = 0; i < 60; i++) {
     try {
       const r = await fetch(b.url + "/api/health");
-      if (r.ok) return;
+      if (r.ok) { backendUp = true; return; }
     } catch {
       if (demoUrl) return leaveDemo();        // it answered before this page used it, so it has stopped
       /* else not up yet */
@@ -1019,8 +1026,9 @@ export const api = {
     call<{ changes: PresetValue[]; same: number; notes: string[] }>("POST", "/api/settings/preset", { preset, apply }),
   undoPreset: () => call<{ ok: boolean }>("POST", "/api/settings/preset/undo"),
   problemReport: () => call<{ text: string; names: string[] }>("GET", "/api/problem-report"),
-  /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored. */
-  count: (event: UsageEvent) => void call("POST", "/api/usage", { event }).catch(() => undefined),
+  /** Count one use of a page, an action or a key, on this Mac only. Nothing waits for it, and its error is ignored.
+   *  Before the backend is up it counts nothing: start() then counts the page that shows. */
+  count: (event: UsageEvent) => { if (backendUp) void call("POST", "/api/usage", { event }).catch(() => undefined); },
   meta: (refresh = false) => call<Meta>("GET", `/api/meta${refresh ? "?refresh=true" : ""}`),
   /** The open project with this name, added to the team in Linear when there is none. */
   createProject: (name: string) => call<{ id: string; name: string }>("POST", "/api/projects", { name }),

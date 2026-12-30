@@ -1,4 +1,4 @@
-import { api, ApiError, isOff, leaveDemo, needsSetup, startDemo, waitForBackend } from "./api";
+import { api, ApiError, backendUp, isOff, leaveDemo, needsSetup, startDemo, waitForBackend } from "./api";
 import { demoUrl } from "./demo";
 import { copyText, h, link, listWords, loadPref, modal, openUrl, pageHead, savePref, svg } from "./dom";
 import type { Child } from "./dom";
@@ -447,8 +447,6 @@ async function refresh(all = false, meta: "keep" | "reload" | "force" = "keep") 
   briefReminders(freshData);
   if (!editing()) render({ ifChanged: true });
 }
-
-let backendUp = false;
 
 /** "Try again" in an error banner: read everything again. */
 function tryAgain(): HTMLElement {
@@ -6272,7 +6270,6 @@ async function start() {
     render();
     return;
   }
-  backendUp = true;
   // Before the slow reads below: a page picked during them has its own count.
   countPage();
   api.count(`theme_${currentTheme()}`);
@@ -6284,7 +6281,6 @@ async function start() {
     void showSetup(app, setup);
     return;
   }
-  invalidateInsights();          // a kept Insights tab loaded before the backend answered
   // Daylight theme: a location from config.toml, if set; otherwise it stays on the time zone.
   onDaylightPhase(() => renderHeader());
   // The sweep's schedule (for "next 12pm"), and Settings → Linear for the Inbox cards.
