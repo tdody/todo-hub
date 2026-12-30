@@ -10,7 +10,7 @@ import { clockText, daylightLocation, setDaylightLocation, sunTimes } from "./da
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { localToday } from "./issues";
 import { clock, hourLabel, num, usd } from "./locale";
-import { agentTools } from "./start";
+import { agentTools, isDesktopTool } from "./start";
 import { exportPreset, importPreset } from "./preset";
 import { reportButton } from "./report";
 import { lockIcon, membersText } from "./teams";
@@ -1284,7 +1284,7 @@ function toolsSection(ctx: SettingsCtx): HTMLElement {
   if (!meta) return card("tools", "Agent tools", hint, "", h("p", { class: "set-sub" }, "Loading…"));
   return card("tools", "Agent tools", hint, "",
     h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0)
-      .filter((t) => data!.sides.dev_tools || t.key.endsWith("-desktop")).map((t) =>       // You → Dev tools
+      .filter((t) => data!.sides.dev_tools || isDesktopTool(t.key)).map((t) =>       // You → Dev tools
       h("div", { class: `set-tool${t.on ? "" : " off"}` }, toolIcon(t.on),
         h("div", {}, h("div", { class: "set-src-name" }, t.name), h("div", { class: "set-sub" }, t.on ? `On · ${t.shows}` : t.off)),
         h("span", { class: "set-sub" }, t.on ? t.prompts : "")))),

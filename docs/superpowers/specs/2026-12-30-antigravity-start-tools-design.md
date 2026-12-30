@@ -10,7 +10,7 @@ An issue's **⋯** menu can start the work in Antigravity CLI (`agy` in a termin
 
 - The menu lists, A to Z: Antigravity CLI, Antigravity Desktop, Claude Code, Claude Desktop, Cursor, periscope. A tool shows only when it is installed. Antigravity CLI also needs a repo in **Settings → Repos and prompts**.
 - **Antigravity CLI** works like Claude Code: the popover has Repo, Branch and Prompt (the code prompt). **Start** makes or reuses the worktree and opens a terminal, where `agy` gets the prompt.
-- **Antigravity Desktop** has no popover. TodoHub copies the chat prompt and opens the app. The user picks the project there, pastes the prompt and sends it.
+- **Antigravity Desktop** has no popover. TodoHub copies the chat prompt and opens the app. The user picks the project there, pastes the prompt and sends it. The menu item says that it copies the prompt.
 - **Settings → Agent tools** has a row for each.
 - A start moves the issue to In Progress with **Undo**, as in each other tool.
 
@@ -31,8 +31,8 @@ The name is Antigravity Desktop because "Antigravity" alone is already the CLI a
 ## Backend
 
 1. New `antigravity.py`:
-   - `is_installed()` and `copy_and_open(prompt)` for the app (`com.google.antigravity`): `pbcopy`, then `open -b`. The copy is on the server because WebKit can refuse a copy after a request.
-   - `start_command(agy, worktree, prompt)`: `[agy, "--settings", '{"trustedWorkspaces": ["<worktree>"]}', "--prompt-interactive=<prompt>"]`. The `=` keeps a prompt that starts with `-` a prompt.
+   - `is_desktop_installed()` and `copy_and_open(prompt)` for the app (`com.google.antigravity`): `pbcopy`, then `open -b`. The copy is on the server because WebKit can refuse a copy after a request.
+   - `start_command(agy, worktree, branch, prompt)`: `[agy, "--settings", '{"trustedWorkspaces": ["<worktree>"]}', "--prompt-interactive=<prompt>"]`. The `=` keeps a prompt that starts with `-` a prompt. On `pr-<N>`, the branch that Review makes, it leaves out `--settings`: the code can be a fork's, so `agy` asks the user.
 2. `api.py`:
    - `meta` gets `antigravity_cli` (`agents.find_agy`) and `antigravity_desktop`, read at the same time as `cursor`.
    - `POST /api/issues/{id}/antigravity-cli`: the steps of the Cursor route, but it opens a start script with `claude_code.write_script` and `open_script`. The popover asks the Claude Code route for its options, as Cursor does.

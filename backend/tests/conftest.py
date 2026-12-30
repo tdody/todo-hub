@@ -28,7 +28,7 @@ def no_desktop_apps(monkeypatch):
     monkeypatch.setattr(claude_code, "find_in_login_shell", lambda: None)
     monkeypatch.setattr(claude_desktop, "is_installed", lambda: False)
     monkeypatch.setattr(cursor, "is_installed", lambda: False)
-    monkeypatch.setattr(antigravity, "is_installed", lambda: False)
+    monkeypatch.setattr(antigravity, "is_desktop_installed", lambda: False)
 
 
 @pytest.fixture(autouse=True)

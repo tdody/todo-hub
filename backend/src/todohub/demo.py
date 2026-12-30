@@ -285,7 +285,7 @@ def create_demo_app(folder: Path):
     claude_code.auth_status = lambda settings: {"loggedIn": True}
     agents.check_antigravity_status = lambda *_, **__: {"installed": False, "ready": False, "path": None, "detail": "Not in the demo", "sources": {}}
     agents.source_status = lambda settings: agents.check_claude_status(settings)["sources"]
-    claude_desktop.is_installed = cursor.is_installed = antigravity.is_installed = lambda: False
+    claude_desktop.is_installed = cursor.is_installed = antigravity.is_desktop_installed = lambda: False
     agents.find_agy = lambda settings: None
     api.gh_state = lambda settings: "ok"
     hours.SESSIONS = folder / "sessions"

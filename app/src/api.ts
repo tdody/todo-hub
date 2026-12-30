@@ -630,9 +630,9 @@ export interface PeriscopePr {
 /** Settings → Repos and prompts. */
 export interface StartSettings {
   repos: { repo: string; label: string }[];   // absolute top folders; the label shows ~
-  code_prompt: string;                        // Start in periscope and Start in Claude Code
+  code_prompt: string;                        // a start in periscope or in a worktree
   review_prompt: string;                      // Review in To review, and Start in periscope for a review ticket's PR
-  chat_prompt: string;                        // Start in Claude Desktop and Antigravity Desktop
+  chat_prompt: string;                        // a start in a desktop app
   periscope_url: string;                      // where periscope listens; "": off
   session_comment: boolean;                   // Start in periscope and Start in Claude Code add a comment to the issue
   default_code_prompt: string;
@@ -653,7 +653,7 @@ export interface AgentRow {
   agent: AgentProvider;
 }
 
-/** Start in periscope and Start in Claude Code: what the popover shows first. Only periscope sends the Agent row. */
+/** A start in periscope or in a worktree: what the popover shows first. Only periscope sends the Agent row. */
 export interface StartOptions extends Partial<AgentRow> {
   repos: { repo: string; label: string }[];   // periscope's repos, or the Settings repos
   repo: string | null;                          // the one to select first
@@ -708,7 +708,7 @@ export interface ClaudeCodeStart {
   warnings: string[];                           // a fetch that failed, no origin/HEAD, a comment Linear refused; usually empty
 }
 
-/** Start in Cursor: the worktree that Cursor opened. */
+/** The worktree that a start opened. */
 export type WorktreeStart = Omit<ClaudeCodeStart, "session_id">;
 
 export interface RateCell {
@@ -1066,12 +1066,8 @@ export const api = {
   periscopeClaudes: () => call<PeriscopeClaude[]>("GET", "/api/periscope/claudes"),
   claudeCodeOptions: (issueId: string) =>
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/claude-code`),
-  startInClaudeCode: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
-    call<ClaudeCodeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-code`, body),
-  startInCursor: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
-    call<WorktreeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
-  startInAntigravityCli: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
-    call<WorktreeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/antigravity-cli`, body),
+  startInWorktree: (issueId: string, target: Exclude<StartTarget, "periscope">, body: { repo: string; branch: string; prompt: string }) =>
+    call<WorktreeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/${target}`, body),
   startInDesktop: (issueId: string, tool: DesktopTool) =>
     call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/${tool}`),
   recaps: () => call<Recap[]>("GET", "/api/recaps"),

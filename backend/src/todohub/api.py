@@ -519,7 +519,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()
-                cache["antigravity_desktop"] = antigravity.is_installed()
+                cache["antigravity_desktop"] = antigravity.is_desktop_installed()
                 db.set_meta("teams", cache["teams"])
                 db.set_meta("viewer_name", cache["meta"].viewer_name)
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
@@ -1084,30 +1084,28 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             cache["meta"] = None                     # the team data is read again, with the new key
         return setup_state()
 
+    def run_in_terminal(name: str, folder: str, command: list[str]) -> None:
+        """Run ``command`` in ``folder``, in a terminal. A StartError becomes a 502 with its text."""
+        claude_code.open_script(claude_code.write_script(settings.home / "start", name, folder, command))
+
     @app.post("/api/setup/claude-login", dependencies=auth)
     def claude_login() -> dict:
         """Open Terminal with Claude Code's sign-in. The setup reads the result with Check again."""
         claude = claude_code.find_claude(settings) or settings.claude_path
-        script = claude_code.write_script(settings.home / "start", "claude-login", str(Path.home()),
-                                          [claude, "auth", "login"])
-        claude_code.open_script(script)              # a StartError becomes a 502 with its text
+        run_in_terminal("claude-login", str(Path.home()), [claude, "auth", "login"])
         return {"ok": True}
 
     @app.post("/api/setup/claude-install", dependencies=auth)
     def claude_install() -> dict:
         """Open Terminal with the install of Claude Code, then its sign-in. The setup reads the result with Check again."""
-        script = claude_code.write_script(settings.home / "start", "claude-install", str(Path.home()),
-                                          claude_code.install_command())
-        claude_code.open_script(script)              # a StartError becomes a 502 with its text
+        run_in_terminal("claude-install", str(Path.home()), claude_code.install_command())
         return {"ok": True}
 
     @app.post("/api/setup/agy-login", dependencies=auth)
     def agy_login() -> dict:
         """Open Terminal with Antigravity's sign-in. Settings and Setup read the result on Recheck / Check again."""
         agy = agents.find_agy(settings) or agents._resolve_agy_path(settings)
-        script = claude_code.write_script(settings.home / "start", "agy-login", str(Path.home()),
-                                          [agy, "login"])
-        claude_code.open_script(script)              # a StartError becomes a 502 with its text
+        run_in_terminal("agy-login", str(Path.home()), [agy, "login"])
         return {"ok": True}
 
     @app.put("/api/settings/slack-groups", dependencies=auth)
@@ -1157,9 +1155,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.put("/api/settings/prompts/{kind}", dependencies=auth)
     def set_prompt(kind: Literal["code", "review", "chat"], body: PromptIn) -> dict:
-        """Save the code prompt (periscope and Claude Code), the review prompt (Review in To review, and periscope for
-        a review ticket's PR) or the chat prompt (Claude Desktop). An empty prompt, or the default's text, follows the
-        default."""
+        """Save the code prompt (a start in periscope or in a worktree), the review prompt (Review in To review, and
+        periscope for a review ticket's PR) or the chat prompt (the desktop apps). An empty prompt, or the default's
+        text, follows the default."""
         prompt = body.prompt.strip()
         if kind == "chat" and prompt.startswith("/"):
             raise HTTPException(400, "The chat prompt cannot start with /.")    # Claude Desktop refuses that link
@@ -1289,7 +1287,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.post("/api/settings/repos", dependencies=auth)
     def add_repo(body: RepoIn) -> dict:
-        """Add the top folder of the git repo that ``path`` is in to Start in Claude Code's repos."""
+        """Add the top folder of the git repo that ``path`` is in to the repos that a start can use."""
         path = body.path.strip()
         top = claude_code.repo_top(path)
         if top is None:
@@ -2297,7 +2295,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         path, reused, warnings = worktree
         session_id = str(uuid.uuid4())
         command = claude_code.start_command(settings, name_claude(ident, title), session_id, prompt)
-        claude_code.open_script(claude_code.write_script(settings.home / "start", script_name, path, command))
+        run_in_terminal(script_name, path, command)
         return {"path": path, "reused": reused, "session_id": session_id, "warnings": warnings}
 
     def require_listed(repo: str) -> None:
@@ -2368,8 +2366,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         branch = listed_branch(body)
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         path, reused, warnings = claude_code.find_or_add_worktree(body.repo, branch)
-        claude_code.open_script(claude_code.write_script(
-            settings.home / "start", f"{issue['identifier']}-antigravity", path, antigravity.start_command(agy, path, body.prompt)))
+        run_in_terminal(f"{issue['identifier']}-antigravity", path, antigravity.start_command(agy, path, branch, body.prompt))
         remember_repo(db, issue, body.repo)
         return {"path": path, "reused": reused, "warnings": warnings}
 

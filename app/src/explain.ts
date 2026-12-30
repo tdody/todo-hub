@@ -4,7 +4,7 @@ import { ACTION_TEXT } from "./explain-text";
 import type { Action } from "./explain-text";
 
 /** A short card grows for its open menu: its pane scrolls, so it would cut the menu off. */
-function makeRoom(menu: HTMLDetailsElement) {
+export function makeRoom(menu: HTMLDetailsElement) {
   const pane = menu.closest<HTMLElement>(".ib-pane, .td-st, .tl-pane");
   if (!pane) return;
   pane.style.minHeight = "";

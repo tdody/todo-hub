@@ -5,15 +5,16 @@
 // the branch. Start in Cursor opens the same popover as Start in Claude Code: ↵ copies the prompt, then todo-hub
 // opens the worktree in Cursor's Agent window with the prompt. Start in Antigravity CLI opens it too, and todo-hub
 // starts agy in a terminal. Start in Claude Desktop opens a new chat with the chat prompt. Start in Antigravity
-// Desktop copies that prompt and opens the app.
-// Review's popover picks periscope or Claude Code, a repo of the PR and the review prompt, and Start checks the PR
-// out there. Open in periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it.
-// Periscope's toast has Show, which brings periscope to the front with that pane selected.
+// Desktop copies that prompt and opens the app. Review's popover picks periscope or Claude Code, a repo of the PR and
+// the review prompt, and Start checks the PR out there. Open in periscope, in Mine, opens the same popover on your PR's
+// branch when no Claude is on it. Periscope's toast has Show, which brings periscope to the front with that pane
+// selected.
 import { explained } from "./explain-text";
 import { api } from "./api";
-import type { AgentRow, AgentProvider, ClaudeCodeStart, DesktopTool, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget, WorktreeStart } from "./api";
+import type { AgentRow, AgentProvider, DesktopTool, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget, WorktreeStart } from "./api";
 import { copyText, h } from "./dom";
 import type { Child } from "./dom";
+import type { UsageEvent } from "./usage";
 import { when } from "./issues";
 
 export interface StartCtx {
@@ -51,6 +52,11 @@ interface Review extends Fields {
 interface MineStart { branch: string; started: (pid: string) => void }
 
 const TARGET_NAME: Record<StartTarget, string> = { periscope: "periscope", "claude-code": "Claude Code", cursor: "Cursor", "antigravity-cli": "Antigravity CLI" };
+const START_EVENT: Record<StartTarget | DesktopTool, UsageEvent> = {
+  periscope: "start_in_periscope", "claude-code": "start_in_claude_code", cursor: "start_in_cursor",
+  "antigravity-cli": "start_in_antigravity_cli", "claude-desktop": "start_in_claude_desktop",
+  "antigravity-desktop": "start_in_antigravity_desktop",
+};
 
 let ctx: StartCtx;
 let popover: Popover | null = null;         // an issue's
@@ -103,7 +109,10 @@ export interface AgentTool {
   off: string;
   shows: string;                        // where its start items are
   prompts: string;                      // the Settings prompts it uses
+  note?: string;                        // what the ⋯ menu says before the click
 }
+
+export const isDesktopTool = (key: AgentTool["key"]) => key === "claude-desktop" || key === "antigravity-desktop";
 
 /** The agent tools, A to Z, for the ⋯ menu and Settings. ``hasRepos``: Settings lists a repo. */
 export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
@@ -112,7 +121,7 @@ export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
     { key: "antigravity-cli", name: "Antigravity CLI", on: !!meta?.antigravity_cli && hasRepos,
       off: meta?.antigravity_cli ? `Installed. ${addRepo}` : "Not installed.", shows: "⋯ menu", prompts: "Code prompt" },
     { key: "antigravity-desktop", name: "Antigravity Desktop", on: !!meta?.antigravity_desktop, off: "Not installed.",
-      shows: "⋯ menu", prompts: "Chat prompt" },
+      shows: "⋯ menu", prompts: "Chat prompt", note: "copies the prompt" },
     { key: "claude-code", name: "Claude Code", on: hasRepos, off: addRepo, shows: "⋯ menu, Review",
       prompts: "Code and review prompts" },
     { key: "claude-desktop", name: "Claude Desktop", on: !!meta?.claude_desktop, off: "Not installed.", shows: "⋯ menu",
@@ -128,10 +137,10 @@ export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
 /** The ⋯ menu's start items that are on, under one heading. Each item's name for a screen reader is the whole action.
  *  p clicks Start in periscope through paneKey (data-pane="periscope"). */
 export function startItems(i: Issue, meta: Meta | null): HTMLElement[] {
-  const items = agentTools(meta, !!meta?.claude_code).filter((t) => t.on).map(({ key, name }) => h("button", {
-    type: "button", "aria-label": `Start in ${name}`, ...(key === "periscope" ? { "data-pane": "periscope" } : {}),
-    onclick: (e: Event) => { closeMenu(e); void (key === "claude-desktop" || key === "antigravity-desktop" ? openDesktop(i, key, name) : openFor(i, key)); },
-  }, name, key === "periscope" ? h("kbd", {}, "p") : ""));
+  const items = agentTools(meta, !!meta?.claude_code).filter((t) => t.on).map(({ key, name, note }) => h("button", {
+    type: "button", "aria-label": `Start in ${name}${note ? `, ${note}` : ""}`, ...(key === "periscope" ? { "data-pane": "periscope" } : {}),
+    onclick: (e: Event) => { closeMenu(e); void (isDesktopTool(key) ? openDesktop(i, key, name) : openFor(i, key)); },
+  }, name, note ? h("span", { class: "muted small" }, note) : "", key === "periscope" ? h("kbd", {}, "p") : ""));
   return items.length ? [h("div", { class: "menu-head", "aria-hidden": "true", ...explained("start") }, "Start an agent in"), ...items] : [];
 }
 
@@ -141,7 +150,7 @@ async function openDesktop(i: Issue, tool: DesktopTool, name: string) {
   runningStarts.add(key);
   try {
     await api.startInDesktop(i.id, tool);
-    api.count(tool === "claude-desktop" ? "start_in_claude_desktop" : "start_in_antigravity_desktop");
+    api.count(START_EVENT[tool]);
     ctx.toast(tool === "claude-desktop" ? `Opened a chat for ${i.identifier} in ${name}`
       : `Opened ${name}. The prompt for ${i.identifier} is copied: pick the project, then paste it.`);
     ctx.markStarted(i);
@@ -187,7 +196,7 @@ function canStart(p: Popover): boolean {
   return p.resume || (!!p.repo && (p.pr !== null || !!p.branch.trim()) && !!p.prompt.trim());
 }
 
-type StartResult = PeriscopeStart | ClaudeCodeStart | WorktreeStart;
+type StartResult = PeriscopeStart | WorktreeStart;
 
 /** Run ``request`` as ``p``'s start in ``target`` for ``subject`` (an issue's ID or a PR's URL). The popover can be
  *  closed, or opened again, while it runs: ``openNow`` gives the one that is open for this start, if any. ``what``
@@ -234,13 +243,10 @@ async function start(i: Issue) {
   }
   const started = await runStart(p, target, i.id, () => (popover?.issueId === i.id && popover.target === target ? popover : null),
     i.identifier, () => (session ? api.resumeInPeriscope(i.id, { session_id: session.id })
-      : target === "claude-code" ? api.startInClaudeCode(i.id, body)
-      : target === "cursor" ? api.startInCursor(i.id, body)
-      : target === "antigravity-cli" ? api.startInAntigravityCli(i.id, body)
+      : target !== "periscope" ? api.startInWorktree(i.id, target, body)
       : api.startInPeriscope(i.id, { agent: agent!, picked: agent !== p.options?.agent, ...(pr ? { repo, prompt, pr: pr.number } : body) })));
   if (!started) return;
-  api.count(session ? "resume_in_periscope" : target === "claude-code" ? "start_in_claude_code"
-    : target === "cursor" ? "start_in_cursor" : target === "antigravity-cli" ? "start_in_antigravity_cli" : "start_in_periscope");
+  api.count(session ? "resume_in_periscope" : START_EVENT[target]);
   ctx.markStarted(i);
 }
 
