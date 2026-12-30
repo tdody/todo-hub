@@ -46,7 +46,7 @@ import { byPerson, waitedDays, waitingRows } from "./waiting";
 import type { WaitingRow } from "./waiting";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, resetMissingLogos, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
-import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
+import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, startMove, when } from "./issues";
 import { clock, hourLabel, setLocale } from "./locale";
 import { backFromSub, backLine, detailBody, details, focusSelectedRow, keepSub, loadDetail, PANE_KEYS, paneKey, paneView, postToUndoIn, rebuildKeepingPane,
   isSubOpen, setDescription, setupPane, titleField } from "./pane";
@@ -3192,6 +3192,19 @@ async function completeIssue(i: Issue) {
   await editIssue(i, { state_id: done.id }, true, "mark_done");
 }
 
+/** An agent started on ``i``: move it to In Progress (startMove) in Linear, with undo. */
+async function markStarted(i: Issue) {
+  try {
+    await loadIssues();              // the Inbox does not read them, so the status here can be old
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  const move = startMove(i.id, state.issues, state.meta?.states ?? [], linearChoices().waiting_state);
+  if (move) await editIssue(move.issue, { state_id: move.to.id }, true, "start_sets_status");
+  else if (!editing()) render({ ifChanged: true });
+}
+
 /** Split Today into open items and the rest. Only meaningful once the open issues have loaded. */
 function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
   const openIds = new Set(state.issues.filter(isOpen).map((i) => i.id));
@@ -5565,7 +5578,7 @@ function markOpened(id: string) {
 }
 
 setupPane({ render, markOpened, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afterPointer, doneStatus, todoStatus, state });
-setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   // 9 s, like Undo: time to click Show
+setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail, markStarted });   // 9 s, like Undo: time to click Show
 setupCalendar({
   render,
   toast: (m) => void toast(m),

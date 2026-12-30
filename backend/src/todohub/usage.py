@@ -55,7 +55,7 @@ EVENTS: dict[str, tuple[str, ...]] = {
     "Start an agent": (
         "start_in_periscope", "resume_in_periscope", "start_in_claude_code", "start_in_cursor",
         "start_in_claude_desktop", "review_in_periscope", "review_in_claude_code", "start_pull_in_periscope",
-        "show_in_periscope"),
+        "show_in_periscope", "start_sets_status"),
     "Themes": ("theme_system", "theme_light", "theme_dark", "theme_daylight", "key_theme"),
     "Settings": ("settings_you", "settings_appearance", "settings_agent", "settings_sources", "settings_linear",
                  "settings_schedule", "settings_notifications", "settings_tools", "settings_start"),
