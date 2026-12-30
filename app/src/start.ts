@@ -18,6 +18,7 @@ export interface StartCtx {
   render: () => void;
   toast: (message: string, action?: { label: string; run: () => void }) => void;
   fail: (e: unknown) => void;
+  markStarted: (i: Issue) => void;
 }
 
 interface Fields {
@@ -135,6 +136,7 @@ async function openChat(i: Issue) {
     await api.startInClaudeDesktop(i.id);
     api.count("start_in_claude_desktop");
     ctx.toast(`Opened a chat for ${i.identifier} in Claude Desktop`);
+    ctx.markStarted(i);
   } catch (e) {
     ctx.fail(e);
   } finally {
@@ -227,8 +229,10 @@ async function start(i: Issue) {
       : target === "claude-code" ? api.startInClaudeCode(i.id, body)
       : target === "cursor" ? api.startInCursor(i.id, body)
       : api.startInPeriscope(i.id, pr ? { repo, prompt, pr: pr.number } : body)));
-  if (started) api.count(session ? "resume_in_periscope" : target === "claude-code" ? "start_in_claude_code"
+  if (!started) return;
+  api.count(session ? "resume_in_periscope" : target === "claude-code" ? "start_in_claude_code"
     : target === "cursor" ? "start_in_cursor" : "start_in_periscope");
+  ctx.markStarted(i);
 }
 
 /** A start popover: its title, its fields, and ↵ (⌘↵ in the prompt) for ``run``. */

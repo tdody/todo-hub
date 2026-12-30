@@ -1,7 +1,7 @@
 // Small things the pages ask about an issue or a day: is it open, what's today, and how a due
 // date or a time reads.
-import type { Issue } from "./api";
-import { clock } from "./locale";
+import type { Issue, State } from "./api";
+import { clock } from "./locale.ts";
 
 /** Done, canceled or duplicate: off the open lists. */
 export function closedType(type: string): boolean {
@@ -10,6 +10,12 @@ export function closedType(type: string): boolean {
 
 export function isOpen(i: Issue): boolean {
   return !closedType(i.state.type);
+}
+
+/** The status a start moves ``i`` to: the first started one of ``states``, which are in Linear's order. None when
+ *  ``i`` is already started or closed. */
+export function startedStatus(i: Issue, states: State[]): State | undefined {
+  return isOpen(i) && i.state.type !== "started" ? states.find((s) => s.type === "started") : undefined;
 }
 
 /** The issue's project has its client label's name: the client's own project. */

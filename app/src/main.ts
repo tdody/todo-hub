@@ -46,7 +46,7 @@ import { byPerson, waitedDays, waitingRows } from "./waiting";
 import type { WaitingRow } from "./waiting";
 import { CATEGORIES, CATEGORY_NAME, categoryIcon, clientLogo, ensureLogos, groupMark, resetMissingLogos, taskAvatar } from "./avatars";
 import type { Category } from "./avatars";
-import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, when } from "./issues";
+import { closedType, dueLabel, isInOwnProject, isoDay, isOpen, localToday, startedStatus, when } from "./issues";
 import { clock, hourLabel, setLocale } from "./locale";
 import { backFromSub, backLine, detailBody, details, focusSelectedRow, keepSub, loadDetail, PANE_KEYS, paneKey, paneView, postToUndoIn, rebuildKeepingPane,
   isSubOpen, setDescription, setupPane, titleField } from "./pane";
@@ -3192,6 +3192,13 @@ async function completeIssue(i: Issue) {
   await editIssue(i, { state_id: done.id }, true, "mark_done");
 }
 
+/** An agent started on ``i``: move it to In Progress (startedStatus) in Linear, with undo. A teammate's issue stays. */
+function markStarted(i: Issue) {
+  const mine = state.issues.find((x) => x.id === i.id);       // the list can have a newer status than ``i``
+  const started = mine && startedStatus(mine, state.meta?.states ?? []);
+  if (started) void editIssue(mine, { state_id: started.id }, true, "start_sets_status");
+}
+
 /** Split Today into open items and the rest. Only meaningful once the open issues have loaded. */
 function todaySplit(): { open: TodayItem[]; gone: TodayItem[] } {
   const openIds = new Set(state.issues.filter(isOpen).map((i) => i.id));
@@ -5565,7 +5572,7 @@ function markOpened(id: string) {
 }
 
 setupPane({ render, markOpened, editIssue, offerUndo, canUndo, toast, fail, loadIssues, afterPointer, doneStatus, todoStatus, state });
-setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail });   // 9 s, like Undo: time to click Show
+setupStart({ render, toast: (m, a) => void toast(m, a, false, 9000), fail, markStarted });   // 9 s, like Undo: time to click Show
 setupCalendar({
   render,
   toast: (m) => void toast(m),
