@@ -118,7 +118,7 @@ gh_path = "gh"
 [app]
 port = 8765
 # Your work (Settings → You). client_side: the Client tab, the client balance and meeting prep; off, every issue is
-# in Internal. dev_tools: Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor.
+# in Internal. dev_tools: Pull requests, GitHub review cards, and Start in periscope, Claude Code, Cursor and Antigravity CLI.
 # hours: an estimate of your hours by client, from the prompts you type in Claude Code; off, TodoHub reads no session file.
 client_side = true
 dev_tools = true
@@ -146,9 +146,10 @@ def home() -> Path:
     return Path.home() / ".todohub"
 
 
-# Start in periscope and Start in Claude Code send the code prompt. Review in To review sends the review prompt, and
-# Start in periscope for a review ticket's PR. Start in Claude Desktop puts the chat prompt in a new chat. {identifier},
-# {title} and {url} become the issue's, and {pr} in the review prompt becomes the PR's URL.
+# A start in periscope or in a worktree sends the code prompt. Review in To review sends the review prompt, and
+# Start in periscope for a review ticket's PR. Start in Claude Desktop puts the chat prompt in a new chat, and
+# Start in Antigravity Desktop copies it. {identifier}, {title} and {url} become the issue's, and {pr} in the review
+# prompt becomes the PR's URL.
 DEFAULT_CODE_PROMPT = (
     "Read Linear ticket {identifier} ({url}) and its comments with the Linear tools. "
     "Sum up the ask, then propose a plan. Do not change code until I agree. "
@@ -232,7 +233,7 @@ class Settings:
     code_prompt: str = DEFAULT_CODE_PROMPT
     review_prompt: str = DEFAULT_REVIEW_PROMPT
     chat_prompt: str = DEFAULT_CHAT_PROMPT
-    repos: list[str] = field(default_factory=list)     # Start in Claude Code's repos: absolute top folders
+    repos: list[str] = field(default_factory=list)     # the repos that a start can use: absolute top folders
     session_comment: bool = True   # Settings → Repos and prompts: a start adds a comment to the issue
     source_prompts: dict[str, str] = field(default_factory=dict)   # Settings → Sources: a source's own prompt
     replaced_defaults: dict[str, str] = field(default_factory=dict)  # the default each prompt replaced, at its save

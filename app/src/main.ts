@@ -59,7 +59,7 @@ import { calendarHead, calendarKey, calendarView, countCalendarView, setupCalend
 import { drawMoons } from "./moons";
 import type { Moon } from "./moons";
 import type { Box as SkyBox, SkyDay } from "./sky";
-import { explainMenu } from "./explain";
+import { explainMenu, makeRoom } from "./explain";
 import { cardText, explained, ISSUE_TEXT } from "./explain-text";
 import type { Action } from "./explain-text";
 import { keyEvent } from "./usage";
@@ -4095,7 +4095,7 @@ function stageTop(i: Issue, note: Node | string): HTMLElement {
 
 function stageBody(i: Issue, onToday: boolean): Node[] {
   loadDetail(i.id);
-  const more = h("details", { class: "drop-menu pane-menu" },
+  const more = h("details", { class: "drop-menu pane-menu", ontoggle: (e: Event) => makeRoom(e.currentTarget as HTMLDetailsElement) },
     h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions", "data-focus": `more-${i.id}` }, "⋯"),
     h("div", { class: "menu" },
       ...startItems(i, state.meta),
@@ -4558,7 +4558,7 @@ function issuePane(root: Issue): HTMLElement {
   const t = state.today.find((x) => x.issue_id === i.id);
   const mine = state.issues.some((x) => x.id === i.id);       // Today holds your open issues only
   loadDetail(i.id);
-  const more = h("details", { class: "drop-menu pane-menu" },
+  const more = h("details", { class: "drop-menu pane-menu", ontoggle: (e: Event) => makeRoom(e.currentTarget as HTMLDetailsElement) },
     h("summary", { class: "ghost-btn small-btn icon-more", title: "More", "aria-label": "More actions", "data-focus": `more-${i.id}` }, "⋯"),
     h("div", { class: "menu" },
       link("Open in Linear ↗", i.url, "menu-link"),

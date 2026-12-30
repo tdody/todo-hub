@@ -333,6 +333,8 @@ export interface Meta {
   claude_code: boolean;           // Settings lists a repo: Start in Claude Code is on
   claude_desktop: boolean;        // Claude Desktop is installed: Start in Claude Desktop is on
   cursor: boolean;                // Cursor is installed: Start in Cursor is on when Settings also lists a repo
+  antigravity_cli: boolean;       // agy is installed: Start in Antigravity CLI is on when Settings also lists a repo
+  antigravity_desktop: boolean;   // the Antigravity app is installed: Start in Antigravity Desktop is on
   agent_short_name?: string;
 }
 
@@ -575,7 +577,7 @@ export interface Initiative {
 /** Settings → You → Your work. Internal (the issues with no client label) is always on. */
 export interface Sides {
   client_side: boolean;           // the Client tab, the client balance and meeting prep; off, every issue is Internal
-  dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor
+  dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code, Cursor and Antigravity CLI
   hours: boolean;                 // an estimate of your hours by client, and the hours step in Wrap my day
   weekly_checkin: boolean;        // draft a weekly check-in during the afternoon wrap-up (off by default)
   missions_initiative: string;    // Linear initiative name or id to group weekly check-in work by; "" = by project
@@ -628,9 +630,9 @@ export interface PeriscopePr {
 /** Settings → Repos and prompts. */
 export interface StartSettings {
   repos: { repo: string; label: string }[];   // absolute top folders; the label shows ~
-  code_prompt: string;                        // Start in periscope and Start in Claude Code
+  code_prompt: string;                        // a start in periscope or in a worktree
   review_prompt: string;                      // Review in To review, and Start in periscope for a review ticket's PR
-  chat_prompt: string;                        // Start in Claude Desktop
+  chat_prompt: string;                        // a start in a desktop app
   periscope_url: string;                      // where periscope listens; "": off
   session_comment: boolean;                   // Start in periscope and Start in Claude Code add a comment to the issue
   default_code_prompt: string;
@@ -651,7 +653,7 @@ export interface AgentRow {
   agent: AgentProvider;
 }
 
-/** Start in periscope and Start in Claude Code: what the popover shows first. Only periscope sends the Agent row. */
+/** A start in periscope or in a worktree: what the popover shows first. Only periscope sends the Agent row. */
 export interface StartOptions extends Partial<AgentRow> {
   repos: { repo: string; label: string }[];   // periscope's repos, or the Settings repos
   repo: string | null;                          // the one to select first
@@ -664,8 +666,11 @@ export interface StartOptions extends Partial<AgentRow> {
   session?: PeriscopeSession | null;            // periscope only: the issue's newest session, or null
 }
 
-/** Where a start popover sends the work: Claude in periscope or in Claude Code, or the worktree in Cursor. */
-export type StartTarget = "periscope" | "claude-code" | "cursor";
+/** Where a start popover sends the work: an agent in periscope, or the worktree in Claude Code, Cursor or Antigravity CLI. */
+export type StartTarget = "periscope" | "claude-code" | "cursor" | "antigravity-cli";
+
+/** An app that a start opens with no popover: Claude Desktop with the chat prompt in a new chat, Antigravity Desktop with it copied. */
+export type DesktopTool = "claude-desktop" | "antigravity-desktop";
 
 /** Review in To review: what its popover shows first. */
 export interface PullStartOptions {
@@ -703,8 +708,8 @@ export interface ClaudeCodeStart {
   warnings: string[];                           // a fetch that failed, no origin/HEAD, a comment Linear refused; usually empty
 }
 
-/** Start in Cursor: the worktree that Cursor opened. */
-export type CursorStart = Omit<ClaudeCodeStart, "session_id">;
+/** The worktree that a start opened. */
+export type WorktreeStart = Omit<ClaudeCodeStart, "session_id">;
 
 export interface RateCell {
   approved: number;
@@ -1061,12 +1066,10 @@ export const api = {
   periscopeClaudes: () => call<PeriscopeClaude[]>("GET", "/api/periscope/claudes"),
   claudeCodeOptions: (issueId: string) =>
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/claude-code`),
-  startInClaudeCode: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
-    call<ClaudeCodeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-code`, body),
-  startInCursor: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
-    call<CursorStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
-  startInClaudeDesktop: (issueId: string) =>
-    call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-desktop`),
+  startInWorktree: (issueId: string, target: Exclude<StartTarget, "periscope">, body: { repo: string; branch: string; prompt: string }) =>
+    call<WorktreeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/${target}`, body),
+  startInDesktop: (issueId: string, tool: DesktopTool) =>
+    call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/${tool}`),
   recaps: () => call<Recap[]>("GET", "/api/recaps"),
   setRecapDone: (meetingId: string, done: boolean) =>
     call<{ done: boolean }>("PUT", `/api/recaps/${encodeURIComponent(meetingId)}`, { done }),

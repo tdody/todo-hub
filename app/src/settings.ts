@@ -10,7 +10,7 @@ import { clockText, daylightLocation, setDaylightLocation, sunTimes } from "./da
 import { h, link, listWords, modal, pageHead, svg } from "./dom";
 import { localToday } from "./issues";
 import { clock, hourLabel, num, usd } from "./locale";
-import { agentTools } from "./start";
+import { agentTools, isDesktopTool } from "./start";
 import { exportPreset, importPreset } from "./preset";
 import { reportButton } from "./report";
 import { lockIcon, membersText } from "./teams";
@@ -331,7 +331,7 @@ function youSection(ctx: SettingsCtx): HTMLElement {
         h("span", { class: "set-sub" }, "Client target"),
         setSelect("sides", "Client target", sides.client_target, clientTargets(sides.client_target),
           (v) => setSides({ client_target: Number(v) }, Number(v) ? `Client target: ${v}%.` : "No client target."))) : "",
-      side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor"),
+      side("dev_tools", "Dev tools", "Pull requests, GitHub review cards, and Start in periscope, Claude Code, Cursor and Antigravity CLI"),
       side("hours", "Hours", "an estimate of your hours by client, and a question in Wrap my day. TodoHub reads the prompts you typed "
         + "in Claude Code's session files on this Mac; only matched Linear issue IDs are sent to Linear to look up each ticket, and prompt text stays on the Mac"),
       side("weekly_checkin", "Weekly check-in", "a weekly summary drafted by each afternoon wrap-up, shaped by your sides and grouped by a Linear initiative or by project"),
@@ -1284,7 +1284,7 @@ function toolsSection(ctx: SettingsCtx): HTMLElement {
   if (!meta) return card("tools", "Agent tools", hint, "", h("p", { class: "set-sub" }, "Loading…"));
   return card("tools", "Agent tools", hint, "",
     h("div", { class: "set-tool-list" }, ...agentTools(meta, data!.start.repos.length > 0)
-      .filter((t) => data!.sides.dev_tools || t.key === "claude-desktop").map((t) =>       // You → Dev tools
+      .filter((t) => data!.sides.dev_tools || isDesktopTool(t.key)).map((t) =>       // You → Dev tools
       h("div", { class: `set-tool${t.on ? "" : " off"}` }, toolIcon(t.on),
         h("div", {}, h("div", { class: "set-src-name" }, t.name), h("div", { class: "set-sub" }, t.on ? `On · ${t.shows}` : t.off)),
         h("span", { class: "set-sub" }, t.on ? t.prompts : "")))),

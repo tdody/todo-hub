@@ -187,7 +187,7 @@ function steps(): Step[] {
   });
   if (settings.sides.dev_tools) list.push({
     id: "repos", name: "Repos", short: "Repos", need: false, mark: settings.start.repos.length ? "ok" : "later",
-    why: "Start in Claude Code and Start in Cursor work in a new worktree next to a repo that you list here.",
+    why: "An agent works in a new worktree next to a repo that you list here.",
     status: settings.start.repos.length ? `${settings.start.repos.length} ${settings.start.repos.length > 1 ? "repos" : "repo"} in the list.` : "No repo yet. Only the coding agents need one.",
     body: reposBody, save: saveRepo,
   });

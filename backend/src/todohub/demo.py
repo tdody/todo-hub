@@ -262,7 +262,7 @@ def create_demo_app(folder: Path):
     os.environ["TODOHUB_HOME"] = str(folder)
     os.environ["LINEAR_API_KEY"] = "demo"
     keyring.set_keyring(fail.Keyring())          # your keys stay in the Keychain, unread
-    from . import agents, api, claude_code, claude_desktop, cursor, hours, pulls, stats
+    from . import agents, antigravity, api, claude_code, claude_desktop, cursor, hours, pulls, stats
     from .config import load_settings, write_overrides
     from .db import DB
 
@@ -285,7 +285,8 @@ def create_demo_app(folder: Path):
     claude_code.auth_status = lambda settings: {"loggedIn": True}
     agents.check_antigravity_status = lambda *_, **__: {"installed": False, "ready": False, "path": None, "detail": "Not in the demo", "sources": {}}
     agents.source_status = lambda settings: agents.check_claude_status(settings)["sources"]
-    claude_desktop.is_installed = cursor.is_installed = lambda: False
+    claude_desktop.is_installed = cursor.is_installed = antigravity.is_desktop_installed = lambda: False
+    agents.find_agy = lambda settings: None
     api.gh_state = lambda settings: "ok"
     hours.SESSIONS = folder / "sessions"
 

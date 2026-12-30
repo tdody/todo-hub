@@ -2587,8 +2587,8 @@ tr.pr-row:hover .pr-hide, tr.pr-row.sel .pr-hide, tr.pr-row:focus-within .pr-hid
 @container (max-width: 580px) { .prs .dgrid { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .pr-table td.x .i, .fold-b .i, .pr-table tr.sec-h .sec-b > .i { transition: none; } }
 
-/* Start in periscope and Start in Claude Code: the popover under the reading pane's ⋯ row (Popover shadow,
-   12px corners). The row places it: right edge at the ⋯, and no wider than the row, so the pane never clips it. */
+/* The start popover, under the reading pane's ⋯ row (Popover shadow, 12px corners). The row places it: right edge at
+   the ⋯, and no wider than the row, so the pane never clips it. */
 .tl-fields { position: relative; }
 .start-pop {
   position: absolute; top: 100%; right: 0; z-index: 6; width: min(440px, 100%);
