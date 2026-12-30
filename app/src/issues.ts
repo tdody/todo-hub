@@ -12,10 +12,13 @@ export function isOpen(i: Issue): boolean {
   return !closedType(i.state.type);
 }
 
-/** The status a start moves ``i`` to: the first started one of ``states``, which are in Linear's order. None when
- *  ``i`` is already started or closed. */
-export function startedStatus(i: Issue, states: State[]): State | undefined {
-  return isOpen(i) && i.state.type !== "started" ? states.find((s) => s.type === "started") : undefined;
+/** What a start changes: the issue ``id`` from ``mine``, and the status it moves to, the first started one of ``states``
+ *  (in Linear's order). None for a teammate's issue, for one that is started or closed, and when that status is the
+ *  ``waiting`` one. */
+export function startMove(id: string, mine: Issue[], states: State[], waiting: string): { issue: Issue; to: State } | undefined {
+  const issue = mine.find((i) => i.id === id && isOpen(i) && (i.state.type !== "started" || i.state.name === waiting));
+  const to = states.find((s) => s.type === "started");
+  return issue && to && to.name !== waiting ? { issue, to } : undefined;
 }
 
 /** The issue's project has its client label's name: the client's own project. */

@@ -32,7 +32,7 @@ export const ACTION_TEXT = {
   block: ["Puts time for this issue in your calendar."],
   addToday: ["Puts the issue on your Today list."],
   removeToday: ["Takes the issue off your Today list. It stays open."],
-  start: ["Opens the tool with a prompt for this issue, and moves the issue to In Progress."],
+  start: ["Opens the tool with a prompt for this issue. If the issue is yours and is not started, it moves to In Progress."],
   delete: ["Moves the issue to the trash of Linear, after you confirm."],
   open: ["Opens the issue in Linear."],
 } as const satisfies Record<string, readonly [text: string, key?: string]>;
