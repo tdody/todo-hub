@@ -4,7 +4,8 @@
 // review ticket, Start in periscope's popover selects one of its PRs, and periscope checks the PR out in place of
 // the branch. Start in Cursor opens the same popover as Start in Claude Code: ↵ copies the prompt, then todo-hub
 // opens the worktree in Cursor's Agent window with the prompt. Start in Antigravity CLI opens it too, and todo-hub
-// starts agy in a terminal. Start in Claude Desktop and Antigravity Desktop open a new chat with the chat prompt.
+// starts agy in a terminal. Start in Claude Desktop opens a new chat with the chat prompt. Start in Antigravity
+// Desktop copies that prompt and opens the app.
 // Review's popover picks periscope or Claude Code, a repo of the PR and the review prompt, and Start checks the PR
 // out there. Open in periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it.
 // Periscope's toast has Show, which brings periscope to the front with that pane selected.
@@ -129,19 +130,20 @@ export function agentTools(meta: Meta | null, hasRepos: boolean): AgentTool[] {
 export function startItems(i: Issue, meta: Meta | null): HTMLElement[] {
   const items = agentTools(meta, !!meta?.claude_code).filter((t) => t.on).map(({ key, name }) => h("button", {
     type: "button", "aria-label": `Start in ${name}`, ...(key === "periscope" ? { "data-pane": "periscope" } : {}),
-    onclick: (e: Event) => { closeMenu(e); void (key === "claude-desktop" || key === "antigravity-desktop" ? openChat(i, key, name) : openFor(i, key)); },
+    onclick: (e: Event) => { closeMenu(e); void (key === "claude-desktop" || key === "antigravity-desktop" ? openDesktop(i, key, name) : openFor(i, key)); },
   }, name, key === "periscope" ? h("kbd", {}, "p") : ""));
   return items.length ? [h("div", { class: "menu-head", "aria-hidden": "true", ...explained("start") }, "Start an agent in"), ...items] : [];
 }
 
-async function openChat(i: Issue, tool: DesktopTool, name: string) {
+async function openDesktop(i: Issue, tool: DesktopTool, name: string) {
   const key = `${tool}:${i.id}`;
   if (runningStarts.has(key)) return;
   runningStarts.add(key);
   try {
     await api.startInDesktop(i.id, tool);
     api.count(tool === "claude-desktop" ? "start_in_claude_desktop" : "start_in_antigravity_desktop");
-    ctx.toast(`Opened a chat for ${i.identifier} in ${name}`);
+    ctx.toast(tool === "claude-desktop" ? `Opened a chat for ${i.identifier} in ${name}`
+      : `Opened ${name}. The prompt for ${i.identifier} is copied: pick the project, then paste it.`);
     ctx.markStarted(i);
   } catch (e) {
     ctx.fail(e);

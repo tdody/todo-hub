@@ -2375,11 +2375,11 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     @app.post("/api/issues/{issue_id}/antigravity-desktop", dependencies=auth)
     def antigravity_desktop_start(issue_id: str) -> dict:
-        """Open a new Antigravity chat with the chat prompt, filled in for the issue."""
+        """Copy the chat prompt, filled in for the issue, and open Antigravity Desktop."""
         if not cache.get("antigravity_desktop"):
             raise HTTPException(404, "Antigravity Desktop is not installed.")
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
-        antigravity.open_chat(fill_prompt(settings.chat_prompt, issue))
+        antigravity.copy_and_open(fill_prompt(settings.chat_prompt, issue))
         return {"ok": True}
 
     # ---- Start in Claude Desktop --------------------------------------------------------------

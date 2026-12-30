@@ -147,8 +147,9 @@ def home() -> Path:
 
 
 # Start in periscope and Start in Claude Code send the code prompt. Review in To review sends the review prompt, and
-# Start in periscope for a review ticket's PR. Start in Claude Desktop and Antigravity Desktop put the chat prompt in a
-# new chat. {identifier}, {title} and {url} become the issue's, and {pr} in the review prompt becomes the PR's URL.
+# Start in periscope for a review ticket's PR. Start in Claude Desktop puts the chat prompt in a new chat, and
+# Start in Antigravity Desktop copies it. {identifier}, {title} and {url} become the issue's, and {pr} in the review
+# prompt becomes the PR's URL.
 DEFAULT_CODE_PROMPT = (
     "Read Linear ticket {identifier} ({url}) and its comments with the Linear tools. "
     "Sum up the ask, then propose a plan. Do not change code until I agree. "

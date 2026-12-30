@@ -33,29 +33,40 @@ def test_is_installed_asks_launch_services_for_the_app(monkeypatch):
     assert "'com.google.antigravity'" in ran[0][4]
 
 
-def test_open_chat_opens_the_encoded_link(monkeypatch):
+def test_a_desktop_open_copies_the_prompt_as_utf_8_then_opens_the_app(monkeypatch):
     ran = []
-    monkeypatch.setattr(subprocess, "run", lambda args, **kw: ran.append(args))
-    antigravity.open_chat("Read ENG-1 & fix #2?\nThanks")
-    assert ran == [["open", "antigravity://open?prompt=Read%20ENG-1%20%26%20fix%20%232%3F%0AThanks"]]
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: ran.append((cmd, kw)))
+    antigravity.copy_and_open("Read ENG-1 — café\nThanks")
+    [(copy, kw), (opened, _)] = ran
+    assert copy == ["pbcopy"] and opened == ["open", "-b", "com.google.antigravity"]
+    assert kw["input"] == "Read ENG-1 — café\nThanks".encode() and kw["env"]["LC_ALL"] == "en_US.UTF-8"
 
 
-def test_open_chat_failure(monkeypatch):
-    def fail(args, **kw):
-        raise subprocess.CalledProcessError(1, "open", stderr="no handler\n")
+@pytest.mark.parametrize(("fails", "error", "tried"), [
+    ("pbcopy", "Couldn't copy the prompt. Antigravity Desktop did not open.", ["pbcopy"]),
+    ("open", "Could not open Antigravity Desktop.", ["pbcopy", "open"]),
+])
+def test_a_desktop_open_that_fails_says_which_step(monkeypatch, fails, error, tried):
+    ran = []
 
-    monkeypatch.setattr(subprocess, "run", fail)
-    with pytest.raises(StartError, match="Could not open Antigravity Desktop."):
-        antigravity.open_chat("Read ENG-1.")
+    def run(cmd, **kw):
+        ran.append(cmd[0])
+        if cmd[0] == fails:
+            raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(StartError) as failure:
+        antigravity.copy_and_open("Read ENG-1.")
+    assert str(failure.value) == error and ran == tried
 
 
 @pytest.fixture
 def env(git_repo, monkeypatch):
-    """Both tools installed. ``scripts`` gets the text of each start script, ``chats`` each prompt for the app."""
-    scripts, chats = [], []
+    """Both tools installed. ``scripts`` gets the text of each start script, ``copied`` each prompt for the app."""
+    scripts, copied = [], []
     monkeypatch.setattr(agents, "find_agy", lambda settings: AGY)
     monkeypatch.setattr(antigravity, "is_installed", lambda: True)
-    monkeypatch.setattr(antigravity, "open_chat", chats.append)
+    monkeypatch.setattr(antigravity, "copy_and_open", copied.append)
     monkeypatch.setattr(claude_code, "open_script", lambda path: scripts.append(path.read_text()))
     settings = load_settings()
     settings.repos = [str(git_repo)]
@@ -63,7 +74,7 @@ def env(git_repo, monkeypatch):
     linear = FakeLinear()
     client = TestClient(create_app(settings, db, linear_factory=lambda: linear))
     client.get("/api/meta")
-    return SimpleNamespace(client=client, db=db, linear=linear, repo=git_repo, scripts=scripts, chats=chats,
+    return SimpleNamespace(client=client, db=db, linear=linear, repo=git_repo, scripts=scripts, copied=copied,
                            start={"repo": str(git_repo), "branch": " me/eng-1 ", "prompt": "Fix ENG-1; it's $HOME."})
 
 
@@ -90,10 +101,10 @@ def test_a_bad_repo_or_branch_is_a_400_and_opens_nothing(env, change, error):
     assert env.scripts == []
 
 
-def test_a_desktop_start_opens_a_chat_with_the_chat_prompt(env):
+def test_a_desktop_start_copies_the_chat_prompt(env):
     r = env.client.post("/api/issues/id-ENG-1/antigravity-desktop")
     assert r.status_code == 200 and r.json() == {"ok": True}
-    assert env.chats == [fill_prompt(DEFAULT_CHAT_PROMPT, make_issue("ENG-1", ""))]
+    assert env.copied == [fill_prompt(DEFAULT_CHAT_PROMPT, make_issue("ENG-1", ""))]
 
 
 def test_meta_and_the_routes_when_neither_is_installed(env, monkeypatch):
@@ -105,7 +116,7 @@ def test_meta_and_the_routes_when_neither_is_installed(env, monkeypatch):
     assert r.status_code == 404 and r.json() == {"error": "Antigravity CLI is not installed."}
     r = env.client.post("/api/issues/id-ENG-1/antigravity-desktop")
     assert r.status_code == 404 and r.json() == {"error": "Antigravity Desktop is not installed."}
-    assert (env.scripts, env.chats) == ([], [])
+    assert (env.scripts, env.copied) == ([], [])
 
 
 def test_meta_says_that_both_are_installed(env):

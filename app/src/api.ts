@@ -669,7 +669,7 @@ export interface StartOptions extends Partial<AgentRow> {
 /** Where a start popover sends the work: an agent in periscope, or the worktree in Claude Code, Cursor or Antigravity CLI. */
 export type StartTarget = "periscope" | "claude-code" | "cursor" | "antigravity-cli";
 
-/** An app where a start opens a chat with the chat prompt, with no popover. */
+/** An app that a start opens with no popover: Claude Desktop with the chat prompt in a new chat, Antigravity Desktop with it copied. */
 export type DesktopTool = "claude-desktop" | "antigravity-desktop";
 
 /** Review in To review: what its popover shows first. */
