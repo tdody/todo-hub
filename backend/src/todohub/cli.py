@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -248,7 +249,9 @@ def cmd_usage(args: argparse.Namespace) -> int:
 
 def cmd_demo(_: argparse.Namespace) -> int:
     print("If TodoHub is open already, quit it first: an open app only comes to the front.")
-    return subprocess.run(["open", "-a", "TodoHub", "--args", "--tab=demo"]).returncode
+    # PyInstaller's variables name this command's own unpacked folder, which goes away when the command ends.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("_PYI_")}
+    return subprocess.run(["open", "-a", "TodoHub", "--args", "--tab=demo"], env=env).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
