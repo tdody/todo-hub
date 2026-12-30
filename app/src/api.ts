@@ -333,6 +333,8 @@ export interface Meta {
   claude_code: boolean;           // Settings lists a repo: Start in Claude Code is on
   claude_desktop: boolean;        // Claude Desktop is installed: Start in Claude Desktop is on
   cursor: boolean;                // Cursor is installed: Start in Cursor is on when Settings also lists a repo
+  antigravity_cli: boolean;       // agy is installed: Start in Antigravity CLI is on when Settings also lists a repo
+  antigravity_desktop: boolean;   // the Antigravity app is installed: Start in Antigravity Desktop is on
   agent_short_name?: string;
 }
 
@@ -575,7 +577,7 @@ export interface Initiative {
 /** Settings → You → Your work. Internal (the issues with no client label) is always on. */
 export interface Sides {
   client_side: boolean;           // the Client tab, the client balance and meeting prep; off, every issue is Internal
-  dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code and Cursor
+  dev_tools: boolean;             // Pull requests, GitHub review cards, and Start in periscope, Claude Code, Cursor and Antigravity CLI
   hours: boolean;                 // an estimate of your hours by client, and the hours step in Wrap my day
   weekly_checkin: boolean;        // draft a weekly check-in during the afternoon wrap-up (off by default)
   missions_initiative: string;    // Linear initiative name or id to group weekly check-in work by; "" = by project
@@ -630,7 +632,7 @@ export interface StartSettings {
   repos: { repo: string; label: string }[];   // absolute top folders; the label shows ~
   code_prompt: string;                        // Start in periscope and Start in Claude Code
   review_prompt: string;                      // Review in To review, and Start in periscope for a review ticket's PR
-  chat_prompt: string;                        // Start in Claude Desktop
+  chat_prompt: string;                        // Start in Claude Desktop and Antigravity Desktop
   periscope_url: string;                      // where periscope listens; "": off
   session_comment: boolean;                   // Start in periscope and Start in Claude Code add a comment to the issue
   default_code_prompt: string;
@@ -664,8 +666,11 @@ export interface StartOptions extends Partial<AgentRow> {
   session?: PeriscopeSession | null;            // periscope only: the issue's newest session, or null
 }
 
-/** Where a start popover sends the work: Claude in periscope or in Claude Code, or the worktree in Cursor. */
-export type StartTarget = "periscope" | "claude-code" | "cursor";
+/** Where a start popover sends the work: an agent in periscope, or the worktree in Claude Code, Cursor or Antigravity CLI. */
+export type StartTarget = "periscope" | "claude-code" | "cursor" | "antigravity-cli";
+
+/** An app where a start opens a chat with the chat prompt, with no popover. */
+export type DesktopTool = "claude-desktop" | "antigravity-desktop";
 
 /** Review in To review: what its popover shows first. */
 export interface PullStartOptions {
@@ -704,7 +709,7 @@ export interface ClaudeCodeStart {
 }
 
 /** Start in Cursor: the worktree that Cursor opened. */
-export type CursorStart = Omit<ClaudeCodeStart, "session_id">;
+export type WorktreeStart = Omit<ClaudeCodeStart, "session_id">;
 
 export interface RateCell {
   approved: number;
@@ -1064,9 +1069,11 @@ export const api = {
   startInClaudeCode: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
     call<ClaudeCodeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-code`, body),
   startInCursor: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
-    call<CursorStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
-  startInClaudeDesktop: (issueId: string) =>
-    call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/claude-desktop`),
+    call<WorktreeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/cursor`, body),
+  startInAntigravityCli: (issueId: string, body: { repo: string; branch: string; prompt: string }) =>
+    call<WorktreeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/antigravity-cli`, body),
+  startInDesktop: (issueId: string, tool: DesktopTool) =>
+    call<{ ok: boolean }>("POST", `/api/issues/${encodeURIComponent(issueId)}/${tool}`),
   recaps: () => call<Recap[]>("GET", "/api/recaps"),
   setRecapDone: (meetingId: string, done: boolean) =>
     call<{ done: boolean }>("PUT", `/api/recaps/${encodeURIComponent(meetingId)}`, { done }),

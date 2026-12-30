@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import agents, calendar_block, connectors, demo, digest, handled, hours, mission_wrapup
 from . import capture as capture_mod
-from . import claude_code, claude_desktop, cursor, logos, mutes, places, preset, pulls, report, schedule, stats, summary, tools, usage
+from . import antigravity, claude_code, claude_desktop, cursor, logos, mutes, places, preset, pulls, report, schedule, stats, summary, tools, usage
 from .categories import CATEGORIES, categorize
 from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PROMPT, FOLLOWUP_DAYS_MAX,
                      LUNCH_MINUTES_MAX, DAYS_OFF_MAX, is_periscope_url,
@@ -519,6 +519,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
                 cache["at"] = time.time()
                 cache["claude_desktop"] = claude_desktop.is_installed()
                 cache["cursor"] = cursor.is_installed()
+                cache["antigravity_desktop"] = antigravity.is_installed()
                 db.set_meta("teams", cache["teams"])
                 db.set_meta("viewer_name", cache["meta"].viewer_name)
                 db.set_meta("client_labels", [l["name"] for l in cache["meta"].client_labels])
@@ -687,6 +688,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "claude_code": settings.claude_code_on,
             "claude_desktop": cache["claude_desktop"],
             "cursor": cache["cursor"],
+            "antigravity_cli": agents.find_agy(settings) is not None,
+            "antigravity_desktop": cache["antigravity_desktop"],
         }
 
     @app.get("/api/daylight", dependencies=auth)
@@ -2353,6 +2356,31 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         cursor.open_worktree(path, body.prompt)
         remember_repo(db, issue, body.repo)
         return {"path": path, "reused": reused, "warnings": warnings}
+
+    # ---- Start in Antigravity CLI and Antigravity Desktop ---------------------------------------
+    @app.post("/api/issues/{issue_id}/antigravity-cli", dependencies=claude_code_auth)
+    def antigravity_cli_start(issue_id: str, body: StartIn) -> dict:
+        """Find or make the worktree on the branch, then open a script that starts ``agy`` there with the prompt, then
+        remember the repo for the issue's project (or client). The popover asks the Claude Code route for its options."""
+        agy = agents.find_agy(settings)
+        if not agy:
+            raise HTTPException(404, "Antigravity CLI is not installed.")
+        branch = listed_branch(body)
+        issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
+        path, reused, warnings = claude_code.find_or_add_worktree(body.repo, branch)
+        claude_code.open_script(claude_code.write_script(
+            settings.home / "start", f"{issue['identifier']}-antigravity", path, antigravity.start_command(agy, path, body.prompt)))
+        remember_repo(db, issue, body.repo)
+        return {"path": path, "reused": reused, "warnings": warnings}
+
+    @app.post("/api/issues/{issue_id}/antigravity-desktop", dependencies=auth)
+    def antigravity_desktop_start(issue_id: str) -> dict:
+        """Open a new Antigravity chat with the chat prompt, filled in for the issue."""
+        if not cache.get("antigravity_desktop"):
+            raise HTTPException(404, "Antigravity Desktop is not installed.")
+        issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
+        antigravity.open_chat(fill_prompt(settings.chat_prompt, issue))
+        return {"ok": True}
 
     # ---- Start in Claude Desktop --------------------------------------------------------------
     def require_claude_desktop() -> None:

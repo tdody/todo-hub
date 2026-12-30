@@ -8,7 +8,7 @@ from todohub import claude_desktop, start
 from todohub.api import create_app
 from todohub.config import DEFAULT_CHAT_PROMPT, load_settings
 from todohub.db import DB
-# Bound at import, before conftest's no_claude_desktop_or_cursor replaces the module's is_installed for each test.
+# Bound at import, before conftest's no_desktop_apps replaces the module's is_installed for each test.
 from todohub.claude_desktop import is_installed
 from todohub.start import StartError, fill_prompt
 
