@@ -2,6 +2,16 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.33.0
+
+- **A start moves the issue to In Progress:** when you start an agent on your issue from its **⋯** menu, TodoHub also moves the issue to In Progress in Linear. **⌘Z** moves it back. An issue that is already started or closed keeps its status, and so does a teammate's issue.
+- **Pick the agent for a start in periscope:** the start popover has an **Agent** row, with **Antigravity** and **Claude Code**. It selects the last agent that you picked, or your Sweep agent before a first pick. A pick does not change the Sweep agent. The row is also in **Review** and in **Open in periscope**. It shows when periscope finds both agents on your Mac.
+- **Start in Antigravity CLI:** when `agy` is installed and **Settings → Repos and prompts** lists a repo, an issue's **⋯** menu has **Antigravity CLI**. Pick the repo, the branch and the prompt. TodoHub uses or adds the worktree, and starts `agy` there in a terminal.
+- **Start in Antigravity Desktop:** when the app is installed, the **⋯** menu has **Antigravity Desktop**. TodoHub copies the chat prompt, in place of what is on your clipboard, and opens the app. Pick the project there, paste the prompt and send it.
+- **Loading, not an error:** when TodoHub opens, each page says "Loading…" until its data is ready. Before, a page could show an error such as "Couldn't load Today", and Today kept it for some minutes.
+- **Back to the ⋯ menu:** when the start popover closes, the focus goes back to **⋯**, so **↵** opens that menu. Before, **↵** opened the **?** help.
+- **The full ⋯ menu:** on a short issue, the pane grows when you open the menu, so **Delete…** at the bottom stays in view.
+
 ## v0.32.0
 
 - **Demo data:** look at TodoHub before you set it up. On the setup, click **Try with demo data**. Each name and task in the demo is fictional, and nothing goes to Linear. **Leave demo**, at the top right, brings you back. After the setup, run `todohub demo` in a terminal to open it.
