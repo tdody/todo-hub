@@ -11,7 +11,8 @@ import httpx
 from .start import fill_review_prompt
 
 QUICK_SECONDS = 15
-START_SECONDS = 120                      # a start fetches, makes the worktree, then waits for Claude's screen
+START_SECONDS = 120                      # a start fetches, makes the worktree, then waits for the agent's screen
+AGENT_NAMES = {"antigravity": "Antigravity", "claude": "Claude Code"}      # what a start can use, A to Z
 _PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
 
@@ -34,7 +35,7 @@ class Periscope:
         try:
             resp = self._client.request(method, path, json=body, timeout=timeout)
         except httpx.TimeoutException:
-            late = " It may still start Claude." if timeout == START_SECONDS else ""
+            late = " It may still start the agent." if timeout == START_SECONDS else ""
             raise PeriscopeError(f"Periscope didn't answer in {timeout} s.{late}") from None
         except httpx.TransportError:
             raise PeriscopeError(f"Periscope is not running at {self._client.base_url.netloc.decode()}.") from None
@@ -83,6 +84,11 @@ class Periscope:
         # shortcut: periscope's own dashboard data, not an API for other apps; switch when periscope answers "the Claude
         # on this branch" itself.
         return self._call("GET", "/api/state")
+
+    def start_agents(self) -> list[str]:
+        """The agents that a start can use on this Mac, A to Z. A periscope that does not list its agents gives none."""
+        installed = self.state().get("installed_agents", [])
+        return [a for a in AGENT_NAMES if a in installed]
 
 
 def bring_to_front(app_id: str) -> None:

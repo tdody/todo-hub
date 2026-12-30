@@ -43,11 +43,11 @@ from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PR
 from .db import DB
 from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams, client_label_of, client_labels_of,
                      is_linear_upload, list_of, matching_client_labels, milestone_of, name_key, shape_issue)
-from .periscope import Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
+from .periscope import AGENT_NAMES, Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError, gh_state
-from .start import (SESSIONS_KEY, StartError, claude_name, default_repo, fill_prompt, fill_review_prompt, latest_session,
-                    remember_repo, session_comment)
+from .start import (SESSIONS_KEY, StartError, claude_name, default_agent, default_repo, fill_prompt, fill_review_prompt,
+                    latest_session, remember_agent, remember_repo, session_comment)
 from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, rules_values,
                     source_prompt, sweep_starts, team_rule_values, week_cost)
 from .tools import ToolError
@@ -274,12 +274,16 @@ class StartIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=8000)
 
 
+StartAgent = Literal["claude", "antigravity"]             # the keys of AGENT_NAMES
+
+
 class PeriscopeStartIn(BaseModel):
     repo: str = Field(min_length=1, max_length=500)       # a repo path from periscope's catalog
     # Exactly one of: the branch to start on, or a PR that periscope checks out as pr-<N>.
     branch: str = Field(default="", max_length=250)
     pr: int | None = Field(default=None, gt=0)
     prompt: str = Field(min_length=1, max_length=8000)
+    agent: StartAgent
 
 
 class PullStartIn(BaseModel):
@@ -292,6 +296,7 @@ class PullPeriscopeStartIn(PullStartIn):
     ticket: str = Field(default="", max_length=50)        # periscope's field: the Linear issue on the card, or ""
     ticket_title: str = Field(default="", max_length=500)
     branch: str = Field(default="", max_length=250)       # your PR's branch to start on; "": a review, on pr-<N>
+    agent: StartAgent
 
 
 class PeriscopeShowIn(BaseModel):
@@ -2170,32 +2175,38 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     periscope_auth = [*dev_auth, Depends(require_periscope)]       # Dev tools off: the 404 says so
 
-    def start_in_periscope(what: str, **start) -> dict:
-        """Periscope's answer to a start, with its warning in ``warnings``. ``what`` names the start in the 409. A
-        periscope that answers another agent than Settings asked for (an older one starts only Claude) adds a
-        warning."""
+    def agent_options(p: Periscope) -> dict:
+        """The popover's Agent row: the agents that a start can use, and the one to select."""
+        found = p.start_agents()
+        return {"agents": [{"key": a, "name": AGENT_NAMES[a]} for a in found], "agent": default_agent(db, settings, found)}
+
+    def start_in_periscope(what: str, agent: str, **start) -> dict:
+        """Periscope's answer to a start of ``agent``, with its warning in ``warnings``. ``what`` names the start in the
+        409. It remembers the agent. A periscope that answers another one (an older one starts only Claude) adds a
+        warning instead."""
         try:
-            result = periscope_call(lambda p: p.start(**start, agent=settings.agent))
+            result = periscope_call(lambda p: p.start(**start, agent=agent))
         except HTTPException as exc:
             if exc.status_code == 409:
                 raise HTTPException(409, f"Periscope is already starting {what}.")
             raise
         warning = result.pop("warning", None)
         warnings = [warning] if warning else []
-        if result.get("agent", "claude") != settings.agent:
-            warnings.append("This periscope starts only Claude Code. "
-                            f"Update periscope to start {settings.agent_short_name}.")
+        if result.get("agent", "claude") == agent:
+            remember_agent(db, settings, agent)
+        else:
+            warnings.append(f"This periscope starts only Claude Code. Update periscope to start {AGENT_NAMES[agent]}.")
         return {**result, "warnings": warnings}
 
     @app.get("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
     def periscope_options(issue_id: str) -> dict:
         """What the popover shows first: periscope's repos, the one to select and why, Linear's branch, the
         repos with a worktree already on it, and the code prompt filled in for the issue. For a review ticket, also
-        its PRs that periscope can check out (``prs``), or why it has none (``pr_hint``). Also the issue's newest
-        Claude session (``session``), or None."""
+        its PRs that periscope can check out (``prs``), or why it has none (``pr_hint``). Also the Agent row, and the
+        issue's newest Claude session (``session``), or None."""
         raw = linear_call(lambda l: l.get_issue(issue_id))
         [issue] = shape_issues([raw])
-        catalog = periscope_call(lambda p: p.catalog())
+        catalog, agent_row = periscope_call(lambda p: (p.catalog(), agent_options(p)))
         kept = db.get_meta(SESSIONS_KEY, {}).get(raw["id"])
         repos = [{"repo": r["repo"], "label": r["label"]} for r in catalog["repos"]]
         repo, hint = default_repo(db, issue, [r["repo"] for r in repos])
@@ -2209,14 +2220,14 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "repos": repos, "repo": repo, "hint": hint, "branch": branch,
             "branch_worktrees": sorted({w["repo"] for w in catalog["worktrees"] if w["branch"] == branch}),
             "prompt": fill_prompt(settings.code_prompt, issue),
-            "prs": prs, "pr_hint": pr_hint,
+            "prs": prs, "pr_hint": pr_hint, **agent_row,
             # After the catalog call: when periscope is not running, that call fails first and Linear is not asked.
             "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"])) + ([kept] if kept else [])),
         }
 
     @app.post("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
     def periscope_start(issue_id: str, body: PeriscopeStartIn) -> dict:
-        """Ask periscope to start the agent on the branch, or on the PR, with the prompt and a name from Haiku. A
+        """Ask periscope to start the picked agent on the branch, or on the PR, with the prompt and a name from Haiku. A
         branch start remembers the repo for the issue's project (or client); a PR start does not, because the PR
         chose the repo. The agent already on the branch is answered as mode "existing". Periscope's warning is the
         first warning. ``record_session`` records a new session, with the agent that periscope answers."""
@@ -2225,7 +2236,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "Send a branch or a PR.")
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         result = start_in_periscope(
-            issue["identifier"], repo=body.repo, branch=branch, pr=body.pr, ticket=issue["identifier"],
+            issue["identifier"], body.agent, repo=body.repo, branch=branch, pr=body.pr, ticket=issue["identifier"],
             title=issue["title"], prompt=body.prompt, name=name_claude(issue["identifier"], issue["title"]))
         if body.pr is None:
             remember_repo(db, issue, body.repo)
@@ -2397,8 +2408,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
     def pull_start_options(owner: str, name: str, number: int, ident: str = "", branch: str = "") -> dict:
         """What Review's popover shows first: ``ident``, the Linear issue that the PR's row shows, the review prompt
         filled in, and for each target that is on, its repos whose origin is the PR's repo and the ones with a worktree
-        on pr-<N>. With ``branch``, your PR's: periscope only, the worktrees on that branch, and the code prompt filled in
-        as Start in periscope fills it, or no prompt when there is no issue."""
+        on pr-<N>. Periscope's also has the Agent row. With ``branch``, your PR's: periscope only, the worktrees on that
+        branch, and the code prompt filled in as Start in periscope fills it, or no prompt when there is no issue."""
         slug, url = f"{owner}/{name}", f"https://github.com/{owner}/{name}/pull/{number}"
         on = branch or f"pr-{number}"
         issue, issue_hint = None, ""
@@ -2410,7 +2421,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         targets = {}
         if settings.periscope_on:
             try:
-                targets["periscope"] = {**pr_repos(periscope_call(lambda p: p.catalog()), slug, on), "error": ""}
+                catalog, agent_row = periscope_call(lambda p: (p.catalog(), agent_options(p)))
+                targets["periscope"] = {**pr_repos(catalog, slug, on), **agent_row, "error": ""}
             except HTTPException as exc:
                 targets["periscope"] = {"repos": [], "branch_worktrees": [], "error": exc.detail}
         if settings.claude_code_on and not branch:
@@ -2440,8 +2452,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             if body.repo not in found["branch_worktrees"]:
                 warnings = claude_code.fetch_branch(body.repo, body.branch)
         result = start_in_periscope(
-            f"#{number}", repo=body.repo, branch=body.branch, pr=None if body.branch else number, ticket=body.ticket,
-            title=body.ticket_title, prompt=body.prompt, name=name_claude(f"pr-{number}", body.title))
+            f"#{number}", body.agent, repo=body.repo, branch=body.branch, pr=None if body.branch else number,
+            ticket=body.ticket, title=body.ticket_title, prompt=body.prompt,
+            name=name_claude(f"pr-{number}", body.title))
         return {**result, "warnings": warnings + result["warnings"]}
 
     @app.post("/api/pulls/{owner}/{name}/{number}/claude-code", dependencies=claude_code_auth)
