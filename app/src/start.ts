@@ -74,11 +74,11 @@ export function forgetStart() {
 
 export function closeStart() {
   if (!hasPopover()) return;
-  const fromPane = popover !== null;
+  const issueId = popover?.issueId;
   forgetStart();
   ctx.render();
   // The ⋯ that opened it gets the focus back: the menu item that was clicked left the page with the menu.
-  if (fromPane) document.querySelector<HTMLElement>(".pane-menu summary")?.focus();
+  if (issueId) document.querySelector<HTMLElement>(`[data-focus="more-${CSS.escape(issueId)}"]`)?.focus();
 }
 
 /** A pointer down outside the popover closes it in place, not by a re-render, so the click still
