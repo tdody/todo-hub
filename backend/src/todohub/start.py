@@ -19,6 +19,7 @@ log = logging.getLogger("todohub.start")
 
 REPOS_KEY = "start_repos"            # meta: {"project:<name>" or "client:<label>": repo path}
 LAST_REPO_KEY = "start_last_repo"    # meta: the repo last picked for any issue
+LAST_AGENT_KEY = "start_last_agent"  # meta: the agent last picked for a start in periscope
 SESSIONS_KEY = "start_sessions"      # meta: {issue id: {body, createdAt}}, the newest comment kept off Linear
 NAME_SECONDS = 30
 FIND_SECONDS = 3
@@ -141,6 +142,12 @@ def remember_repo(db: DB, issue: dict, repo: str) -> None:
     if key:
         db.set_meta(REPOS_KEY, {**(db.get_meta(REPOS_KEY, {}) or {}), key[0]: repo})
     db.set_meta(LAST_REPO_KEY, repo)
+
+
+def default_agent(db: DB, settings: Settings, agents: list[str]) -> str:
+    """The agent the popover selects first: the last one you picked when it is in ``agents``, else the Sweep agent."""
+    last = db.get_meta(LAST_AGENT_KEY)
+    return last if last in agents else settings.agent
 
 
 def session_comment(agent: str, email: str | None, session_id: str, now: datetime) -> str:

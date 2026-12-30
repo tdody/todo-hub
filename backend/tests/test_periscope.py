@@ -13,7 +13,7 @@ from todohub.config import DEFAULT_CODE_PROMPT, load_settings
 from todohub.db import DB
 from todohub.linear import LinearError
 from todohub.periscope import Periscope, PeriscopeError, claudes, pr_links, pr_repos, review_prs
-from todohub.start import LAST_REPO_KEY, REPOS_KEY, fill_prompt
+from todohub.start import LAST_AGENT_KEY, LAST_REPO_KEY, REPOS_KEY, fill_prompt
 from conftest import FakeLinear, git, make_issue
 
 URL = "http://127.0.0.1:17374"
@@ -46,13 +46,14 @@ STATE = {"windows": [
     {"pid": "k4", "agent": "claude", "repo_slug": None, "branch": "main", "activity": 5},
     {"pid": "k5", "agent": "claude", "repo_slug": "acme/api", "branch": None},
     {"pid": "c1", "agent": "codex", "repo_slug": "Acme/Web", "branch": "me/eng-3"},
-]}
+], "installed_agents": ["claude", "codex", "antigravity"]}
 
 
 @pytest.fixture
 def peri():
     """Periscope behind an httpx MockTransport. ``calls`` holds (method, path, body); set ``answer`` to change
-    what POST /api/linear/start answers, and ``catalog`` to change the catalog.
+    what POST /api/linear/start answers, and ``catalog`` to change the catalog. With ``state`` None, GET /api/state
+    does not answer in time.
     Set ``resume_answer`` to change what POST /api/linear/resume answers."""
     p = SimpleNamespace(calls=[], answer=httpx.Response(200, json=SPAWNED), catalog=CATALOG, state=STATE,
                         resume_answer=httpx.Response(200, json=RESUMED))
@@ -68,6 +69,8 @@ def peri():
         if request.url.path == "/api/select":
             return httpx.Response(200, json={"ok": True})
         if request.url.path == "/api/state":
+            if p.state is None:
+                raise httpx.ReadTimeout("slow")
             return httpx.Response(200, json=p.state)
         return httpx.Response(404, json={"detail": "Not Found"})
 
@@ -141,7 +144,7 @@ def test_client_when_periscope_is_down_or_slow():
         Periscope(URL, transport=httpx.MockTransport(refuse)).catalog()
     with pytest.raises(PeriscopeError, match="Periscope didn't answer in 15 s."):
         Periscope(URL, transport=httpx.MockTransport(slow)).catalog()
-    with pytest.raises(PeriscopeError, match="Periscope didn't answer in 120 s. It may still start Claude."):
+    with pytest.raises(PeriscopeError, match="Periscope didn't answer in 120 s. It may still start the agent."):
         Periscope(URL, transport=httpx.MockTransport(slow)).start(
             repo="/dev/api", branch="b", ticket="ENG-1", title="", prompt="p", name="eng-1")
 
@@ -210,7 +213,8 @@ def test_bring_to_front_failure(monkeypatch):
         periscope.bring_to_front(APP_ID)
 
 
-START = {"repo": "/dev/api", "branch": " me/eng-1 ", "prompt": "Read ENG-1."}
+START = {"repo": "/dev/api", "branch": " me/eng-1 ", "prompt": "Read ENG-1.", "agent": "claude", "picked": False}
+AGENTS = [{"key": "antigravity", "name": "Antigravity"}, {"key": "claude", "name": "Claude Code"}]
 
 
 def settings_on(app_id=APP_ID):
@@ -253,6 +257,8 @@ def test_options_fill_the_popover(env):
         "prs": [],
         "pr_hint": "",
         "session": None,
+        "agents": AGENTS,
+        "agent": "claude",
     }
 
 
@@ -344,7 +350,7 @@ def test_a_pr_start_sends_the_pr_and_keeps_the_remembered_repos(env, peri, linea
     client, db, _ = env
     peri.answer = httpx.Response(200, json={**SPAWNED, "session_id": "3f2a9c1e-5b7d-4e2a-9f10-2c4d6e8a0b1c",
                                             "email": "you@example.com"})
-    r = client.post("/api/issues/id-ENG-1/periscope", json={"repo": "/dev/api", "pr": 812, "prompt": "Review it."})
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "branch": "", "pr": 812, "prompt": "Review it."})
     assert r.status_code == 200
     assert peri.calls[-1] == ("POST", "/api/linear/start", {
         "repo": "/dev/api", "pr": 812, "ticket": "ENG-1", "title": "Rebin Globex grades",
@@ -426,11 +432,10 @@ def test_with_the_session_comment_off_resume_still_offers_the_new_session(env, p
 AGY_SID = "9c1c308f-2e51-4796-86de-d7e118ff8749"
 
 
-@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
 def test_an_antigravity_start_sends_the_agent_and_records_its_session(env, peri, linear):
     client, _, _ = env
     peri.answer = httpx.Response(200, json={**SPAWNED, "agent": "antigravity", "session_id": AGY_SID, "email": None})
-    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "agent": "antigravity"})
     assert r.status_code == 200 and r.json()["warnings"] == []
     assert peri.calls[-1][2]["agent"] == "antigravity"
     [(_, body)] = linear.comments
@@ -438,32 +443,99 @@ def test_an_antigravity_start_sends_the_agent_and_records_its_session(env, peri,
     assert STARTED.fullmatch(started) and session == f"- Antigravity session: `{AGY_SID}`"
 
 
-@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
 def test_an_antigravity_start_with_no_session_says_so(env, peri, linear):
     client, _, _ = env
     peri.answer = httpx.Response(200, json={**SPAWNED, "agent": "antigravity", "session_id": None, "email": None})
-    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "agent": "antigravity"})
     assert r.json()["warnings"] == ["Periscope found no Antigravity session, so ENG-1 records none."]
     assert linear.comments == []
 
 
-@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
 def test_an_older_periscope_starts_claude_and_its_session_is_a_claude_one(env, peri, linear):
     client, _, _ = env
     peri.answer = httpx.Response(200, json=WITH_SESSION)      # no agent: that periscope started Claude
-    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "agent": "antigravity"})
     assert r.json()["warnings"] == ["This periscope starts only Claude Code. Update periscope to start Antigravity."]
     assert linear.comments[0][1].split("\n")[2] == f"- Claude session: `{SID}`"
 
 
-@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
 def test_an_antigravity_already_on_the_branch_is_no_error(env, peri, linear):
     # Periscope answers an agent already on the branch with no session id: that is not a missing session.
     client, _, _ = env
     peri.answer = httpx.Response(200, json={"mode": "existing", "pid": "p1", "agent": "antigravity"})
-    r = client.post("/api/issues/id-ENG-1/periscope", json=START)
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "agent": "antigravity"})
     assert r.json() == {"mode": "existing", "pid": "p1", "agent": "antigravity", "warnings": []}
     assert linear.comments == []
+
+
+def picks(client):
+    """The agents of the issue popover's Agent row, and the selected one."""
+    o = client.get("/api/issues/id-ENG-1/periscope").json()
+    return [a["key"] for a in o["agents"]], o["agent"]
+
+
+@pytest.mark.parametrize(("env", "selected"), [("claude", "claude"), ("antigravity", "antigravity")], indirect=["env"])
+def test_options_select_the_sweep_agent_before_a_pick(env, selected):
+    # Codex is installed, but periscope's start route does not take it.
+    assert picks(env[0]) == (["antigravity", "claude"], selected)
+
+
+def start_with(client, peri, agent, **body):
+    """Start ENG-1 with ``agent``, which periscope then answers."""
+    peri.answer = httpx.Response(200, json={**SPAWNED, "agent": agent})
+    client.post("/api/issues/id-ENG-1/periscope", json={**START, "agent": agent, **body})
+
+
+def test_a_pick_is_selected_the_next_time_and_keeps_the_sweep_agent(env, peri):
+    client, _, _ = env
+    start_with(client, peri, "antigravity", picked=True)
+    assert picks(client)[1] == "antigravity"
+    assert client.get(f"{PULL}/start").json()["targets"]["periscope"]["agent"] == "antigravity"
+    assert client.get("/api/settings").json()["agent"]["provider"] == "claude"
+    start_with(client, peri, "claude", picked=True)              # and back to the Sweep agent
+    assert picks(client)[1] == "claude"
+
+
+def test_a_start_without_a_pick_keeps_the_last_pick(env, peri):
+    client, db, _ = env
+    start_with(client, peri, "claude")
+    assert db.get_meta(LAST_AGENT_KEY) is None
+    start_with(client, peri, "antigravity", picked=True)
+    start_with(client, peri, "claude")                           # its popover opened before that pick
+    assert picks(client)[1] == "antigravity"
+
+
+@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
+def test_the_sweep_agent_starts_when_periscope_does_not_list_it(env, peri):
+    peri.state = {**STATE, "installed_agents": ["claude"]}
+    assert picks(env[0]) == (["claude"], "antigravity")
+
+
+def test_a_slow_agent_list_leaves_the_row_out(env, peri, caplog):
+    client, _, _ = env
+    start_with(client, peri, "antigravity", picked=True)
+    peri.catalog, peri.state = SLUGGED, None
+    assert picks(client) == ([], "claude")
+    assert "Periscope didn't answer in 5 s." in caplog.text
+    target = client.get(f"{PULL}/start").json()["targets"]["periscope"]
+    assert target["repos"] and (target["agents"], target["agent"], target["error"]) == ([], "claude", "")
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(502, json={"detail": "spawn failed: agy showed no composer in 15 s"}),
+    httpx.Response(200, json=SPAWNED),                           # an older periscope: it started Claude
+])
+def test_a_pick_that_did_not_start_is_not_remembered(env, peri, answer):
+    client, db, _ = env
+    peri.answer = answer
+    client.post("/api/issues/id-ENG-1/periscope", json={**START, "agent": "antigravity", "picked": True})
+    assert db.get_meta(LAST_AGENT_KEY) is None
+
+
+@pytest.mark.parametrize("env", ["antigravity"], indirect=True)
+def test_a_periscope_that_lists_no_agents_gives_no_choice(env, peri):
+    peri.state = {"windows": []}
+    assert picks(env[0]) == ([], "antigravity")
 
 
 def test_periscopes_warning_goes_into_the_warnings(env, peri, linear):
@@ -471,7 +543,7 @@ def test_periscopes_warning_goes_into_the_warnings(env, peri, linear):
     client, _, _ = env
     behind = "pr-812 may be behind PR #812: the worktree has local changes"
     peri.answer = httpx.Response(200, json={**WITH_SESSION, "reused": True, "warning": behind})
-    r = client.post("/api/issues/id-ENG-1/periscope", json={"repo": "/dev/api", "pr": 812, "prompt": "Review it."})
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "branch": "", "pr": 812, "prompt": "Review it."})
     assert r.status_code == 200 and r.json() == {**WITH_SESSION, "reused": True, "warnings": [behind]}
 
 
@@ -576,7 +648,7 @@ def test_meta_says_whether_periscope_is_on(peri):
 @pytest.mark.parametrize("target", [{"branch": "me/eng-1", "pr": 812}, {}, {"branch": "   "}])
 def test_a_start_needs_a_branch_or_a_pr(env, peri, target):
     client, _, _ = env
-    r = client.post("/api/issues/id-ENG-1/periscope", json={"repo": "/dev/api", "prompt": "Read.", **target})
+    r = client.post("/api/issues/id-ENG-1/periscope", json={**START, "branch": "", **target})
     assert r.status_code == 400 and r.json() == {"error": "Send a branch or a PR."}
     assert peri.calls == []
 
@@ -613,7 +685,8 @@ def test_show_when_periscope_is_not_running_does_not_bring_it_forward():
 
 
 PULL = "/api/pulls/acme/api/812"
-PULL_START = {"repo": "/dev/api", "prompt": "Review it.", "title": "Retry stuck uploads"}
+PULL_START = {"repo": "/dev/api", "prompt": "Review it.", "title": "Retry stuck uploads", "agent": "claude",
+              "picked": False}
 
 
 def test_pull_options_with_an_issue(env, peri):
@@ -625,7 +698,7 @@ def test_pull_options_with_an_issue(env, peri):
         "issue_hint": "",
         "prompt": REVIEW_PROMPT.replace("ENG-3", "ENG-1"),
         "targets": {"periscope": {"repos": [{"repo": "/dev/api", "label": "api"}], "branch_worktrees": ["/dev/api"],
-                                  "error": ""}},
+                                  "agents": AGENTS, "agent": "claude", "error": ""}},
     }
 
 
@@ -635,7 +708,8 @@ def test_pull_options_with_no_issue(env, peri):
     o = client.get("/api/pulls/acme/ios/7/start").json()
     assert o["issue"] is None and o["issue_hint"] == ""
     assert o["prompt"].startswith("Then review https://github.com/acme/ios/pull/7 in this worktree")
-    assert o["targets"] == {"periscope": {"repos": [], "branch_worktrees": [], "error": ""}}
+    assert o["targets"] == {"periscope": {"repos": [], "branch_worktrees": [], "agents": AGENTS, "agent": "claude",
+                                          "error": ""}}
 
 
 def test_pull_options_when_linear_does_not_give_the_issue(env, peri):
@@ -683,6 +757,14 @@ def test_pull_start_with_no_ticket_sends_none(env, peri):
         "repo": "/dev/api", "pr": 812, "prompt": "Review it.", "name": "pr-812-rebin", "agent": "claude"})]
 
 
+def test_pull_start_sends_and_remembers_the_picked_agent(env, peri):
+    client, db, _ = env
+    peri.answer = httpx.Response(200, json={**SPAWNED, "agent": "antigravity"})
+    client.post(f"{PULL}/periscope", json={**PULL_START, "agent": "antigravity", "picked": True})
+    assert peri.calls[-1][2]["agent"] == "antigravity"
+    assert db.get_meta(LAST_AGENT_KEY) == "antigravity"
+
+
 def test_pull_start_names_the_claude_for_the_pr(peri):
     settings, named = settings_on(), []
     app = create_app(settings, DB(settings.db_path), linear_factory=FakeLinear,
@@ -721,7 +803,7 @@ def test_pull_options_for_your_own_branch(env, peri):
     o = client.get("/api/pulls/acme/web/9/start?ident=ENG-1&branch=me/eng-1").json()
     assert o["prompt"] == fill_prompt(DEFAULT_CODE_PROMPT, make_issue("ENG-1", ""))
     assert o["targets"] == {"periscope": {"repos": [{"repo": "/dev/web", "label": "web"}], "branch_worktrees": ["/dev/web"],
-                                          "error": ""}}
+                                          "agents": AGENTS, "agent": "claude", "error": ""}}
     assert client.get("/api/pulls/acme/web/9/start?branch=me/eng-1").json()["prompt"] == ""
 
 
