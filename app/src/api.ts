@@ -645,8 +645,14 @@ export interface PeriscopeSession {
   email: string | null;                         // the Claude account; null when the comment says unknown
 }
 
-/** Start in periscope and Start in Claude Code: what the popover shows first. */
-export interface StartOptions {
+/** The Agent row: the agents that periscope can start on this Mac, A to Z, and the one to select. */
+export interface AgentOptions {
+  agents: { key: AgentProvider; name: string }[];
+  agent: AgentProvider;
+}
+
+/** Start in periscope and Start in Claude Code: what the popover shows first. Only periscope sends the Agent row. */
+export interface StartOptions extends Partial<AgentOptions> {
   repos: { repo: string; label: string }[];   // periscope's repos, or the Settings repos
   repo: string | null;                          // the one to select first
   hint: string;                                 // why: "Remembered for Pipelines.", or ""
@@ -669,7 +675,8 @@ export interface PullStartOptions {
   targets: Partial<Record<StartTarget, PullStartTarget>>;   // only the ones that are on; for your PR's branch, periscope
 }
 
-export interface PullStartTarget {
+/** Only periscope's has the Agent row. */
+export interface PullStartTarget extends Partial<AgentOptions> {
   repos: { repo: string; label: string }[];     // the ones whose origin is the PR's repo
   branch_worktrees: string[];                   // the ones with a worktree already on pr-<N>, or on your PR's branch
   error: string;                                // periscope's, when its repos cannot be read; else ""
@@ -1046,7 +1053,7 @@ export const api = {
   issuePreview: (ident: string) => call<IssuePreview>("GET", `/api/issues/${encodeURIComponent(ident)}/preview`),
   periscopeOptions: (issueId: string) =>
     call<StartOptions>("GET", `/api/issues/${encodeURIComponent(issueId)}/periscope`),
-  startInPeriscope: (issueId: string, body: { repo: string; prompt: string } & ({ branch: string } | { pr: number })) =>
+  startInPeriscope: (issueId: string, body: { repo: string; prompt: string; agent: AgentProvider } & ({ branch: string } | { pr: number })) =>
     call<PeriscopeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/periscope`, body),
   resumeInPeriscope: (issueId: string, body: { session_id: string }) =>
     call<PeriscopeStart>("POST", `/api/issues/${encodeURIComponent(issueId)}/periscope/resume`, body),
@@ -1143,7 +1150,7 @@ export const api = {
   pullStartOptions: (p: PullRequest, ident: string, branch: string) =>
     call<PullStartOptions>("GET", `/api/pulls/${p.repo}/${p.number}/start?ident=${encodeURIComponent(ident)}&branch=${encodeURIComponent(branch)}`),
   reviewInPeriscope: (p: PullRequest, body: { repo: string; prompt: string; title: string; ticket: string; ticket_title: string;
-                                              branch: string }) =>
+                                              branch: string; agent: AgentProvider }) =>
     call<PeriscopeStart>("POST", `/api/pulls/${p.repo}/${p.number}/periscope`, body),
   reviewInClaudeCode: (p: PullRequest, body: { repo: string; prompt: string; title: string }) =>
     call<ClaudeCodeStart>("POST", `/api/pulls/${p.repo}/${p.number}/claude-code`, body),

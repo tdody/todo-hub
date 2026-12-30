@@ -1,15 +1,15 @@
-// Start Claude on an issue, from its ⋯ menu, or on a pull request, from Review in To review. Start in periscope
+// Start an agent on an issue, from its ⋯ menu, or on a pull request, from Review in To review. Start in periscope
 // and Start in Claude Code open a popover with the repo, Linear's branch and the code prompt; Start asks
-// periscope, or todo-hub, to start Claude on that branch. For a review ticket, Start in periscope's popover
-// selects one of its PRs, and periscope checks the PR out in place of the branch. Start in Cursor opens the same
-// popover as Start in Claude Code: ↵ copies the prompt, then todo-hub opens the worktree in Cursor's Agent window
-// with the prompt. Start in Claude Desktop opens a new chat with the chat prompt in its message box. Review's popover picks
-// periscope or Claude Code, a repo of the PR and the review prompt, and Start checks the PR out there. Open in
-// periscope, in Mine, opens the same popover on your PR's branch when no Claude is on it. Periscope's toast has
-// Show, which brings periscope to the front with that Claude selected.
+// periscope, or todo-hub, to start the agent on that branch. In periscope, the Agent row picks the agent. For a
+// review ticket, Start in periscope's popover selects one of its PRs, and periscope checks the PR out in place of
+// the branch. Start in Cursor opens the same popover as Start in Claude Code: ↵ copies the prompt, then todo-hub
+// opens the worktree in Cursor's Agent window with the prompt. Start in Claude Desktop opens a new chat with the
+// chat prompt in its message box. Review's popover picks periscope or Claude Code, a repo of the PR and the review
+// prompt, and Start checks the PR out there. Open in periscope, in Mine, opens the same popover on your PR's branch
+// when no Claude is on it. Periscope's toast has Show, which brings periscope to the front with that pane selected.
 import { explained } from "./explain-text";
 import { api } from "./api";
-import type { ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
+import type { AgentOptions, AgentProvider, ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
 import { copyText, h } from "./dom";
 import type { Child } from "./dom";
 import { when } from "./issues";
@@ -23,6 +23,7 @@ export interface StartCtx {
 interface Fields {
   repo: string;
   prompt: string;
+  agent: AgentProvider | null;          // the picked agent (periscope only)
   starting: boolean;
 }
 
@@ -153,13 +154,13 @@ function selectPr(p: Popover, o: StartOptions, pr: PeriscopePr | null) {
 async function openFor(i: Issue, target: StartTarget) {
   if (popover?.issueId === i.id && popover.target === target) return;
   review = null;
-  const mine: Popover = popover = { issueId: i.id, target, options: null, pr: null, repo: "", branch: "", prompt: "",
+  const mine: Popover = popover = { issueId: i.id, target, options: null, pr: null, repo: "", branch: "", prompt: "", agent: null,
     promptEdited: false, resume: false, starting: runningStarts.has(`${target}:${i.id}`) };
   ctx.render();
   try {
     const o = await (target === "periscope" ? api.periscopeOptions(i.id) : api.claudeCodeOptions(i.id));
     if (popover !== mine) return;     // closed, or opened again, meanwhile
-    popover = { ...mine, options: o, branch: o.branch };
+    popover = { ...mine, options: o, branch: o.branch, agent: o.agent ?? null };
     selectPr(popover, o, o.prs?.[0] ?? null);
     ctx.render();
     const pop = document.querySelector<HTMLElement>(".start-pop");
@@ -214,7 +215,7 @@ async function runStart(p: Fields, target: StartTarget, subject: string, openNow
 async function start(i: Issue) {
   const p = popover;
   if (!p || p.issueId !== i.id || !canStart(p)) return;
-  const { target, repo, prompt, pr } = p, body = { repo, branch: p.branch, prompt };
+  const { target, repo, prompt, pr, agent } = p, body = { repo, branch: p.branch, prompt };
   const session = p.resume ? p.options?.session : null;
   // Cursor also gets a copy, as the app cannot see its prompt link fail. Copy before the request: WebKit can refuse
   // a copy after an await.
@@ -226,7 +227,7 @@ async function start(i: Issue) {
     i.identifier, () => (session ? api.resumeInPeriscope(i.id, { session_id: session.id })
       : target === "claude-code" ? api.startInClaudeCode(i.id, body)
       : target === "cursor" ? api.startInCursor(i.id, body)
-      : api.startInPeriscope(i.id, pr ? { repo, prompt, pr: pr.number } : body)));
+      : api.startInPeriscope(i.id, { agent: agent!, ...(pr ? { repo, prompt, pr: pr.number } : body) })));
   if (started) api.count(session ? "resume_in_periscope" : target === "claude-code" ? "start_in_claude_code"
     : target === "cursor" ? "start_in_cursor" : "start_in_periscope");
 }
@@ -280,17 +281,28 @@ function actions(p: Fields, go: HTMLElement): HTMLElement {
     go);
 }
 
+/** A row of segments with one on. A click picks a segment and puts the focus on Start. */
+function segmentRow(label: string,
+                    segs: { text: string; on: boolean; focus: string; disabled: boolean; pick: () => void }[]): HTMLElement {
+  return h("div", { class: "start-field" }, h("span", {}, label),
+    h("span", { class: "segmented", role: "group", "aria-label": label }, ...segs.map((s) => h("button", {
+      type: "button", class: `seg${s.on ? " on" : ""}`, "aria-pressed": String(s.on), "data-focus": s.focus, disabled: s.disabled,
+      onclick: () => { s.pick(); ctx.render(); focusStart(); },
+    }, s.text))));
+}
+
+/** The Agent row, when periscope can start more than one agent. */
+function agentRow(p: Fields, agents: AgentOptions["agents"] = []): HTMLElement | "" {
+  return agents.length < 2 ? "" : segmentRow("Agent", agents.map(({ key, name }) => (
+    { text: name, on: p.agent === key, focus: `start-agent-${key}`, disabled: p.starting, pick: () => { p.agent = key; } })));
+}
+
 /** The Session row and its hint: New, or Resume the issue's newest session. */
 function sessionRows(p: Popover, s: PeriscopeSession, ident: string): HTMLElement[] {
   const day = new Date(s.created).toLocaleDateString([], { month: "short", day: "numeric" });
-  const pick = (resume: boolean) => h("button", {
-    type: "button", class: `seg${p.resume === resume ? " on" : ""}`, "aria-pressed": String(p.resume === resume),
-    "data-focus": resume ? "start-resume" : "start-new", disabled: p.starting,
-    onclick: () => { p.resume = resume; ctx.render(); focusStart(); },
-  }, resume ? `Resume ${day}` : "New");
   return [
-    h("div", { class: "start-field" }, h("span", {}, "Session"),
-      h("span", { class: "segmented", role: "group", "aria-label": "Session" }, pick(false), pick(true))),
+    segmentRow("Session", [false, true].map((resume) => ({ text: resume ? `Resume ${day}` : "New", on: p.resume === resume,
+      focus: resume ? "start-resume" : "start-new", disabled: p.starting, pick: () => { p.resume = resume; } }))),
     h("p", { class: "start-hint" }, p.resume
       ? `Opens the ${day} conversation again, in the folder where it started. Periscope picks the Claude account.`
       : `${ident} has a session from ${when(s.created).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}${s.email ? ` (${s.email})` : ""}.`),
@@ -349,6 +361,7 @@ export function startPopover(i: Issue): HTMLElement | "" {
   const repoHint = !pr && p.repo && p.repo === o.repo ? o.hint : "";
   return frame(label, run,
     ...sessions,
+    agentRow(p, o.agents),
     p.target === "cursor"
       ? h("p", { class: "start-hint lead" }, "Opens the worktree in Cursor's Agent window, with the prompt in a new chat. It also copies the prompt.") : "",
     o.pr_hint ? h("p", { class: "start-hint lead" }, o.pr_hint) : "",
@@ -375,10 +388,11 @@ function selectTarget(r: Review, o: PullStartOptions, target: StartTarget) {
   const t = o.targets[target]!;
   r.target = target;
   r.repo = t.branch_worktrees[0] ?? t.repos[0].repo;
+  r.agent = t.agent ?? null;
   r.starting = runningStarts.has(`${target}:${r.pull.url}`);
 }
 
-/** Focus Start, else an empty prompt, else Cancel, else the popover. Called after a pick in Where or Session re-renders it. */
+/** Focus Start, else an empty prompt, else Cancel, else the popover. Called after a pick in a segment row re-renders it. */
 function focusStart() {
   queueMicrotask(() => {
     const pop = document.querySelector<HTMLElement>(".start-pop");
@@ -393,7 +407,7 @@ function focusStart() {
 export async function openReview(pull: PullRequest, ident: string, mineStart: MineStart | null = null) {
   if (review?.pull.url === pull.url) return;
   popover = null;
-  const mine: Review = review = { pull, options: null, target: null, repo: "", prompt: "", starting: false, mineStart };
+  const mine: Review = review = { pull, options: null, target: null, repo: "", prompt: "", agent: null, starting: false, mineStart };
   ctx.render();
   focusStart();
   try {
@@ -420,11 +434,11 @@ function canReview(r: Review): boolean {
 async function startReview() {
   const r = review;
   if (!r?.options || !r.target || !canReview(r)) return;
-  const { pull, target, mineStart } = r, { issue } = r.options, body = { repo: r.repo, prompt: r.prompt, title: pull.title };
+  const { pull, target, agent, mineStart } = r, { issue } = r.options, body = { repo: r.repo, prompt: r.prompt, title: pull.title };
   const started = await runStart(r, target, pull.url,
     () => (review?.pull.url === pull.url && review.target === target ? review : null),
     `#${pull.number}`, () => (target === "claude-code" ? api.reviewInClaudeCode(pull, body)
-      : api.reviewInPeriscope(pull, { ...body, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",
+      : api.reviewInPeriscope(pull, { ...body, agent: agent!, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",
           branch: mineStart?.branch ?? "" })));
   if (started) api.count(mineStart ? "start_pull_in_periscope" : target === "claude-code" ? "review_in_claude_code" : "review_in_periscope");
   // Mine's chip opens a Claude: an Antigravity pane does not go into it.
@@ -447,12 +461,8 @@ export function reviewPopover(): HTMLElement | "" {
   const go = startButton(r, run);
   const update = () => { go.disabled = !canReview(r); };
   update();
-  const where = only ? "" : h("div", { class: "start-field" }, h("span", {}, "Where"),
-    h("span", { class: "segmented", role: "group", "aria-label": "Where" }, ...targets.map((t) => h("button", {
-      type: "button", class: `seg${r.target === t ? " on" : ""}`, "aria-pressed": String(r.target === t),
-      "data-focus": `start-${t}`, disabled: !o.targets[t]!.repos.length,
-      onclick: () => { if (t !== r.target) selectTarget(r, o, t); ctx.render(); focusStart(); },
-    }, TARGET_NAME[t]))));
+  const where = only ? "" : segmentRow("Where", targets.map((t) => ({ text: TARGET_NAME[t], on: r.target === t,
+    focus: `start-${t}`, disabled: !o.targets[t]!.repos.length, pick: () => { if (t !== r.target) selectTarget(r, o, t); } })));
   const hintClass = only ? "start-hint lead" : "start-hint";      // under the title when there is no Where
   const selected = r.target && o.targets[r.target];
   const branch = mineStart?.branch ?? `pr-${n}`;
@@ -468,6 +478,7 @@ export function reviewPopover(): HTMLElement | "" {
     where,
     hint ? h("p", { class: hintClass }, hint) : "",
     ...reasons,
+    selected ? agentRow(r, selected.agents) : "",
     selected ? repoField(r, selected.repos) : "",
     selected ? promptField(r, update) : "",
     actions(r, go));
