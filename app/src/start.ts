@@ -9,7 +9,7 @@
 // when no Claude is on it. Periscope's toast has Show, which brings periscope to the front with that pane selected.
 import { explained } from "./explain-text";
 import { api } from "./api";
-import type { AgentOptions, AgentProvider, ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
+import type { AgentRow, AgentProvider, ClaudeCodeStart, CursorStart, Issue, Meta, PeriscopePr, PeriscopeSession, PeriscopeStart, PullRequest, PullStartOptions, StartOptions, StartTarget } from "./api";
 import { copyText, h } from "./dom";
 import type { Child } from "./dom";
 import { when } from "./issues";
@@ -229,7 +229,7 @@ async function start(i: Issue) {
     i.identifier, () => (session ? api.resumeInPeriscope(i.id, { session_id: session.id })
       : target === "claude-code" ? api.startInClaudeCode(i.id, body)
       : target === "cursor" ? api.startInCursor(i.id, body)
-      : api.startInPeriscope(i.id, { agent: agent!, ...(pr ? { repo, prompt, pr: pr.number } : body) })));
+      : api.startInPeriscope(i.id, { agent: agent!, picked: agent !== p.options?.agent, ...(pr ? { repo, prompt, pr: pr.number } : body) })));
   if (!started) return;
   api.count(session ? "resume_in_periscope" : target === "claude-code" ? "start_in_claude_code"
     : target === "cursor" ? "start_in_cursor" : "start_in_periscope");
@@ -296,7 +296,7 @@ function segmentRow(label: string,
 }
 
 /** The Agent row, when periscope can start more than one agent. */
-function agentRow(p: Fields, agents: AgentOptions["agents"] = []): HTMLElement | "" {
+function agentRow(p: Fields, agents: AgentRow["agents"] = []): HTMLElement | "" {
   return agents.length < 2 ? "" : segmentRow("Agent", agents.map(({ key, name }) => (
     { text: name, on: p.agent === key, focus: `start-agent-${key}`, disabled: p.starting, pick: () => { p.agent = key; } })));
 }
@@ -392,17 +392,17 @@ function selectTarget(r: Review, o: PullStartOptions, target: StartTarget) {
   const t = o.targets[target]!;
   r.target = target;
   r.repo = t.branch_worktrees[0] ?? t.repos[0].repo;
-  r.agent = t.agent ?? null;
   r.starting = runningStarts.has(`${target}:${r.pull.url}`);
 }
 
-/** Focus Start, else an empty prompt, else Cancel, else the popover. Called after a pick in a segment row re-renders it. */
+/** Focus Start, else Repo with no repo picked, else an empty prompt, else Cancel, else the popover. Called after a pick in a segment row re-renders it. */
 function focusStart() {
   queueMicrotask(() => {
     const pop = document.querySelector<HTMLElement>(".start-pop");
     pop?.scrollIntoView({ block: "nearest" });
+    const repo = pop?.querySelector<HTMLSelectElement>(".start-repo:not(:disabled)");
     const prompt = pop?.querySelector<HTMLTextAreaElement>("textarea:not([readonly])");
-    (pop?.querySelector<HTMLElement>(".start-go:not(:disabled)") ?? (prompt && !prompt.value.trim() ? prompt : null)
+    (pop?.querySelector<HTMLElement>(".start-go:not(:disabled)") ?? (repo && !repo.value ? repo : null) ?? (prompt && !prompt.value.trim() ? prompt : null)
       ?? pop?.querySelector<HTMLElement>(".start-cancel:not(:disabled)") ?? pop)?.focus();
   });
 }
@@ -419,6 +419,7 @@ export async function openReview(pull: PullRequest, ident: string, mineStart: Mi
     if (review !== mine) return;      // closed, or opened for another PR, meanwhile
     mine.options = o;
     mine.prompt = o.prompt;
+    mine.agent = o.targets.periscope?.agent ?? null;
     const usable = targetsOf(o).filter((t) => o.targets[t]!.repos.length);
     const target = usable.find((t) => runningStarts.has(`${t}:${pull.url}`)) ?? usable[0];
     if (target) selectTarget(mine, o, target);
@@ -438,11 +439,11 @@ function canReview(r: Review): boolean {
 async function startReview() {
   const r = review;
   if (!r?.options || !r.target || !canReview(r)) return;
-  const { pull, target, agent, mineStart } = r, { issue } = r.options, body = { repo: r.repo, prompt: r.prompt, title: pull.title };
+  const { pull, target, agent, mineStart } = r, { issue, targets } = r.options, body = { repo: r.repo, prompt: r.prompt, title: pull.title };
   const started = await runStart(r, target, pull.url,
     () => (review?.pull.url === pull.url && review.target === target ? review : null),
     `#${pull.number}`, () => (target === "claude-code" ? api.reviewInClaudeCode(pull, body)
-      : api.reviewInPeriscope(pull, { ...body, agent: agent!, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",
+      : api.reviewInPeriscope(pull, { ...body, agent: agent!, picked: agent !== targets.periscope?.agent, ticket: issue?.identifier ?? "", ticket_title: issue?.title ?? "",
           branch: mineStart?.branch ?? "" })));
   if (started) api.count(mineStart ? "start_pull_in_periscope" : target === "claude-code" ? "review_in_claude_code" : "review_in_periscope");
   // Mine's chip opens a Claude: an Antigravity pane does not go into it.

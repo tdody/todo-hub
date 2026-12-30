@@ -46,8 +46,8 @@ from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams,
 from .periscope import AGENT_NAMES, Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError, gh_state
-from .start import (SESSIONS_KEY, StartError, claude_name, default_agent, default_repo, fill_prompt, fill_review_prompt,
-                    latest_session, remember_agent, remember_repo, session_comment)
+from .start import (LAST_AGENT_KEY, SESSIONS_KEY, StartError, claude_name, default_agent, default_repo, fill_prompt,
+                    fill_review_prompt, latest_session, remember_repo, session_comment)
 from .sweep import (SOURCE_PROMPTS, TEAM_RULE, User, _env, default_source_prompt, rules_values,
                     source_prompt, sweep_starts, team_rule_values, week_cost)
 from .tools import ToolError
@@ -274,7 +274,7 @@ class StartIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=8000)
 
 
-StartAgent = Literal["claude", "antigravity"]             # the keys of AGENT_NAMES
+StartAgent = Literal[tuple(AGENT_NAMES)]
 
 
 class PeriscopeStartIn(BaseModel):
@@ -284,6 +284,7 @@ class PeriscopeStartIn(BaseModel):
     pr: int | None = Field(default=None, gt=0)
     prompt: str = Field(min_length=1, max_length=8000)
     agent: StartAgent
+    picked: bool                                          # you changed the agent in the Agent row
 
 
 class PullStartIn(BaseModel):
@@ -297,6 +298,7 @@ class PullPeriscopeStartIn(PullStartIn):
     ticket_title: str = Field(default="", max_length=500)
     branch: str = Field(default="", max_length=250)       # your PR's branch to start on; "": a review, on pr-<N>
     agent: StartAgent
+    picked: bool                                          # you changed the agent in the Agent row
 
 
 class PeriscopeShowIn(BaseModel):
@@ -2175,14 +2177,19 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
 
     periscope_auth = [*dev_auth, Depends(require_periscope)]       # Dev tools off: the 404 says so
 
-    def agent_options(p: Periscope) -> dict:
-        """The popover's Agent row: the agents that a start can use, and the one to select."""
-        found = p.start_agents()
+    def agent_row(p: Periscope) -> dict:
+        """The popover's Agent row: the agents that a start can use, and the one to select. The row is optional, so a
+        periscope that does not answer in time gives no agents."""
+        try:
+            found = p.start_agents()
+        except PeriscopeError as exc:
+            log.warning("No agents from periscope: %s", exc)
+            found = []
         return {"agents": [{"key": a, "name": AGENT_NAMES[a]} for a in found], "agent": default_agent(db, settings, found)}
 
-    def start_in_periscope(what: str, agent: str, **start) -> dict:
+    def start_in_periscope(what: str, agent: str, picked: bool, **start) -> dict:
         """Periscope's answer to a start of ``agent``, with its warning in ``warnings``. ``what`` names the start in the
-        409. It remembers the agent. A periscope that answers another one (an older one starts only Claude) adds a
+        409. It remembers a picked agent. A periscope that answers another one (an older one starts only Claude) adds a
         warning instead."""
         try:
             result = periscope_call(lambda p: p.start(**start, agent=agent))
@@ -2192,10 +2199,10 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise
         warning = result.pop("warning", None)
         warnings = [warning] if warning else []
-        if result.get("agent", "claude") == agent:
-            remember_agent(db, settings, agent)
-        else:
+        if result.get("agent", "claude") != agent:
             warnings.append(f"This periscope starts only Claude Code. Update periscope to start {AGENT_NAMES[agent]}.")
+        elif picked:
+            db.set_meta(LAST_AGENT_KEY, agent)
         return {**result, "warnings": warnings}
 
     @app.get("/api/issues/{issue_id}/periscope", dependencies=periscope_auth)
@@ -2206,7 +2213,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         issue's newest Claude session (``session``), or None."""
         raw = linear_call(lambda l: l.get_issue(issue_id))
         [issue] = shape_issues([raw])
-        catalog, agent_row = periscope_call(lambda p: (p.catalog(), agent_options(p)))
+        catalog, row = periscope_call(lambda p: (p.catalog(), agent_row(p)))
         kept = db.get_meta(SESSIONS_KEY, {}).get(raw["id"])
         repos = [{"repo": r["repo"], "label": r["label"]} for r in catalog["repos"]]
         repo, hint = default_repo(db, issue, [r["repo"] for r in repos])
@@ -2220,7 +2227,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "repos": repos, "repo": repo, "hint": hint, "branch": branch,
             "branch_worktrees": sorted({w["repo"] for w in catalog["worktrees"] if w["branch"] == branch}),
             "prompt": fill_prompt(settings.code_prompt, issue),
-            "prs": prs, "pr_hint": pr_hint, **agent_row,
+            "prs": prs, "pr_hint": pr_hint, **row,
             # After the catalog call: when periscope is not running, that call fails first and Linear is not asked.
             "session": latest_session(linear_call(lambda l: l.issue_comments(raw["id"])) + ([kept] if kept else [])),
         }
@@ -2236,8 +2243,9 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             raise HTTPException(400, "Send a branch or a PR.")
         issue = shape_issue(linear_call(lambda l: l.get_issue(issue_id)), settings)
         result = start_in_periscope(
-            issue["identifier"], body.agent, repo=body.repo, branch=branch, pr=body.pr, ticket=issue["identifier"],
-            title=issue["title"], prompt=body.prompt, name=name_claude(issue["identifier"], issue["title"]))
+            issue["identifier"], body.agent, body.picked, repo=body.repo, branch=branch, pr=body.pr,
+            ticket=issue["identifier"], title=issue["title"], prompt=body.prompt,
+            name=name_claude(issue["identifier"], issue["title"]))
         if body.pr is None:
             remember_repo(db, issue, body.repo)
         agent = result.get("agent", "claude")             # an older periscope answers no agent: it started Claude
@@ -2421,8 +2429,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         targets = {}
         if settings.periscope_on:
             try:
-                catalog, agent_row = periscope_call(lambda p: (p.catalog(), agent_options(p)))
-                targets["periscope"] = {**pr_repos(catalog, slug, on), **agent_row, "error": ""}
+                catalog, row = periscope_call(lambda p: (p.catalog(), agent_row(p)))
+                targets["periscope"] = {**pr_repos(catalog, slug, on), **row, "error": ""}
             except HTTPException as exc:
                 targets["periscope"] = {"repos": [], "branch_worktrees": [], "error": exc.detail}
         if settings.claude_code_on and not branch:
@@ -2452,8 +2460,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             if body.repo not in found["branch_worktrees"]:
                 warnings = claude_code.fetch_branch(body.repo, body.branch)
         result = start_in_periscope(
-            f"#{number}", body.agent, repo=body.repo, branch=body.branch, pr=None if body.branch else number,
-            ticket=body.ticket, title=body.ticket_title, prompt=body.prompt,
+            f"#{number}", body.agent, body.picked, repo=body.repo, branch=body.branch,
+            pr=None if body.branch else number, ticket=body.ticket, title=body.ticket_title, prompt=body.prompt,
             name=name_claude(f"pr-{number}", body.title))
         return {**result, "warnings": warnings + result["warnings"]}
 

@@ -145,15 +145,9 @@ def remember_repo(db: DB, issue: dict, repo: str) -> None:
 
 
 def default_agent(db: DB, settings: Settings, agents: list[str]) -> str:
-    """The agent the popover selects first from ``agents``: the last one you picked, else the Sweep agent."""
-    usual = (db.get_meta(LAST_AGENT_KEY), settings.agent)
-    return next((a for a in usual if a in agents), agents[0] if agents else settings.agent)
-
-
-def remember_agent(db: DB, settings: Settings, agent: str) -> None:
-    """Keep ``agent`` when you picked it. Before a first pick, a start follows the Sweep agent."""
-    if agent != (db.get_meta(LAST_AGENT_KEY) or settings.agent):
-        db.set_meta(LAST_AGENT_KEY, agent)
+    """The agent the popover selects first: the last one you picked when it is in ``agents``, else the Sweep agent."""
+    last = db.get_meta(LAST_AGENT_KEY)
+    return last if last in agents else settings.agent
 
 
 def session_comment(agent: str, email: str | None, session_id: str, now: datetime) -> str:

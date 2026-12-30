@@ -1,6 +1,6 @@
 # Pick the agent for a start in periscope
 
-Linear: FDY-11203. This spec covers part 1: Claude Code and Antigravity. Part 2 (Codex) has only its contract here.
+This spec covers part 1: Claude Code and Antigravity. Part 2 (Codex) has only its contract here.
 
 ## Goal
 
@@ -28,7 +28,7 @@ The row is in the three popovers that start in periscope:
 - The prompt, the repo and the branch do not change with the agent.
 - The ⋯ menu, the toasts and the **p** key do not change.
 
-A pick counts when the start works. A start with the agent that was already selected is not a pick. So a user who never picks another agent keeps following the Sweep agent. The three popovers share one memory.
+A pick is a start with another agent than the popover selected first, and it counts when the start works. A start with the agent that was already selected is not a pick. So a user who never picks another agent keeps following the Sweep agent. The three popovers share one memory.
 
 ## Backend
 
@@ -37,22 +37,21 @@ A pick counts when the start works. A start with the agent that was already sele
    - `Periscope.start_agents()`: the keys of `AGENT_NAMES` that are in `installed_agents` of `GET /api/state`. A periscope that sends no `installed_agents` gives none.
 2. `start.py`
    - `LAST_AGENT_KEY = "start_last_agent"` in the `meta` table, next to `LAST_REPO_KEY`.
-   - `default_agent(db, settings, agents)`: the last picked agent if it is in `agents`, else the Sweep agent if it is in `agents`, else the first of `agents`. With no `agents`, the Sweep agent, as today.
-   - `remember_agent(db, settings, agent)`: saves `agent` when it is not the last picked agent, or the Sweep agent when there is no pick.
+   - `default_agent(db, settings, agents)`: the last picked agent if it is in `agents`, else the Sweep agent, as today. Periscope can start an agent that its list misses.
 3. `api.py`
    - `GET /api/issues/{id}/periscope` adds `agents: [{key, name}]` and `agent`, the one to select.
    - `GET /api/pulls/{owner}/{name}/{number}/start` adds the same two fields to `targets.periscope`.
-   - `PeriscopeStartIn` and `PullPeriscopeStartIn` get a required `agent: Literal["claude", "antigravity"]`. The app and the backend ship together, so there is no default.
-   - `start_in_periscope()` takes the agent from its caller, sends it, and calls `remember_agent` after periscope's answer. Its warning about an older periscope compares with this agent and uses `AGENT_NAMES`.
+   - `PeriscopeStartIn` and `PullPeriscopeStartIn` get a required `agent`, one of the keys of `AGENT_NAMES`, and a required `picked`: the user changed the agent in the row. The app and the backend ship together, so there are no defaults.
+   - `start_in_periscope()` takes the agent from its caller, sends it, and saves it in `LAST_AGENT_KEY` when it is picked and periscope answers it. Its warning about an older periscope compares with this agent and uses `AGENT_NAMES`.
 
 The Sweep agent still names the new pane (`claude_name`). The session comment already uses the agent that periscope answers.
 
-`GET /api/state` took 0.1 to 1.2 s in 4 reads on 2026-12-30. The popover waits for it, and shows "Asking periscope…" as today.
+`GET /api/state` took 0.1 to 1.2 s in 4 reads on 2026-12-30, but periscope's log shows builds of more than 15 s on some days. The popover waits 5 s for it at most, and shows "Asking periscope…" as today.
 
 ## App
 
-1. `api.ts`: `agents` and `agent` in `StartOptions` and `PullStartTarget`, for periscope only, and `agent` in the two start bodies. The type is `AgentProvider`, which exists.
-2. `start.ts`: `Fields` gets `agent`. One `agentRow()` makes the row for both popovers. The start sends `p.agent`.
+1. `api.ts`: `agents` and `agent` in `StartOptions` and `PullStartTarget`, for periscope only, and `agent` and `picked` in the two start bodies. The type is `AgentProvider`, which exists.
+2. `start.ts`: `Fields` gets `agent`. One `agentRow()` makes the row for both popovers. The start sends `p.agent`, and `picked` when it is not the agent of the options. A change of **Where** keeps the picked agent.
 3. `main.ts`, the shortcut list:
    - "Start an agent on the issue in periscope"
    - "Open or start an agent in periscope"
@@ -68,8 +67,9 @@ README, **Start in periscope**, **Review a pull request** and **Open in periscop
 | Case | Result |
 |---|---|
 | Periscope older than v0.13.0 gets `antigravity` | It starts Claude Code. The toast's warning says to update periscope, as today |
-| The last picked agent is no longer installed | The popover selects the Sweep agent, else the first agent |
-| `GET /api/state` fails | The same error as when the catalog fails |
+| The last picked agent is no longer installed | The popover selects the Sweep agent |
+| Periscope's list misses the Sweep agent | The Sweep agent starts, as today. Periscope reports a program that is really missing |
+| `GET /api/state` fails, or takes more than 5 s | No row, and the Sweep agent starts. The backend log has a warning |
 | Antigravity reviews a PR from a fork | Periscope does not trust the folder, so the start can fail with periscope's message. This is so today when the Sweep agent is Antigravity |
 
 ## Tests
@@ -77,10 +77,10 @@ README, **Start in periscope**, **Review a pull request** and **Open in periscop
 `backend/tests/test_periscope.py`:
 
 - The options list the installed agents, from A to Z. They leave out one that the start route does not take (`codex`).
-- The options select the Sweep agent, then the last picked agent, then an installed one when the pick is gone.
+- The options select the Sweep agent, then the last picked agent, and the Sweep agent again when periscope lists neither.
 - A periscope with no `installed_agents` gives no agents, and the Sweep agent.
 - A start sends the picked agent and remembers it. The next options select it. `settings.agent` does not change.
-- A start with the selected agent saves nothing. A start that periscope refuses saves nothing.
+- A start with no pick saves nothing, also after another start's pick. A start that periscope refuses saves nothing.
 - A PR start sends and remembers the agent, and `targets.periscope` has the two fields.
 
 By hand, in the real app: the row in the three popovers, in light and dark, and one Antigravity start and one Claude Code start.
