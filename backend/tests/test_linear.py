@@ -119,12 +119,13 @@ def test_errors():
         Linear("k", transport=transport(lambda r: httpx.Response(401))).my_open_issues()
 
 
-def test_network_and_http_errors_become_linear_errors():
+def test_network_and_http_errors_become_linear_errors(caplog):
     def boom(request):
         raise httpx.ConnectError("offline")
 
-    with pytest.raises(LinearError, match="Can't reach Linear"):
+    with pytest.raises(LinearError) as e:
         Linear("k", transport=transport(boom)).my_open_issues()
+    assert str(e.value) == "Can't reach Linear. Check your internet connection." and "offline" in caplog.text
     with pytest.raises(LinearError, match="HTTP 503"):
         Linear("k", transport=transport(lambda r: httpx.Response(503, text="down"))).my_open_issues()
 
