@@ -44,7 +44,7 @@ A read-only sweep, run by Claude Code or Antigravity, reads every source on a sc
   - **Insights:** **Overview**, **Weekly digest**, and **Time** when Hours is on.
   - **Settings.**
 - **A page can be off:** Client shows only with Client on, and Pull requests only with Dev tools on (Settings → You → Your work).
-- **Settings sections:** You, Appearance, Sweep agent, Sources, Linear, Schedule, Notifications, Agent tools, Repos and prompts, Updates.
+- **Settings sections:** You, Appearance, Sweep agent, Sources, Linear, Schedule, Notifications, Agent tools, Repos and prompts, Updates, Team preset.
 - **Sweep agent:** Claude Code or Antigravity. The screen shows the name of the agent in use ("Claude" or "Antigravity"). In this file, "Claude" means that agent.
 - **Sources today:** Slack, Gmail, Grain, Google Calendar and HubSpot, read by the sweep agent; Linear mentions and GitHub review requests, read directly. **Ticket app today:** Linear only.
 - **Terminology** (use these words, do not coin synonyms):
