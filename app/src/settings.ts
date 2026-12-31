@@ -185,7 +185,7 @@ async function save(key: string, ctx: SettingsCtx, call: () => Promise<AppSettin
 /** The page's sections, in order: the id and the name. */
 export const SETTINGS_SECTIONS = [["you", "You"], ["appearance", "Appearance"], ["agent", "Sweep agent"], ["sources", "Sources"],
   ["linear", "Linear"], ["schedule", "Schedule"], ["notifications", "Notifications"], ["tools", "Agent tools"],
-  ["start", "Repos and prompts"], ["updates", "Updates"]] as const;
+  ["start", "Repos and prompts"], ["updates", "Updates"], ["preset", "Team preset"]] as const;
 type SectionId = (typeof SETTINGS_SECTIONS)[number][0];
 
 export function settingsView(ctx: SettingsCtx): HTMLElement {
@@ -205,6 +205,7 @@ export function settingsView(ctx: SettingsCtx): HTMLElement {
     you: () => youSection(ctx), appearance: () => appearance(ctx), agent: () => agentSection(ctx), sources: () => sources(data!, ctx),
     linear: () => linearSection(ctx), schedule: () => scheduleSection(data!.schedule, ctx), notifications: () => notificationsSection(ctx),
     tools: () => toolsSection(ctx), start: () => startSection(ctx), updates: () => updatesSection(ctx),
+    preset: () => presetSection(ctx),
   };
   const toc = h("nav", { class: "set-toc", "aria-label": "Settings sections" },
     ...SETTINGS_SECTIONS.map(([id, label]) => h("button", {
@@ -228,7 +229,7 @@ function sectionIcon(id: string): Node {
     svg("path", { d: "M6.5 13.5a1.5 1.5 0 0 0 3 0" }));
   }
   return h("span", { class: "set-ico", "aria-hidden": "true" },
-    id === "you" ? "☺" : id === "agent" ? "✦" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : "◷");
+    id === "you" ? "☺" : id === "agent" ? "✦" : id === "sources" ? "⇄" : id === "linear" ? "▦" : id === "tools" ? "↗" : id === "start" ? "✎" : id === "updates" ? "↑" : id === "preset" ? "⧉" : "◷");
 }
 
 function card(id: string, title: string, hint: string, right: Node | "", ...body: (Node | string)[]): HTMLElement {
@@ -470,21 +471,7 @@ function linearSection(ctx: SettingsCtx): HTMLElement {
         h("div", { class: "set-row-inline" },
           h("input", { type: "text", class: "set-input", value: newLabel, placeholder: "data quality", maxLength: 80,
             "aria-label": "A Linear label", "data-edit": "new-label", oninput: (e: Event) => { newLabel = (e.target as HTMLInputElement).value; } }),
-          setSelect("linear", "Type of the new label", "", [["", "Add with a type…"], ...typeOptions], addType)))),
-    part("Team preset", "One file with what a team shares: the team, its statuses and label types, the Team rule, the schedule and the prompts. "
-      + "It has no keys and nothing about you.",
-      h("div", { class: "set-row-inline" },
-        h("button", { type: "button", class: "ghost small-btn", "data-focus": "export-preset", onclick: () => void exportPreset().catch(ctx.fail) }, "Export…"),
-        h("button", { type: "button", class: "ghost small-btn", "data-focus": "import-preset", onclick: () => importPreset(async (done) => {
-          await presetChanged(ctx);
-          ctx.offerUndo(done, "your settings are as before the import", async () => { await api.undoPreset(); await presetChanged(ctx); });
-        }) }, "Import…"))));
-}
-
-async function presetChanged(ctx: SettingsCtx) {
-  await loadSettings();
-  await ctx.metaChanged();
-  ctx.rerender();
+          setSelect("linear", "Type of the new label", "", [["", "Add with a type…"], ...typeOptions], addType)))));
 }
 
 // ---- appearance ---------------------------------------------------------------------------------
@@ -1497,4 +1484,23 @@ function updatesSection(ctx: SettingsCtx): HTMLElement {
         busy === "updates" ? "Checking…" : "Check for updates"),
       link("All releases", RELEASES_URL), reportButton()),
     result ? h("p", { class: "set-hint" }, result) : "");
+}
+
+// ---- team preset --------------------------------------------------------------------------------
+function presetSection(ctx: SettingsCtx): HTMLElement {
+  return card("preset", "Team preset",
+    "One file with what a team shares: the team, its statuses and label types, the Team rule, the schedule and the prompts. "
+      + "It has no keys and nothing about you. An import changes the sections above, and you see each change first.", "",
+    h("div", { class: "set-row-inline" },
+      h("button", { type: "button", class: "ghost small-btn", "data-focus": "export-preset", onclick: () => void exportPreset().catch(ctx.fail) }, "Export…"),
+      h("button", { type: "button", class: "ghost small-btn", "data-focus": "import-preset", onclick: () => importPreset(async (done) => {
+        await presetChanged(ctx);
+        ctx.offerUndo(done, "your settings are as before the import", async () => { await api.undoPreset(); await presetChanged(ctx); });
+      }) }, "Import…")));
+}
+
+async function presetChanged(ctx: SettingsCtx) {
+  await loadSettings();
+  await ctx.metaChanged();
+  ctx.rerender();
 }
