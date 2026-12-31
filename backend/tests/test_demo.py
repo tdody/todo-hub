@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from todohub import demo
+from todohub import cli, demo
 from todohub.api import create_app
 from todohub.config import load_settings
 from todohub.db import DB
@@ -118,3 +118,12 @@ def test_the_app_starts_one_demo_at_a_time_and_stops_it(temp):
         with pytest.raises(httpx.ConnectError):
             httpx.get(f"{url}/api/health")
     assert not list(temp.glob("todohub-demo-*"))
+
+
+def test_the_command_opens_the_app_without_the_variables_of_its_own_unpacked_folder(monkeypatch):
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", "/gone")
+    calls = []
+    monkeypatch.setattr(cli.subprocess, "run", lambda args, env: calls.append((args, env)) or subprocess.CompletedProcess(args, 0))
+    assert cli.main(["demo"]) == 0
+    [(args, env)] = calls
+    assert args[-1] == "--tab=demo" and "PATH" in env and "_PYI_APPLICATION_HOME_DIR" not in env
