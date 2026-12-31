@@ -2,6 +2,13 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.33.1
+
+- **Demo data after the setup:** the Terminal command in the guide now opens the demo with a working backend. Quit TodoHub first. Before, the app said "The backend didn't start".
+- **Team preset import:** **Import…** now works each time after you pick a file. Before, it could do nothing and show no error.
+- **Team preset has its own section:** it is now the last section in **Settings**, not a part of Linear.
+- **No connection:** when TodoHub cannot reach Linear, it says so in plain words and asks you to check your internet connection.
+
 ## v0.33.0
 
 - **A start moves the issue to In Progress:** when you start an agent on your issue from its **⋯** menu, TodoHub also moves the issue to In Progress in Linear. **⌘Z** moves it back. An issue that is already started or closed keeps its status, and so does a teammate's issue.
