@@ -38,10 +38,12 @@ export async function exportPreset() {
 
 /** Pick a file, show what it changes, and import it. ``imported`` gets the text for the banner beside Undo. */
 export function importPreset(imported: (done: string) => void) {
-  const pick = h("input", { type: "file", accept: ".json,application/json", onchange: async () => {
+  const pick = h("input", { type: "file", accept: ".json,application/json", hidden: true, oncancel: () => pick.remove(), onchange: async () => {
     const file = pick.files?.[0];
+    pick.remove();
     if (file) await showImport(file, imported);
   } });
+  document.body.append(pick);      // WebKit can discard an input outside the document while its picker is open
   pick.click();
 }
 
