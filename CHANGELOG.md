@@ -2,6 +2,12 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.34.0
+
+- **Load today's calendar:** when Today does not have your meetings yet, click **Load it now**. Your sweep agent reads only today's calendar, without a new plan. Before, you had to wait for the first sweep of the day or ask for a plan.
+- **Click a notification:** a click on the morning brief's or the wrap-up's notification opens **Today**. Both notifications also have an **Open Today** button.
+- **Meeting links:** a meeting title on Today opens the event in Google Calendar. Before, the titles had no link. The links come in the next time TodoHub reads the calendar.
+
 ## v0.33.1
 
 - **Demo data after the setup:** the Terminal command in the guide now opens the demo with a working backend. Quit TodoHub first. Before, the app said "The backend didn't start".
