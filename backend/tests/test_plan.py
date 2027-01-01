@@ -311,6 +311,26 @@ def test_run_plan_without_saving_is_an_error(tmp_path, monkeypatch):
     assert run["status"] == "error" and "without saving a plan" in run["error"]
 
 
+def test_run_agenda_reads_only_the_calendar(tmp_path, monkeypatch):
+    s = _planner(tmp_path, monkeypatch, save=False)
+    run = sweep.run_agenda(s)
+    assert run["status"] == "error" and "without saving your calendar" in run["error"]
+    fake = tmp_path / "claude"
+    today = plan.today_local().isoformat()
+    fake.write_text(fake.read_text().replace(
+        "if False:", f'tools.report_agenda(db, int(env["TODOHUB_RUN_ID"]), day={today!r}, events=[])\nif False:'))
+    run = sweep.run_agenda(s)
+    assert (run["status"], run["trigger"]) == ("ok", "agenda"), run
+    db = DB(s.db_path)
+    assert db.get_meta("agendas") == {today: []} and not db.get_meta("plans")
+    assert db.latest_run() is None and sweep.calendar_due(db)      # the first sweep still reads it, for the prep cards
+    argv = json.loads((s.home / "argv.json").read_text())
+    prompt = argv[argv.index("-p") + 1]
+    assert "## First: today's calendar" in prompt and "Plan the day" not in prompt and "$" not in prompt
+    allowed = argv[argv.index("--allowedTools") + 1]
+    assert s.calendar_tools[0] in allowed and s.slack_tools[0] not in allowed and s.gmail_tools[0] not in allowed
+
+
 def test_morning_sweep_plans_the_day(tmp_path, monkeypatch):
     s = _planner(tmp_path, monkeypatch)
     s.gh_path = "/nonexistent/gh"

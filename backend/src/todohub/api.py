@@ -2744,6 +2744,8 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "day": day,
             "next_day": next_day,
             "agenda": agendas.get(day),
+            "agenda_run": todays_run("agenda"),
+            "reads_calendar": bool(settings.calendar_tools),
             "next_agenda": agendas.get(next_day),
             "week": [{"day": d.isoformat(), "agenda": agendas.get(d.isoformat())}
                      for d in settings.working_days_left(date.fromisoformat(day))],
@@ -2810,6 +2812,16 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         if not run or not run["started_at"] or stats.local_date(run["started_at"]).isoformat() != today_str():
             return None
         return {k: run.get(k) for k in ("id", "status", "error", "started_at", "finished_at")}
+
+    @app.post("/api/agenda", dependencies=auth, status_code=202)
+    def load_agenda() -> dict:
+        """Ask Claude to read today's calendar (a run of its own, without a plan)."""
+        clear_stale()
+        run = db.latest_run("agenda")
+        if run and run["status"] == "running":
+            raise HTTPException(409, f"{settings.agent_short_name} is already reading your calendar")
+        launch(["--agenda"])
+        return {"started": True}
 
     @app.post("/api/plan", dependencies=auth, status_code=202)
     def replan() -> dict:

@@ -1146,6 +1146,9 @@ main.fit { padding-bottom: 16px; }
   color: inherit; border-radius: 999px; padding: 2px 9px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .td-reopen:hover { background: rgba(255,255,255,.6); }
+.td-load { margin-left: 0; }
+.cv-brief .td-load { margin-left: 8px; }
+.td-bt .link-btn, .cv-brief .link-btn { color: inherit; text-decoration: underline; }
 .td-sky.night .td-reopen { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.12); }
 .td-sky.night .td-reopen:hover { background: rgba(255,255,255,.22); }
 
@@ -1176,8 +1179,8 @@ main.fit { padding-bottom: 16px; }
 .wk-row .wk-name:hover { text-decoration: underline; }
 .wk-row .td-reopen { margin-left: 0; }
 .wk-due { flex: none; color: rgba(255,255,255,.8); }
-.td-sky.cover .wk-row .td-reopen, .td-sky.cover .wk-line .td-reopen { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.12); }
-.td-sky.cover .wk-row .td-reopen:hover, .td-sky.cover .wk-line .td-reopen:hover { background: rgba(255,255,255,.22); }
+.td-sky.cover .wk-row .td-reopen, .td-sky.cover .wk-line .td-reopen, .cv-brief .td-load { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.12); }
+.td-sky.cover .wk-row .td-reopen:hover, .td-sky.cover .wk-line .td-reopen:hover, .cv-brief .td-load:hover { background: rgba(255,255,255,.22); }
 .pks { align-self: stretch; max-width: 720px; min-height: 0; overflow: auto; margin: 4px 0 2px; padding: 6px; border-radius: 12px;
   background: rgba(16, 14, 36, .42); border: 1px solid rgba(255,255,255,.14); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
 .pg + .pg { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }

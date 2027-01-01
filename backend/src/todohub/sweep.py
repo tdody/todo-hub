@@ -1057,6 +1057,27 @@ def agenda_step(user: User, today: date, settings: Settings | None = None) -> st
             f"HH:MM, title, htmlLink, and whether people outside {user.first_name}'s domain attend).")
 
 
+def run_agenda(settings: Settings) -> dict:
+    """Read today's calendar on its own ("Load it now" in the app). Runs beside a sweep; one at a time."""
+    settings = settings.only("calendar")
+    with _exclusive(settings, "agenda"):
+        db = DB(settings.db_path)
+        log_path = _log_path(settings, "agenda")
+        run_id = db.start_run("agenda", now_iso(), str(log_path))
+        user = run_user(settings, db)
+        today = plan.today_local()
+        template = Template(resources.files("todohub").joinpath("agenda_prompt.md").read_text())
+        prompt = template.substitute(**user.template_vars(), now_local=_fmt(datetime.now(timezone.utc)),
+                                     agenda_step=agenda_step(user, today, settings))
+        from . import agents
+        out = agents.invoke_sweep(settings, run_id, prompt, log_path, f"agenda {run_id}", include_source_mcps=False)
+        status, error = out["status"], out["error"]
+        if status == "ok" and today.isoformat() not in (db.get_meta("agendas", {}) or {}):
+            status, error = "error", f"{settings.agent_short_name} finished without saving your calendar. See the log for why."
+        db.finish_run(run_id, status, cost_usd=out["cost"], num_turns=out["turns"], error=error)
+        return db.get_run(run_id) or {}
+
+
 def build_plan_prompt(settings: Settings, user: User, ctx: dict) -> str:
     template = Template(resources.files("todohub").joinpath("plan_prompt.md").read_text())
     needs_agenda = ctx["agenda"] is None and bool(settings.calendar_tools)
@@ -1271,6 +1292,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
     parser.add_argument("--capture", metavar="TEXT", help="capture this link or note instead of sweeping")
     parser.add_argument("--plan", action="store_true", help="plan the day instead of sweeping")
+    parser.add_argument("--agenda", action="store_true", help="read today's calendar instead of sweeping")
     parser.add_argument("--wrapup", action="store_true", help="write the day's wrap-up instead of sweeping")
     parser.add_argument("--note", action="store_true", help="write the midday note instead of sweeping")
     parser.add_argument("--stale", action="store_true", help="run the weekly stale-issue sweep now")
@@ -1282,6 +1304,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         run = (run_capture(settings, args.capture) if args.capture is not None
                else run_plan(settings) if args.plan
+               else run_agenda(settings) if args.agenda
                else run_wrapup(settings) if args.wrapup
                else run_note(settings) if args.note
                else run_stale(settings) if args.stale

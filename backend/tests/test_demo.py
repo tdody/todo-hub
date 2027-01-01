@@ -67,7 +67,7 @@ def test_each_card_can_be_approved_and_dropped_and_undo_takes_both_back(client):
 
 
 @pytest.mark.parametrize("method, path, body", [
-    ("POST", "/api/sweep", {}), ("POST", "/api/plan", None), ("PUT", "/api/setup/linear-key", {"key": "lin_api_mine"})])
+    ("POST", "/api/sweep", {}), ("POST", "/api/plan", None), ("POST", "/api/agenda", None), ("PUT", "/api/setup/linear-key", {"key": "lin_api_mine"})])
 def test_what_needs_the_agent_or_your_key_is_refused(client, method, path, body):
     reply = client.request(method, path, json=body)
     assert (reply.status_code, reply.json()["error"][:12]) == (409, "Not in the d")
