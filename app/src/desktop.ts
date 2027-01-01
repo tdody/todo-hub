@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import type { Notice } from "./notifications";
 import { demoUrl } from "./demo";
 
 export const inTauri = () => "__TAURI_INTERNALS__" in window;
@@ -27,7 +28,7 @@ export async function backendLog(): Promise<string> {
   return inTauri() ? invoke<string>("backend_log").catch(() => "") : "";
 }
 
-export function onDesktopEvent(name: "capture" | "run-now", handler: () => void) {
+export function onDesktopEvent(name: "capture" | "run-now" | "open-today", handler: () => void) {
   if (inTauri()) void listen(name, handler).catch(() => undefined);
 }
 
@@ -44,8 +45,8 @@ async function canNotify(): Promise<boolean> {
   return allowed;
 }
 
-/** A Mac notification at most once per key (e.g. "brief-morning-2026-11-04"). */
-export async function notifyOnce(key: string, title: string, body: string) {
+/** A Mac notification at most once per key (e.g. "brief-morning-2026-11-04"). With ``tab``, a click opens that tab. */
+export async function notifyOnce({ key, title, body, tab }: Notice) {
   if (demoUrl) return;
   try {
     if (localStorage.getItem(`notified:${key}`)) return;
@@ -54,5 +55,5 @@ export async function notifyOnce(key: string, title: string, body: string) {
   } catch {
     return;       // no storage: skip rather than notify every minute
   }
-  sendNotification({ title, body });
+  sendNotification({ title, body, actionTypeId: tab });
 }

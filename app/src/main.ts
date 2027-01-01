@@ -327,7 +327,7 @@ async function loadCandidates() {
   setTrayCount(pending.length);
   const prefs = currentNotifications();
   const notice = prefs ? sweepNotice(state.run, pending, new Date(), prefs) : null;
-  if (notice) void notifyOnce(notice.key, notice.title, notice.body);
+  if (notice) void notifyOnce(notice);
 }
 
 async function loadIssues() {
@@ -413,7 +413,7 @@ function sourceAlerts() {
   const prefs = currentNotifications();
   if (!prefs) return;
   for (const n of sourceFailNotices(state.run, new Date(), SOURCE_NAME, shortWhen, prefs)) {
-    void notifyOnce(n.key, n.title, n.body);
+    void notifyOnce(n);
   }
 }
 
@@ -3159,7 +3159,7 @@ function briefReminders(freshData = false) {
   const now = new Date();
   const notice = briefNotice(now, prefs, currentWorkday())
     ?? (freshData ? dailyDigestNotice(now, state.candidates, state.run, SOURCE_NAME, currentSchedule()?.days, prefs) : null);
-  if (notice) void notifyOnce(notice.key, notice.title, notice.body);
+  if (notice) void notifyOnce(notice);
 }
 
 // ---- Today helpers -----------------------------------------------------------------------------
@@ -6308,6 +6308,7 @@ async function start() {
     forgetStart(); state.tab = "inbox"; render(); captureInput.focus();
   });
   onDesktopEvent("run-now", () => void runNow());
+  onDesktopEvent("open-today", () => goTab("today"));
   watchForUpdates(() => { if (state.tab === "settings" && !editing()) settingsCtx.rerender(); else renderHeader(); });
   await settingsRead;            // the sides decide which tabs show
   await refresh(true);

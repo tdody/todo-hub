@@ -76,8 +76,10 @@ test("briefNotice respects morning/evening windows, off-window hours, toggles, m
   const tueEvening = new Date("2026-12-22T17:30:00");
 
   assert.equal(briefNotice(tueMorning, DEFAULTS)?.key, "brief-morning-2026-12-22");
+  assert.equal(briefNotice(tueMorning, DEFAULTS)?.tab, "today");
   assert.equal(briefNotice(tueMorning, { ...DEFAULTS, morning: false }), null);
   assert.equal(briefNotice(tueEvening, DEFAULTS)?.key, "brief-evening-2026-12-22");
+  assert.equal(briefNotice(tueEvening, DEFAULTS)?.tab, "today");
   assert.equal(briefNotice(tueEvening, { ...DEFAULTS, evening: false }), null);
 
   // Exact weekday off-window boundaries and both weekend days

@@ -6,6 +6,7 @@ export interface Notice {
   key: string;
   title: string;
   body: string;
+  tab?: "today";      // the tab that a click opens
 }
 
 const SWEEP_NOTICE_HOURS = 3;   // a sweep older than this isn't news any more (the app was closed)
@@ -67,6 +68,7 @@ export function briefNotice(
       key: `brief-morning-${todayIso}`,
       title: "TodoHub: morning brief",
       body: "Today's meetings, what's due, and a suggested plan are in the Today tab.",
+      tab: "today",
     };
   }
   if (prefs.evening && hour >= eveningStart && hour < eveningEnd) {
@@ -74,6 +76,7 @@ export function briefNotice(
       key: `brief-evening-${todayIso}`,
       title: "TodoHub: wrap up your day",
       body: "See what got done and move the rest to tomorrow in the Today tab.",
+      tab: "today",
     };
   }
   return null;
