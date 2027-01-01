@@ -191,6 +191,9 @@ export interface Brief {
   next_day: string;
   /** Saved by the first sweep of the day; null until then. */
   agenda: AgendaEvent[] | null;
+  agenda_run: RunState | null;
+  /** False with the Calendar source off. */
+  reads_calendar: boolean;
   /** The next working day's calendar, also saved by the first sweep of the day; null until then. */
   next_agenda: AgendaEvent[] | null;
   /** The working days left in this week, today first, each with its calendar (null until the sweep reads it). */
@@ -1195,6 +1198,7 @@ export const api = {
   brief: () => call<Brief>("GET", "/api/brief"),
   yesterday: () => call<Yesterday>("GET", "/api/yesterday"),
   /** Ask Claude for a fresh plan for today; it runs in the background (about a minute). */
+  loadAgenda: () => call<{ started: boolean }>("POST", "/api/agenda"),
   replan: () => call<{ started: boolean }>("POST", "/api/plan"),
   /** Ask Claude to write today's wrap-up again; it runs in the background (about a minute). */
   rewrap: () => call<{ started: boolean }>("POST", "/api/wrapup"),

@@ -3152,6 +3152,38 @@ async function replan(btn?: HTMLButtonElement) {
   render();
 }
 
+async function loadAgenda(btn: HTMLButtonElement) {
+  btn.disabled = true;
+  try {
+    await api.loadAgenda();
+    api.count("load_calendar");
+    if (state.brief) state.brief.agenda_run = { id: 0, status: "running", error: null, started_at: new Date().toISOString(), finished_at: null };
+  } catch (e) {
+    fail(e);
+  }
+  render();
+}
+
+/** In place of the meetings, until today's calendar is saved: load it now, or wait for the first sweep. */
+function missingAgenda(b: Brief): HTMLElement[] {
+  if (b.agenda !== null || isDayOff(b.day)) return [];
+  const run = b.agenda_run;
+  if (run?.status === "running") {
+    pollPlan();
+    return [h("span", {}, h("span", { class: "spinner" }), ` ${agentName()} is reading your calendar…`)];
+  }
+  const failed = run?.status === "error";
+  const beingRead = b.plan_run?.status === "running" || state.run.status === "running";
+  return [
+    failed ? h("span", { title: run.error }, "Your calendar didn't load. ",
+      h("button", { type: "button", class: "link-btn", onclick: () => void showLog(run) }, "Show log"))
+      : h("span", {}, "Your calendar comes in with the first sweep of the day."),
+    ...(b.reads_calendar && !beingRead ? [h("button", { type: "button", class: "td-reopen td-load", "data-focus": "load-calendar",
+      title: `${agentName()} reads today's meetings, without a new plan`,
+      onclick: (e: Event) => void loadAgenda(e.currentTarget as HTMLButtonElement) }, failed ? "Try again" : "Load it now")] : []),
+  ];
+}
+
 /** Scheduled Mac notifications: morning brief & evening wrap-up (following working hours), or one daily digest on fresh data. */
 function briefReminders(freshData = false) {
   const prefs = currentNotifications();
@@ -3479,7 +3511,8 @@ function bandText(b: Brief, sunLeft: boolean): HTMLElement {
   return h("div", { class: `td-bt${sunLeft ? " right" : ""}` },
     h("time", { class: "n" }, clock(new Date())),
     next ? h("span", {}, "Next ", h("b", {}, `${clock(next.start)} `, link(next.title, next.link, "td-mtg")), ` · ${when}${next.external ? " · external" : ""}`)
-      : h("span", {}, isDayOff(b.day) ? "Today is a day off." : b.agenda === null ? "Your calendar comes in with the first sweep of the day." : "No more meetings today."),
+      : isDayOff(b.day) ? h("span", {}, "Today is a day off.") : b.agenda === null ? "" : h("span", {}, "No more meetings today."),
+    ...missingAgenda(b),
     then ? h("span", { class: "td-then n" }, `then ${clock(then.start)} ${then.title}${ahead.length > 2 ? ` + ${ahead.length - 2} more` : ""}`) : "",
     free !== null ? h("span", { class: "td-free n", title: `Free time left before ${clock(currentWorkday().end)}` },
       free > 0 ? `${formatDuration(free)} free` : "No free time left") : "",
@@ -3605,6 +3638,8 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
         h("p", {}, h("b", {}, "Today"), ...claudeText(plan.summary || plan.headline, focusRow)))
     : h("div", { class: "cv-brief" }, h("p", {}, `${dayHeadline(b)} `,
         b.plan_run?.status === "running" ? `${agentName()} is planning your day…` : `${agentName()}'s plan comes in with the first sweep of the morning.`));
+  const missing = missingAgenda(b);
+  if (missing.length) brief.append(h("p", {}, ...missing));
   const week = isFirstWorkday(b.day) && currentWeekAhead();
   if (week && week.due.length) brief.append(...weekLines(week, b));
   const group = (label: string, rows: Node[], extra: Node | "" = "") => rows.length
@@ -3623,10 +3658,12 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
       group("Approved this morning", approved.map((a) => row(a.issue, a.why, null))),
       group("Already on Today", already.map((i) => row(i, planAside(b, i)?.why ?? "", null)))) : "",
     footer);
+  const band = bandText(b, sun.x < 50);
+  band.inert = true;                       // invisible until the sun rises
   const section = h("section", {
     class: `td-sky cover${rising ? " rising" : ""}`, "aria-label": "Plan your day",
     style: `${sun.vars}; --elapsed: ${rising ? Math.min(Date.now() - state.planRiseAt, RISE_MS) : 0}ms`,
-  }, ...skyLayers(), cv, bandText(b, sun.x < 50));
+  }, ...skyLayers(), cv, band);
   ensureYesterday(b.day);
   const moons = yesterdayMoons();
   if (moons.length) {

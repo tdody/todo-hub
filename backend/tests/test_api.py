@@ -1637,6 +1637,16 @@ def test_brief_has_the_plan_and_replan_starts_a_run(env):
     assert client.get("/api/brief").json()["plan_run"]["error"] == "nope"
 
 
+def test_load_agenda_starts_a_run(env):
+    client, db, fake, launched = env
+    b = client.get("/api/brief").json()
+    assert (b["agenda"], b["agenda_run"], b["reads_calendar"]) == (None, None, True)
+    assert client.post("/api/agenda").status_code == 202 and launched[-1] == ["--agenda"]
+    db.start_run("agenda", "x")
+    assert client.get("/api/brief").json()["agenda_run"]["status"] == "running"
+    assert client.post("/api/agenda").status_code == 409
+
+
 def test_brief_has_the_wrapup_and_checkin_and_redo_starts_a_run(env):
     from datetime import datetime
     from todohub import stats
