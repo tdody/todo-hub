@@ -467,7 +467,7 @@ def propose_followup(
 
 
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-_CAL_URL_RE = re.compile(r"^https://(www\.)?(calendar\.google\.com|meet\.google\.com)/\S+$")
+_CAL_URL_RE = re.compile(r"^https://((www\.)?(calendar|meet)\.google\.com|www\.google\.com/calendar)/\S+$")
 _IDENT_RE = re.compile(r"[A-Z][A-Z0-9]*-\d+")
 _LINK_RE = re.compile(r"\[([^\[\]\n]+)\]\(([^()\n]*)\)")
 

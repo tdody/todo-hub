@@ -1319,7 +1319,7 @@ def test_agenda_brief_and_carry_over(env, monkeypatch):
     rid = db.start_run("schedule", "2026-11-04T13:00:00+00:00")
     out = tools.report_agenda(db, rid, day=day, events=[
         {"start": "14:00", "end": "14:30", "title": "Globex weekly", "external": True,
-         "link": "https://calendar.google.com/calendar/event?eid=abc"},
+         "link": "https://www.google.com/calendar/event?eid=abc"},
         {"start": "09:30", "end": "nope", "title": "Standup", "link": "https://evil.example/x"},
         {"start": "all day", "title": "Holiday"},
     ])
@@ -1330,7 +1330,7 @@ def test_agenda_brief_and_carry_over(env, monkeypatch):
     b = client.get("/api/brief").json()
     assert [e["title"] for e in b["agenda"]] == ["Standup", "Globex weekly"]          # sorted, all-day skipped
     assert b["agenda"][0]["link"] is None and b["agenda"][0]["end"] is None          # bad link and time dropped
-    assert b["agenda"][1]["external"] is True
+    assert b["agenda"][1]["external"] is True and b["agenda"][1]["link"] == "https://www.google.com/calendar/event?eid=abc"
     assert [i["identifier"] for i in b["completed_today"]] == ["ENG-7"]
     assert b["waiting_state"] == "Pending" and b["next_day"] > day and b["error"] is None
 
