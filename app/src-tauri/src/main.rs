@@ -366,6 +366,21 @@ fn first_run_login_item(app: &tauri::AppHandle) {
     let _ = fs::write(marker, "Open at Login was turned on once by the app; change it from the TodoHub menu.\n");
 }
 
+/// A click on a notification of type "today" (the morning brief, the wrap-up) opens Today.
+fn open_from_notification(app: &tauri::App) -> tauri_plugin_notification::Result<()> {
+    use tauri_plugin_notification::{Action, ActionType, NotificationExt};
+    // macOS reports a click only for a notification that has a button.
+    let open = Action::builder("open", "Open Today").build();
+    app.notification().register_action_types(vec![ActionType::builder("today").actions(vec![open]).build()])?;
+    let handle = app.handle().clone();
+    app.notification().on_action(move |action| {
+        if action.notification().is_some_and(|n| n.action_type_id() == Some("today")) {
+            show_main(&handle);
+            let _ = handle.emit("open-today", ());
+        }
+    })
+}
+
 /// ⌥⌘T anywhere: bring TodoHub forward with the capture box focused.
 #[cfg(desktop)]
 fn register_capture_shortcut(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -411,6 +426,7 @@ fn main() {
             first_run_login_item(app.handle());
             build_app_menu(app)?;
             build_tray(app)?;
+            open_from_notification(app)?;
             #[cfg(desktop)]
             register_capture_shortcut(app)?;
             // Started at login: stay in the menu bar. Otherwise open the window.
