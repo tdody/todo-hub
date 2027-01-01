@@ -36,6 +36,141 @@
         ],
         "createdAt": "2026-11-10T13:06:53.620Z",
         "reason": "Agent: the sunrise sun's glow; DESIGN.md Do's keep glows in the sky, and app/src/styles.css .pl-sun uses the same glow"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/due-calendar/index.html"
+        ],
+        "createdAt": "2026-12-05T23:28:24.959Z",
+        "reason": "Agent: the glow is the sky sun in the copied app/src/styles.css (DESIGN.md keeps glows in the sky); the index page itself uses only the Whisper shadow"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/source-prompts/index.html"
+        ],
+        "createdAt": "2026-12-06T14:03:15.401Z",
+        "reason": "Claude: index.html has no radial-gradient; the finding comes from its linked copy of app/src/styles.css, whose radial gradients are the Today sky that DESIGN.md allows"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/pickers/index.html"
+        ],
+        "createdAt": "2026-12-06T18:21:40.876Z",
+        "reason": "Claude: index.html has no glow or radial gradient; the finding comes from its linked copy of app/src/styles.css, whose Today sky glow and gradients DESIGN.md allows"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/pickers/index.html"
+        ],
+        "createdAt": "2026-12-06T18:21:40.911Z",
+        "reason": "Claude: index.html has no glow or radial gradient; the finding comes from its linked copy of app/src/styles.css, whose Today sky glow and gradients DESIGN.md allows"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/own-project/index.html"
+        ],
+        "createdAt": "2026-12-07T20:12:02.431Z",
+        "reason": "Claude: index.html and mock.css have no glow; the finding comes from the linked copy of app/src/styles.css, whose Today sky glow DESIGN.md allows"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/own-project/index.html"
+        ],
+        "createdAt": "2026-12-07T20:13:55.384Z",
+        "reason": "Claude: index.html, mock.css and mock.js have no radial-gradient; the finding comes from the linked copy of app/src/styles.css, whose Today sky gradients DESIGN.md allows"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/setup/index.html"
+        ],
+        "createdAt": "2026-12-14T18:48:19.014Z",
+        "reason": "Claude: the DESIGN.md Whisper shadow (0 1px 2px rgba(20,30,45,.06)), neutral with an offset; the same as the milestones prototype index"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/filter-picker/index.html"
+        ],
+        "createdAt": "2026-12-14T19:13:39.482Z",
+        "reason": "Claude: index.html has no glow; the finding comes from the linked copy of app/src/styles.css, whose Today sky glow DESIGN.md allows (same as the pickers and own-project mocks)"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/filter-picker/index.html"
+        ],
+        "createdAt": "2026-12-14T19:18:37.510Z",
+        "reason": "Claude: index.html, mock.css and mock.js have no radial-gradient; the #ffce96 halo is the Today sky sun in the linked copy of app/src/styles.css, which DESIGN.md allows (same as the pickers and own-project mocks)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/filter-picker/index.html"
+        ],
+        "createdAt": "2026-12-14T19:18:43.675Z",
+        "reason": "Claude: the only hit is .mk-seg, the mock page's own Reading pane / Inbox card switch (not a prototype); its buttons use the app's .small-btn size (3px x 10px, DESIGN.md Buttons) inside a 2px inset"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/sub-issues/index.html"
+        ],
+        "createdAt": "2026-12-15T00:40:52.092Z",
+        "reason": "Claude: index.html uses only the DESIGN.md Whisper shadow (0 1px 2px rgba(20,30,45,.06), neutral with an offset); the glow is the Today sky in the linked copy of app/src/styles.css (same as the milestones, setup and filter-picker mocks)"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/sub-issues/index.html"
+        ],
+        "createdAt": "2026-12-15T00:44:48.911Z",
+        "reason": "Claude: index.html has no radial-gradient; the finding comes from its linked copy of app/src/styles.css, whose Today sky gradients DESIGN.md allows (same as the pickers, own-project and filter-picker mocks)"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "app/index.html"
+        ],
+        "createdAt": "2027-01-01T18:36:48.446Z",
+        "reason": "Claude: the glow of the sun in Today's sky; DESIGN.md keeps glows in the sky"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "app/index.html"
+        ],
+        "createdAt": "2027-01-01T18:36:48.463Z",
+        "reason": "Claude: the dawn glow in Today's sky; DESIGN.md keeps gradients in the sky"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "app/src/styles.css"
+        ],
+        "createdAt": "2027-01-01T18:36:48.477Z",
+        "reason": "Claude: the target mark on the balance meter and the line beside a Markdown quote, not card stripes"
       }
     ]
   }
