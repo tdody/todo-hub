@@ -157,37 +157,37 @@ components:
     textColor: "{colors.accent-ink}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 14px"
+    padding: "6px 12px"
   button-secondary:
     backgroundColor: "{colors.surface-2}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 14px"
+    padding: "6px 12px"
   button-ghost:
     backgroundColor: "transparent"
     textColor: "{colors.muted}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 14px"
+    padding: "6px 12px"
   button-danger:
     backgroundColor: "{colors.bad}"
     textColor: "#ffffff"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
-    padding: "6px 14px"
+    padding: "6px 12px"
   input-filter:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.body-sm}"
     rounded: "{rounded.control}"
-    padding: "5px 10px"
+    padding: "6px 10px"
   chip:
     backgroundColor: "{colors.surface-2}"
     textColor: "{colors.ink}"
     typography: "{typography.meta}"
     rounded: "{rounded.pill}"
-    padding: "1px 8px"
+    padding: "2px 8px"
   pill-status-todo:
     backgroundColor: "{colors.s-todo-bg}"
     textColor: "{colors.s-todo-ink}"
@@ -246,7 +246,7 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.card}"
-    padding: "12px 14px"
+    padding: "12px"
   list-item-selected:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
@@ -257,36 +257,36 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.panel}"
-    padding: "16px 18px"
+    padding: "16px"
   stat-tile:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.figure}"
     rounded: "{rounded.card}"
-    padding: "12px 14px"
+    padding: "12px"
   nav-item:
     backgroundColor: "transparent"
     textColor: "{colors.muted}"
     typography: "{typography.body}"
     rounded: "{rounded.card}"
-    padding: "7px 10px"
+    padding: "6px 10px"
   nav-item-active:
     backgroundColor: "#e4e7ec"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
     rounded: "{rounded.card}"
-    padding: "7px 10px"
+    padding: "6px 10px"
   toast:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.bg}"
     typography: "{typography.body-sm}"
     rounded: "{rounded.card}"
-    padding: "8px 10px 8px 14px"
+    padding: "8px 10px 8px 12px"
   dialog:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.dialog}"
-    padding: "14px 16px"
+    padding: "12px 16px"
   chip-ref:
     backgroundColor: "{colors.surface-2}"
     textColor: "{colors.ink}"
@@ -297,7 +297,7 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.panel}"
-    padding: "16px 18px 14px"
+    padding: "16px 16px 12px"
   today-button:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
@@ -431,7 +431,7 @@ Daylight's Day phase is the Light theme. Night sits on the Dark base, so its sta
 
 ## Layout
 
-The window is the sidebar beside the page. The sidebar is 224px wide by default: a drag on its right edge sets 200–400px, and the hide button shrinks it to the 60px icon column. It always leaves the page 600px of the window. The page is centered with a 1020px maximum and 16px/20px padding (80px at the bottom so toasts never cover the last row). The wide pages (Inbox, Today, Client, Internal, Calendar and Pull requests) widen to 1560px with 28px sides, because a wide window should show more, not more empty margin.
+The window is the sidebar beside the page. The sidebar is 224px wide by default: a drag on its right edge sets 200–400px, and the hide button shrinks it to the 60px icon column. It always leaves the page 600px of the window. The page is centered with a 1020px maximum and 16px/22px padding (80px at the bottom so toasts never cover the last row). The wide pages (Inbox, Today, Client, Internal, Calendar and Pull requests) widen to 1560px with 28px sides, because a wide window should show more, not more empty margin.
 
 **List and reading pane.** The list takes the left column and the selected item opens on the right (columns 1fr and 1.05fr, 16px gap). The pane is sticky 12px from the top and scrolls on its own. Rows in the list sit 2px apart; groups are 22px apart, each led by a heading with a logo or initial, a bold name, a short summary and a hairline rule running to its action.
 
@@ -439,7 +439,7 @@ The window is the sidebar beside the page. The sidebar is 224px wide by default:
 
 **Page header.** Title and count on one line (32px minimum height), then underline tabs 22px apart on a hairline, with the filter (220px) at the right end of the tab line. There is no refresh button, except **Refresh all** on Pull requests, which sits before the filter, after the Group control.
 
-**Rhythm.** 2px between list rows, 6–10px between controls and inside rows, 12px around groups of controls, 16px between page sections, 22px between groups. The spacing tokens in the frontmatter are these steps.
+**Rhythm.** 2px between list rows, 6–10px between controls and inside rows, 12px around groups of controls, 16px between page sections, 22px between groups. The spacing tokens in the frontmatter are these steps, and each padding, margin and gap up to 22px is one of them. A larger value is the layout of one page, for example the 28px sides of a wide page. Two 1px values are borders, not spacing: the Hairline between the cells of Month, and the page tabs over their Hairline.
 
 **Responsive behavior.** The window can shrink to 760×520. The width rules are container queries on the page, so they hold at every sidebar width. The numbers below are page widths: the window, less the sidebar, less the side padding. With the 224px sidebar, a 1120px window gives an 840px page on Inbox, Today, Client, Internal, Calendar and Pull requests.
 
@@ -480,7 +480,7 @@ Task avatars are rounded squares: a client's logo on white, or a task-type icon 
 
 Soft and friendly, small and calm.
 
-- **Shape:** gently rounded (6px), 6px × 14px padding, 1px border.
+- **Shape:** gently rounded (6px), 6px × 12px padding, 1px border.
 - **Primary:** Early-Light Navy fill, white text, 600 weight. One per decision (Approve, Block, Save).
 - **Secondary:** Shaded Paper fill with a Hairline border.
 - **Ghost:** transparent with a Hairline border and Pencil text; the default for everything that isn't the decision.
@@ -506,7 +506,7 @@ Soft and friendly, small and calm.
 ### Cards (Inbox)
 
 - **Corner Style:** 8px.
-- **Background:** Paper, Hairline border, the Whisper shadow, 12px × 14px padding, a 36px avatar beside the body.
+- **Background:** Paper, Hairline border, the Whisper shadow, 12px padding, a 36px avatar beside the body.
 - **Focused:** accent border plus a 1px accent ring. **Selected (bulk):** a 6% accent tint.
 - **Decided:** approved turns green-ringed with a 9% green tint, then swipes off to the right with a slight tilt (420ms); dropped turns red and swipes off to the left. With Reduce motion it fades out (160ms).
 - **Close all line:** when 2 or more proposed closes wait, a banner in the Done wash above the list: "7 issues look done." with the small ghost button **Close all** at the right, and under them the ID and full title of each issue at 13px, in columns of 300px or more. The list shows 5 lines, then scrolls.
@@ -554,7 +554,7 @@ A card that goes to a team other than yours, or that Claude recommends for one. 
 ### List items and the reading pane
 
 - **List item:** no border or fill at rest; hover shows a 60% Paper wash; selected becomes Paper with an accent-tinted border, the Selected row shadow and a 600 title. One line of 12px meta under the title.
-- **Reading pane:** Paper, Hairline border, 12px corners, 16px × 18px padding. The ID (a link), client or project, the 18px title, then one row of pills and fields, then actions above a hairline, then sections under uppercase labels. In the row, the client and project fields always show, each after a 12px Pencil label ("Client", "Project"), because the client's own project has the client's name. A "Milestone" field follows when the project has milestones. Client and project are pickers and Milestone is a select; the three are at most 165px wide, and the tooltip shows the whole value.
+- **Reading pane:** Paper, Hairline border, 12px corners, 16px padding. The ID (a link), client or project, the 18px title, then one row of pills and fields, then actions above a hairline, then sections under uppercase labels. In the row, the client and project fields always show, each after a 12px Pencil label ("Client", "Project"), because the client's own project has the client's name. A "Milestone" field follows when the project has milestones. Client and project are pickers and Milestone is a select; the three are at most 165px wide, and the tooltip shows the whole value.
 - **Sub-issues in the list:** your open sub-issues sit under their parent, 24px further in at each level. A parent row ends its title line with a count chip (Shaded Paper, full pill, 12px Pencil text, a chevron that points down when the rows show): the number of rows under it at every level. On Today, a sub-issue sits under its parent the same way, with no count chip.
 - **Row focus:** the selected row is the list's one Tab stop, and ↑ ↓ (or j / k) move the selection and the focus together. A focused row has the 2px accent outline of all buttons, offset by 1px. The star, the tick box and the sub-issue count in a row are for the pointer; each has a key or a control in the reading pane.
 - **Today rows:** the meta line shows the status (7px dot and name) and the High or Urgent pill, as list rows do, after Claude's step when the row has one. The sort is the page header's underline tabs (By urgency, By status, By client or project), as Group by is in Client and Internal.
@@ -586,7 +586,7 @@ The path of a project, in Linear's words: the mark is Linear's diamond, so a Lin
 
 Due dates as a load you can see: the late pile and the busy day show before any one issue. List and Month show the same three working weeks, from this Monday (next Monday on a weekend).
 
-- **Day strip (List):** a cell for each working day, 3px apart and 9px between weeks, with **Late** first and **Later** last, each 1.35 times as wide. A cell is Paper with a Hairline border, 8px corners and the Whisper shadow, 66px tall: the weekday letter and date at 12px, the count at 16px and 700 (tabular), then a 7px dot for each issue, 3px apart: accent for Client, `--internal-dot` for Internal (the Insights Internal fill, darkened in Light and lightened in Dark to 3:1 on Paper). Today's date sits in an accent pill. Late is the late wash (`bad-bg`) with its count and dots in Alarm Red (Internal dots 70% red on the wash, 3:1 or more); Later sits on the Desk with no shadow. A ring (a 1.5px page-color gap, then the accent) marks the dot of the selected or just-moved issue. A key line under the strip names the dots.
+- **Day strip (List):** a cell for each working day, 4px apart and 8px more between weeks, with **Late** first and **Later** last, each 1.35 times as wide. A cell is Paper with a Hairline border, 8px corners and the Whisper shadow, 66px tall: the weekday letter and date at 12px, the count at 16px and 700 (tabular), then a 7px dot for each issue, 4px apart: accent for Client, `--internal-dot` for Internal (the Insights Internal fill, darkened in Light and lightened in Dark to 3:1 on Paper). Today's date sits in an accent pill. Late is the late wash (`bad-bg`) with its count and dots in Alarm Red (Internal dots 70% red on the wash, 3:1 or more); Later sits on the Desk with no shadow. A ring (a 1.5px page-color gap, then the accent) marks the dot of the selected or just-moved issue. A key line under the strip names the dots.
 - **Day groups (List):** Client's group heading with the day's name (Late in Alarm Red, Today in Morning Amber ink), "Dec 10 · 6 due · 4 Client · 2 Internal" and the hairline rule; then Client's rows, with the due date in the meta line only under Late and Later.
 - **Month grid:** five weekday columns and two 28px weekend columns, three rows that fill the height, 1px Hairline gaps, 8px corners. Cells are Paper (past days 55% Paper on the Desk, weekends the Desk) with a 24px date line: today in an accent pill with "Today", and a count from 3 issues. A chip is 12px text on two lines at most, after the task avatar at 16px, 5px corners; hover is Shaded Paper; selected is an 8% accent wash, a 1px inset line tinted 45% toward the accent, and 600. Urgent and High chips take the 3px inset stripe. A full day folds the rest into **+N more**, never the selected or a moved chip.
 - **Late tray (Month):** a 188px column: "Late" in Alarm Red with its count, the drag hint under it, then short rows (avatar, the title on two lines, "Dec 3, late" in Alarm Red, the ID, the client and the "pushed N×" pill). At a 720px page and narrower it is a row of 210px items that scrolls sideways.
@@ -601,7 +601,7 @@ Due dates as a load you can see: the late pile and the busy day show before any 
 One row of plain segments. Each segment is a count over a label, and one segment is pressed.
 
 - **Shape:** Paper, Hairline border, 8px corners, the Whisper shadow. Hairlines divide the segments, and the segments share the width equally.
-- **Segment:** a 20px tabular count at 700 over a 12px Pencil label, 8px × 14px padding. The number keys 1 to N press the segments.
+- **Segment:** a 20px tabular count at 700 over a 12px Pencil label, 8px × 12px padding. The number keys 1 to N press the segments.
 - **Pressed:** a 7% accent tint and a 2px accent line along the bottom edge. The label turns Ink at 600.
 - **Hover:** a segment that is not pressed shows Shaded Paper.
 - **Filter note:** an optional 12px tabular note under the count, in its tone: Alarm Red at 600, Morning Amber ink, or the Done pill ink (`s-done-ink`) for a green note ("2 CI failing").
@@ -707,7 +707,7 @@ Under the band, Claude's note (a 15px 600 lead sentence, then 14px prose with is
 - **List:** Client's groups and rows straight on the desk, no panel, in two groups: Client and Internal. Each opens with Client's group heading (the name in bold, "N open · N late", a hairline rule) ending in "N% of done" with a 56px balance meter: an accent fill on Shaded Paper and a 2px Ink tick at the target. When a side is behind its target (50% by default), a "Behind the 50% target this week" line in Morning Amber sits under its heading and opens the balance popover. The list scrolls on its own, and rows fade out under its top and bottom edges instead of meeting a border.
 - **Rows:** Client's list items (see List items and the reading pane), with a small avatar and no star. A decided row goes Pencil and drops its priority edge.
 - **Folds:** under a hairline, "N not on Today" (Claude's picks and late issues left out) and "N done today", each a plain 13px Pencil summary with a chevron that turns when open.
-- **Pane:** Paper, 12px corners, 16px × 18px padding — unified across Today, Client, Internal, and Calendar. The ID, client/project, slips, and **Open in Linear** (`o`) sit on the top line; the title sits at 18px and 700 (click or `e` to edit inline); then the action bar (**Mark done** `⌘↵`, **Block time ▾** or **☆ Add to Today**, **⋯**), then Linear's fields under a hairline (with text-first `.qdate`), and the description, sub-issues, and comments. On Today, "Up next" stays pinned to the pane's bottom edge on a hairline with its `j` key.
+- **Pane:** Paper, 12px corners, 16px padding — unified across Today, Client, Internal, and Calendar. The ID, client/project, slips, and **Open in Linear** (`o`) sit on the top line; the title sits at 18px and 700 (click or `e` to edit inline); then the action bar (**Mark done** `⌘↵`, **Block time ▾** or **☆ Add to Today**, **⋯**), then Linear's fields under a hairline (with text-first `.qdate`), and the description, sub-issues, and comments. On Today, "Up next" stays pinned to the pane's bottom edge on a hairline with its `j` key.
 
 ### Demo strip
 
