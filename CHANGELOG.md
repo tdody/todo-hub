@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.34.1
+
+- **Even spacing:** the space around and between things now follows one scale in the whole app. The sidebar and the pull request rows are a little tighter, and the buttons are a little narrower.
+- **The first of a month:** in Calendar → **Month**, today's date stays on one line, for example "Jan 1". Before, it could break onto two lines.
+
 ## v0.34.0
 
 - **Load today's calendar:** when Today does not have your meetings yet, click **Load it now**. Your sweep agent reads only today's calendar, without a new plan. Before, you had to wait for the first sweep of the day or ask for a plan.
