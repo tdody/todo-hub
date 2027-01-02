@@ -33,6 +33,11 @@ export function inboxGroups<T extends Pick<Candidate, "id" | "source" | "source_
   return groups;
 }
 
+/** The rows of the list in order: each card, and each recap with no cards. */
+export function inboxRows<T>(groups: InboxGroup<T>[]): (T | Recap)[] {
+  return groups.flatMap<T | Recap>((g) => g.cards.length ? g.cards : g.recap ?? []);
+}
+
 /** The meeting's title; a card with no title has the people who were in it. */
 export function meetingName(cards: Pick<Candidate, "channel" | "who">[]): string {
   const who = cards.find((c) => c.who)?.who;

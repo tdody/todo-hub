@@ -57,7 +57,7 @@ A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing 
 
 ## A normal day
 
-- **Inbox:** each card shows the task, why it is a task, and a link to its source. The cards of one Grain meeting are together under its title, and **Select all** (**⇧X**) selects them. After a call with people from outside, **Draft recap** on its title (**⇧N**) opens a recap to copy and send.
+- **Inbox:** each card shows the task, why it is a task, and a link to its source. The cards of one Grain meeting are together under its title, and **Select all** (**⇧X**) selects them. After a call with people from outside, **Draft recap** on its title (**⇧N**) opens a recap to copy and send. A call with no open tasks has one row, "Send the recap of …".
   - With **Meeting prep cards** on in **Settings → Sources → Calendar**, each meeting with people from outside gets a card the day before. Its brief gives the last call, what you owe, what they owe you, and the renewal date.
   - **Approve** (**a**) makes the Linear issue.
   - **Drop** (**d**) removes the card. Pick a reason, so the next read learns from it.
