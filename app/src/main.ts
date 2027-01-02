@@ -27,7 +27,7 @@ import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
 import { nudgeForTitle, recommendedStaleAction, STALE_ACTIONS, staleActionLabel, staleChipText, staleNudge, staleOutcomeText, stripIdentPrefix, suggestedLowerPriority } from "./stale";
 import type { StaleAction } from "./stale";
-import { byMeeting, inboxGroups, meetingId, meetingName } from "./meetings";
+import { byMeeting, inboxGroups, inboxRows, meetingId, meetingName } from "./meetings";
 import type { InboxGroup } from "./meetings";
 import type { SettingsCtx } from "./settings";
 import { showMissionWrapup } from "./mission-wrapup";
@@ -2343,17 +2343,18 @@ function inboxView(): HTMLElement {
   return h("div", {}, handledBanner(), closeAllBanner(), bulkBar(),
     h("div", { class: "ib" },
       h("div", { class: `ib-list${state.selected.size ? " selecting" : ""}`, role: "listbox", "aria-label": "Inbox" },
-        ...groups.map((g) => g.recap || g.cards.length > 1 ? inboxMeeting(g, sel, recap) : inboxItem(g.cards[0], g.cards[0].id === sel))),
+        ...groups.map((g) => g.recap && !g.cards.length ? recapItem(g.recap, g.recap === recap)
+          : g.recap || g.cards.length > 1 ? inboxMeeting(g, sel, recap) : inboxItem(g.cards[0], g.cards[0].id === sel))),
       h("div", { class: "ib-pane" }, recap ? recapPane(recap) : candidateCard(items[at]))),
     mutedList(), decidedList());
 }
 
 let inboxLastIdx = 0;
 
-/** A Grain meeting with a draft recap, or with two or more cards: its name, Draft recap, Select all, then the cards. */
+/** A Grain meeting with two or more cards, or with a draft recap and a card: its name, Draft recap, Select all, then the cards. */
 function inboxMeeting({ cards, recap }: InboxGroup<Candidate>, sel: number | null, shown: Recap | undefined): HTMLElement {
   const name = recap?.title ?? meetingName(cards);
-  const count = !cards.length ? "no tasks" : cards.length === 1 ? "1 card" : `${cards.length} cards`;
+  const count = cards.length === 1 ? "1 card" : `${cards.length} cards`;
   return h("div", { class: "ib-meeting", role: "group", "aria-label": `${name}: ${count}` },
     h("div", { class: "ib-meeting-h" },
       h("span", { class: "ib-meeting-name", title: name }, name),
@@ -2361,13 +2362,28 @@ function inboxMeeting({ cards, recap }: InboxGroup<Candidate>, sel: number | nul
       recap && h("button", { type: "button", class: "link-btn", "aria-pressed": String(recap === shown), "data-focus": `recap-${recap.meeting_id}`,
         title: "Read the draft recap, then copy it (⇧N)", onclick: () => openRecap(recap) }, "Draft recap"),
       cards.length > 1 && h("button", { type: "button", class: "link-btn", "data-focus": `meeting-${cards[0].id}`, onclick: () => toggleMeeting(cards[0].id) },
-        cards.every((c) => state.selected.has(c.id)) ? "Unselect all" : "Select all", " ", h("kbd", {}, "⇧X")),
-      recap && !cards.length && h("button", { type: "button", class: "link-btn", "aria-label": `Dismiss the recap of ${name}`,
-        onclick: () => void dismissRecap(recap) }, "Dismiss")),
+        cards.every((c) => state.selected.has(c.id)) ? "Unselect all" : "Select all", " ", h("kbd", {}, "⇧X"))),
     ...cards.map((c) => inboxItem(c, c.id === sel)));
 }
 
-/** The draft recap of a call: edit it, then copy it. */
+/** A draft recap with no cards, as a row of the list: a click opens it in the pane. */
+function recapItem(r: Recap, on: boolean): HTMLElement {
+  return h("div", {
+    class: `ib-item${on ? " sel" : ""}`, "data-focus": `recap-${r.meeting_id}`,
+    role: "option", "aria-selected": String(on), tabindex: on ? "0" : "-1",
+    onclick: () => openRecap(r),
+    onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRecap(r); } },
+  },
+    h("span", {}),      // the column of the checkbox
+    taskAvatar(null, "email", "sm"),
+    h("div", { class: "ib-body" },
+      h("span", { class: "ib-title" }, `Send the recap of ${r.title}`),
+      h("span", { class: "ib-meta" },
+        h("span", { class: "src-grain" }, SOURCE_NAME.grain), r.who && ` · ${r.who}`, h("span", { class: "ib-chip" }, "Recap")),
+      h("span", { class: "ib-why" }, "No open tasks from this call. The draft is ready to copy.")));
+}
+
+/** The draft recap of a call: edit it, then copy or dismiss it. */
 function recapPane(r: Recap): HTMLElement {
   return h("article", { class: "card ib-recap", "aria-label": `Recap of ${r.title}` },
     h("div", { class: "card-meta" }, h("span", { class: "chip src-grain" }, SOURCE_NAME.grain), r.who && h("span", { class: "muted small" }, r.who)),
@@ -2376,6 +2392,7 @@ function recapPane(r: Recap): HTMLElement {
       oninput: (e: Event) => { state.recapEdits.set(r.meeting_id, (e.target as HTMLTextAreaElement).value); } }),
     h("div", { class: "reply-actions" },
       h("button", { class: "ghost-btn", "data-copy": "recap", onclick: () => void copyRecap(r) }, "Copy", h("kbd", {}, "n")),
+      h("button", { class: "ghost-btn", onclick: () => void dismissRecap(r) }, "Dismiss"),
       link("Open in Grain ↗", r.source_url),
       h("span", { class: "muted small" }, "You send it yourself.")));
 }
@@ -2409,15 +2426,18 @@ async function dismissRecap(r: Recap) {
   if (await finishRecap(r, `Dismissed the recap of ${r.title}`)) api.count("dismiss_recap");
 }
 
-/** Take a recap off the Inbox, with Undo. */
+/** Take a recap off the Inbox, with Undo. The row after it is selected, as after a decision on a card. */
 async function finishRecap(r: Recap, message: string): Promise<boolean> {
   const key = `r${r.meeting_id}`;
   if (state.busy.has(key)) return false;
   state.busy.add(key);
+  const rows = inboxRows(inboxList()), at = rows.indexOf(r);
+  const next = at < 0 ? undefined : rows[at + 1] ?? rows[at - 1];
   try {
     await api.setRecapDone(r.meeting_id, true);
     await loadCandidates();
     state.recapOpen = null;
+    if (next) selectRow(next);
     offerUndo(message, `The recap of ${r.title} is back in the Inbox`, async () => {
       await api.setRecapDone(r.meeting_id, false);
       await loadCandidates();
@@ -5973,13 +5993,19 @@ function menuKey(e: KeyboardEvent): boolean {
   return true;
 }
 
+/** Show a row of the Inbox list in the pane, at the next redraw. */
+function selectRow(row: Candidate | Recap) {
+  if ("meeting_id" in row) state.recapOpen = row.meeting_id;
+  else { state.focus = row.id; state.recapOpen = null; }
+}
+
 function moveFocus(delta: number) {
   closeMenus();
-  const ids = state.candidates.filter(matches).map((c) => c.id);
-  if (!ids.length) return;
-  const at = state.focus === null ? -1 : ids.indexOf(state.focus);
-  state.focus = ids[Math.min(ids.length - 1, Math.max(0, at + delta))];
-  state.recapOpen = null;
+  const groups = inboxList(), rows = inboxRows(groups), recap = shownRecap(groups);
+  if (!rows.length) return;
+  const onRecap = recap ? rows.indexOf(recap) : -1;
+  const at = onRecap >= 0 ? onRecap : rows.findIndex((x) => "id" in x && x.id === state.focus);
+  selectRow(rows[Math.min(rows.length - 1, Math.max(0, at + delta))]);
   render();
   focusSelectedRow();
 }
