@@ -298,6 +298,19 @@ def report_agenda(day: str, events: list[AgendaEvent]) -> dict:
     return _call(tools.report_agenda, _get_db(), _run_id(), day=day, events=[e.model_dump() for e in events])
 
 
+class OutOfOfficeEvent(BaseModel):
+    start: str = Field(description="YYYY-MM-DDTHH:MM, local time")
+    end: str = Field(description="YYYY-MM-DDTHH:MM, local time")
+
+
+@server.tool()
+def report_out_of_office(events: list[OutOfOfficeEvent]) -> dict:
+    """Save the user's out-of-office events of the next 30 days, so the app can suggest days off. Call once, with every
+    event of the type OUT_OF_OFFICE, or with an empty list when there are none.
+    """
+    return _call(tools.report_out_of_office, _get_db(), _run_id(), events=[e.model_dump() for e in events])
+
+
 class PlanPick(BaseModel):
     identifier: str = Field(description="the issue identifier, e.g. ENG-123")
     why: str = Field(description="one sentence, at most 25 words: why today, with the concrete reason")

@@ -554,6 +554,29 @@ def report_agenda(db: DB, run_id: int | None, *, day: str, events: list) -> dict
     return {"status": "recorded", "events": len(rows)}
 
 
+def report_out_of_office(db: DB, run_id: int | None, *, events: list) -> dict:
+    """Save the out-of-office events of the next days, in place of the last ones. Today suggests days off from them."""
+    if run_id is None:
+        raise ToolError("no active run")
+    rows = []
+    for e in events:
+        try:
+            start, end = (local_time(e[key]) for key in ("start", "end"))
+        except ValueError:
+            raise ToolError("start and end must be YYYY-MM-DDTHH:MM")
+        if end <= start:
+            raise ToolError("end must be after start")
+        rows.append({"start": start.isoformat(), "end": end.isoformat()})
+    db.set_meta("out_of_office", rows)
+    return {"status": "recorded", "events": len(rows)}
+
+
+def local_time(text: str) -> datetime:
+    """The local time that ``text`` gives, with or without a UTC offset."""
+    when = datetime.fromisoformat(text)
+    return when.astimezone(stats.local_tz()).replace(tzinfo=None) if when.tzinfo else when
+
+
 PLAN_ACTIONS = ("move", "ask", "clear_date")
 MAX_PICKS = 6
 

@@ -43,6 +43,7 @@ from .config import (DEFAULT_CHAT_PROMPT, DEFAULT_CODE_PROMPT, DEFAULT_REVIEW_PR
 from .db import DB
 from .linear import (Linear, LinearAuthError, LinearError, TeamMeta, card_teams, client_label_of, client_labels_of,
                      is_linear_upload, list_of, matching_client_labels, milestone_of, name_key, shape_issue)
+from .out_of_office import refuse_days_off, suggested_days_off
 from .periscope import AGENT_NAMES, Periscope, PeriscopeError, bring_to_front, claudes, pr_links, pr_repos, review_prs
 from .selfcmd import self_command
 from .sources import SourceError, gh_state
@@ -146,6 +147,10 @@ class DayOffIn(BaseModel):
 
 class DaysOffIn(BaseModel):
     days_off: list[DayOffIn] = Field(max_length=100)
+
+
+class DaysOffAnswerIn(DayOffIn):
+    add: bool
 
 
 class WorkdayIn(BaseModel):
@@ -904,12 +909,27 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
         reload_schedule()
         return settings_body()
 
+    def check_days_off(o: DayOffIn) -> None:
+        if not 0 <= (o.end - o.start).days < DAYS_OFF_MAX:
+            raise HTTPException(400, "Days off must end on or after their first day, and last a year at most")
+
     @app.put("/api/settings/days-off", dependencies=auth)
     def set_days_off(body: DaysOffIn) -> dict:
         for o in body.days_off:
-            if not 0 <= (o.end - o.start).days < DAYS_OFF_MAX:
-                raise HTTPException(400, "Days off must end on or after their first day, and last a year at most")
+            check_days_off(o)
         save_override(days_off=sorted((o.model_dump(mode="json") for o in body.days_off), key=lambda o: o["start"]))
+        return settings_body()
+
+    @app.post("/api/settings/days-off/answer", dependencies=auth)
+    def answer_days_off(body: DaysOffAnswerIn) -> dict:
+        """The answer to a suggestion on Today: add these days off, or do not suggest them again."""
+        check_days_off(body)
+        if body.add:
+            with overrides_lock:
+                _save_override_unlocked(days_off=sorted(
+                    [*settings.days_off, body.model_dump(mode="json", include={"start", "end"})], key=lambda o: o["start"]))
+        else:
+            refuse_days_off(db, body.start, body.end, date.fromisoformat(today_str()))
         return settings_body()
 
     @app.put("/api/settings/workday", dependencies=auth)
@@ -2746,6 +2766,7 @@ def create_app(settings: Settings | None = None, db: DB | None = None,
             "agenda": agendas.get(day),
             "agenda_run": todays_run("agenda"),
             "reads_calendar": bool(settings.calendar_tools),
+            "suggested_days_off": suggested_days_off(settings, db, date.fromisoformat(day)),
             "next_agenda": agendas.get(next_day),
             "week": [{"day": d.isoformat(), "agenda": agendas.get(d.isoformat())}
                      for d in settings.working_days_left(date.fromisoformat(day))],

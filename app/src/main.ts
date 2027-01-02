@@ -21,7 +21,7 @@ import { inTauri, macLocale, notifyOnce, onDesktopEvent, setTrayCount, startTab 
 import { applyTheme, currentTheme, nextTheme, onDaylightPhase, setTheme, themeIcon, themeLabel, themeOptions } from "./theme";
 import { hideButton, setupSidebar, sidebarEdge, toggleSidebar } from "./sidebar";
 import { daylightLocation, setDaylightLocation, sunTimes } from "./daylight";
-import { activeAgentName, currentNotifications, currentSchedule, currentSides, currentWorkday, isDayOff, isWorkday, linearChoices, loadSettings, scrollToSection, SETTINGS_SECTIONS, settingsView } from "./settings";
+import { activeAgentName, answerDaysOff, currentNotifications, currentSchedule, currentSides, currentWorkday, isDayOff, isWorkday, linearChoices, loadSettings, scrollToSection, SETTINGS_SECTIONS, settingsView } from "./settings";
 import { briefNotice, dailyDigestNotice, sourceFailNotices, sweepNotice } from "./notifications";
 import { openMultiBlockModal } from "./block-modal";
 import { BLOCK_DURATIONS, blockLength, blockedIssueIds, blocksFromToday, fitFor as workdayFitFor, formatDuration, freeMinutesToday as workdayFreeMinutes, isBlocked, nextFreeSlot, nextHalfHour, planFit } from "./workday";
@@ -66,7 +66,7 @@ import { keyEvent } from "./usage";
 import type { UsageEvent } from "./usage";
 
 applyTheme();
-import type { ClientDates, ClientMeeting, AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Recap, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
+import type { DayOff, ClientDates, ClientMeeting, AgendaEvent, ApproveIn, CardTeam, Teammate, BalanceStats, Blocker, Brief, Candidate, Checkin, DecidedItem, Handled, SourceOverview, Slip, Slips, CandidateEdit, DropReason, Issue, MuteKey, MuteRule, IssueEdit, IssuePreview, Meta, Milestone, Recap, Run, Source, Star, SubIssue, Subtask, Today, TodayItem, TodayStats, Yesterday, Waiting } from "./api";
 
 type Tab = "inbox" | "today" | "client" | "internal" | "calendar" | "pulls" | "insights" | "settings";
 
@@ -3184,6 +3184,32 @@ function missingAgenda(b: Brief): HTMLElement[] {
   ];
 }
 
+async function answerSuggestion(o: DayOff, text: string, add: boolean, btn: HTMLButtonElement) {
+  btn.disabled = true;
+  try {
+    await answerDaysOff(o, add);
+    api.count(add ? "add_days_off" : "refuse_days_off");
+    if (state.brief) state.brief.suggested_days_off = state.brief.suggested_days_off.filter((x) => x.start !== o.start);
+    state.briefAt = 0;                       // the next working day can change
+    toast(add ? `Days off: ${text}. To remove them, use Settings → Schedule.` : `Not days off: ${text}.`);
+  } catch (e) {
+    fail(e);
+  }
+  render();
+}
+
+/** One line for each out-of-office time in your calendar that is not in your days off yet. */
+function daysOffLines(b: Brief, buttonClass: string): HTMLElement[] {
+  const day = (d: string) => new Date(d + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return b.suggested_days_off.map((o) => {
+    const text = o.start === o.end ? day(o.start) : `${day(o.start)} to ${day(o.end)}`;
+    const answer = (label: string, add: boolean) => h("button", { type: "button", class: buttonClass, "data-focus": `days-off-${add}-${o.start}`,
+      "aria-label": `${label}: ${text}`, onclick: (e: Event) => void answerSuggestion(o, text, add, e.currentTarget as HTMLButtonElement) }, label);
+    return h("p", { class: "out-line" }, h("span", {}, `Your calendar says that you are out ${text}.`),
+      answer("Add days off", true), answer("Not a day off", false));
+  });
+}
+
 /** Scheduled Mac notifications: morning brief & evening wrap-up (following working hours), or one daily digest on fresh data. */
 function briefReminders(freshData = false) {
   const prefs = currentNotifications();
@@ -3640,6 +3666,7 @@ function coverView(b: Brief, rising: boolean): HTMLElement {
         b.plan_run?.status === "running" ? `${agentName()} is planning your day…` : `${agentName()}'s plan comes in with the first sweep of the morning.`));
   const missing = missingAgenda(b);
   if (missing.length) brief.append(h("p", {}, ...missing));
+  brief.append(...daysOffLines(b, "td-reopen"));
   const week = isFirstWorkday(b.day) && currentWeekAhead();
   if (week && week.due.length) brief.append(...weekLines(week, b));
   const group = (label: string, rows: Node[], extra: Node | "" = "") => rows.length
@@ -4576,7 +4603,7 @@ function todayView(): HTMLElement {
     b.note ? claudeBy(b.note.made_at, b.note_run, "Redo", (btn) => void renote(btn))
       : claudeBy(b.plan?.made_at ?? null, b.plan_run, b.plan ? "Re-plan" : `Ask ${agentName()} to plan`, (btn) => void replan(btn)));
   const empty = !ctx.list.length && !ctx.off.length && !b.completed_today.length;
-  return h("div", { class: "td" }, head, sky, noteBlock,
+  return h("div", { class: "td" }, head, sky, ...(rising ? [] : daysOffLines(b, "td-btn")), noteBlock,
     empty
       ? h("div", { class: "td-empty" }, h("div", { class: "td-clear" },
           ...(ctx.moment === "wrapup"

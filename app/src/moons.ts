@@ -86,6 +86,7 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
   sky.classList.add("moons");
   cv.after(stage);
 
+  let shortAt = "";      // the window size at which the sky was short: the note makes the sky taller, so it must not come back there
   const place = () => {
     const W = sky.clientWidth, H = sky.clientHeight, y = crest(ctx.hill);
     const m = parseFloat(getComputedStyle(cv).marginLeft), slot = (W - 2 * m) / els.length;
@@ -96,7 +97,9 @@ export function drawMoons(sky: HTMLElement, cv: HTMLElement, moons: Moon[], ctx:
       el.style.setProperty("--w", `${(slot - 10).toFixed(0)}px`);
     });
     const lastEl = els[els.length - 1], x0 = parseFloat(lastEl.style.left);
-    const short = sky.getBoundingClientRect().bottom - parseFloat(lastEl.style.bottom) > innerHeight;   // the last moon is below the window
+    const size = `${W}x${innerHeight}`;
+    const short = shortAt === size || sky.getBoundingClientRect().bottom - parseFloat(lastEl.style.bottom) > innerHeight;   // the last moon is below the window
+    if (short) shortAt = size;
     note.hidden = short;
     line.hidden = !short;
     // The note is centered over the last moon, inside the sky; right of Start my day and its keys when it would reach them;

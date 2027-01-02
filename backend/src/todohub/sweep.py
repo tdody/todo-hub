@@ -40,6 +40,7 @@ TODO_DB_TOOLS = [
     "mcp__todo-db__propose_followup",
     "mcp__todo-db__report_source_status",
     "mcp__todo-db__report_agenda",
+    "mcp__todo-db__report_out_of_office",
     "mcp__todo-db__report_recap",
     "mcp__todo-db__report_prep_brief",
     "mcp__todo-db__report_plan",
@@ -330,6 +331,18 @@ def week_agenda(settings: Settings, today: date) -> str:
             + ", ".join(f"{d.isoformat()} ({d.strftime('%A')})" for d in days) + ".") if days else ""
 
 
+# Claude Code only: the `gcalendar` command of Antigravity cannot list one type of event.
+OUT_OF_OFFICE = ('**Out of office:** also list the out-of-office events on {first_name}\'s primary calendar from {today} to '
+                 '{in_30_days}: call `list_events` with `eventType` ["OUT_OF_OFFICE"]. Call `report_out_of_office` once with '
+                 "the start and the end of each one (YYYY-MM-DDTHH:MM, local time), or with an empty list when there are none. "
+                 "Do not report other events, also when the title says vacation.")
+
+
+def out_of_office_section(settings: Settings, user: User, today: date) -> str:
+    return "" if settings.agent == "antigravity" else fill(OUT_OF_OFFICE, {
+        "first_name": user.first_name, "today": today.isoformat(), "in_30_days": (today + timedelta(days=30)).isoformat()})
+
+
 # For each Grain meeting with people from outside, unless Client is off in Settings.
 RECAP = ("**Recap:** for each meeting with people from outside {first_name}'s company, also call `report_recap` with a "
          "draft recap from {first_name} to them, even when the meeting holds no task. Give the decisions, their action items, "
@@ -365,10 +378,11 @@ def default_source_prompt(settings: Settings, source: str) -> str:
 def source_prompt(settings: Settings, user: User, source: str, since: datetime, mentions: str | None = None) -> dict:
     """What the sweep sends for ``source``: its prompt (yours, else the default), the values of its placeholders, and
     ``after``, which no prompt can leave out: the data that TodoHub read for it (the Linear mentions), that meeting
-    prep is off, the calendar of the week, the recaps of Grain's meetings, or what you marked in Slack and Gmail."""
+    prep is off, the calendar of the week, the out-of-office events, the recaps of Grain's meetings, or what you marked in Slack and Gmail."""
+    today = datetime.now(stats.local_tz()).date()
     after = ((mentions or "(no new mentions)") if source == "linear"
              else "\n\n".join(filter(None, ("" if settings.meeting_prep else PREP_OFF,
-                                             week_agenda(settings, datetime.now(stats.local_tz()).date()))))
+                                             week_agenda(settings, today), out_of_office_section(settings, user, today))))
              if source == "calendar"
              else RECAP.format(first_name=user.first_name) if source == "grain" and settings.client_side
              else marked_section(settings, user, source) if source in MARKED else "")

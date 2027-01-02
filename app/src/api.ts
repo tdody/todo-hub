@@ -194,6 +194,8 @@ export interface Brief {
   agenda_run: RunState | null;
   /** False with the Calendar source off. */
   reads_calendar: boolean;
+  /** From the out-of-office events in the calendar: the days that wait for an answer on Today. */
+  suggested_days_off: DayOff[];
   /** The next working day's calendar, also saved by the first sweep of the day; null until then. */
   next_agenda: AgendaEvent[] | null;
   /** The working days left in this week, today first, each with its calendar (null until the sweep reads it). */
@@ -1093,6 +1095,7 @@ export const api = {
     call<AppSettings>("PUT", `/api/settings/sources/${encodeURIComponent(key)}`, { state }),
   setSchedule: (s: Pick<Schedule, "every" | "start" | "end" | "days">) => call<AppSettings>("PUT", "/api/settings/schedule", s),
   setDaysOff: (days_off: DayOff[]) => call<AppSettings>("PUT", "/api/settings/days-off", { days_off }),
+  answerDaysOff: (o: DayOff, add: boolean) => call<AppSettings>("POST", "/api/settings/days-off/answer", { ...o, add }),
   setWorkday: (change: Partial<Pick<WorkdaySettings, "start" | "end" | "lunch_start" | "lunch_minutes">>) =>
     call<AppSettings>("PUT", "/api/settings/workday", change),
   setWeeklyCap: (weekly_cap: number | null) => call<AppSettings>("PUT", "/api/settings/weekly-cap", { weekly_cap }),
