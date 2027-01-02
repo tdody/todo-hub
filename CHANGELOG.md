@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.35.0
+
+- **Days off from your calendar:** when your Google Calendar has an **Out of office** event for full days, Today suggests the dates. Click **Add days off** to add them in **Settings → Schedule**, or **Not a day off** to refuse them. Nothing changes before your click. TodoHub looks 30 days ahead, in the first sweep of each workday. An ordinary event with the title "Vacation" does not count, and this needs Claude Code as your sweep agent.
+- **A steady morning page:** the page with **Start my day** no longer jumps up and down when its text is long.
+
 ## v0.34.1
 
 - **Even spacing:** the space around and between things now follows one scale in the whole app. The sidebar and the pull request rows are a little tighter, and the buttons are a little narrower.
