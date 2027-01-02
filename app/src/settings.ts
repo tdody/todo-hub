@@ -58,6 +58,11 @@ export function currentSchedule(): Schedule | null {
 /** ``day`` is in Settings → Schedule → Days off. */
 export const isDayOff = (day: string) => !!data?.schedule.days_off.some((o) => o.start <= day && day <= o.end);
 
+/** Add the days off that Today suggests, or refuse them for good. */
+export async function answerDaysOff(o: DayOff, add: boolean) {
+  data = await api.answerDaysOff(o, add);
+}
+
 /** Monday to Friday, and not a day off. */
 export const isWorkday = (day: string) => ![0, 6].includes(new Date(day + "T12:00:00").getDay()) && !isDayOff(day);
 

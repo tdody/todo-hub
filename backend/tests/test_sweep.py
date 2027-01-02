@@ -250,6 +250,7 @@ def test_linear_mentions_are_updates_to_your_own_issues_only(settings):
 
 def test_meeting_prep_off_still_reads_the_agenda(settings, monkeypatch):
     monkeypatch.setattr(sweep, "week_agenda", lambda settings, today: "")      # early in the week it adds a line
+    monkeypatch.setattr(sweep, "out_of_office_section", lambda *_: "")
     now = datetime.now(timezone.utc)
     settings.meeting_prep = True
     assert sweep.PREP_OFF not in sweep.source_sections(settings.only("calendar"), ADA, now)
@@ -519,6 +520,7 @@ def test_calendar_prompt_asks_for_the_rest_of_the_week(settings, monkeypatch):
     # No prompt can leave it out, and it comes with the note that meeting prep is off.
     settings.meeting_prep, settings.source_prompts = False, {"calendar": "My own prompt"}
     monkeypatch.setattr(sweep, "week_agenda", lambda settings, today: monday)
+    monkeypatch.setattr(sweep, "out_of_office_section", lambda *_: "")
     out = sweep.source_prompt(settings, ADA, "calendar", datetime(2026, 11, 2, tzinfo=timezone.utc))
     assert out["text"] == "My own prompt" and out["after"] == f"{sweep.PREP_OFF}\n\n{monday}"
 

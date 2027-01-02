@@ -69,6 +69,7 @@ A strip at the top says **Demo data**. Approve, drop and Undo work, and nothing 
   - Add an issue, and your open sub-issues of it come too. Take it off, or move it to the next day, and they go with it. A sub-issue sits under its parent when both are on Today.
   - In the morning, Claude suggests a plan. Tick what you take on, then click **Start my day**.
   - On the first working day of the week, **Week ahead** compares the work due this week with your free time. When it does not fit, it names the issues to move. Click **Set due** to move one. The Calendar page shows the same figures all week.
+  - When your Google Calendar has an **Out of office** event for full days, Today suggests the dates. Click **Add days off** to add them in **Settings → Schedule**, or **Not a day off** to refuse them. This needs Claude Code as the sweep agent.
   - During the day, the list shows what is late and due. Claude writes a short note at midday.
   - In the evening, the wrap-up shows what you did and suggests a next step for each open issue. **Wrap my day** moves the rest to the next workday.
   - In the last two weeks of a quarter, **Mission wrap-up** drafts what you delivered for each mission. It shows when **Weekly check-in** is on in Settings, You. You write the other answers, then copy the text.
