@@ -2,6 +2,11 @@
 
 What changed in each TodoHub release, newest first. The app's update panel shows the newest section, and anyone can read this file.
 
+## v0.35.1
+
+- **Recap of a call with no open tasks:** it is now a normal row in the Inbox, "Send the recap of …". Before, it was a heading with nothing under it, so the next cards looked like they belonged to the call. Click the row to read the draft. **j** and **k** stop on it too, and after **Copy** or **Dismiss** the next row is selected.
+- **Dismiss a recap:** **Dismiss** is now next to **Copy**, under the draft. It also works for a call that still has cards, and the cards stay.
+
 ## v0.35.0
 
 - **Days off from your calendar:** when your Google Calendar has an **Out of office** event for full days, Today suggests the dates. Click **Add days off** to add them in **Settings → Schedule**, or **Not a day off** to refuse them. Nothing changes before your click. TodoHub looks 30 days ahead, in the first sweep of each workday. An ordinary event with the title "Vacation" does not count, and this needs Claude Code as your sweep agent.
